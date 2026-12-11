@@ -20,6 +20,7 @@ export function ExpensePanel({ gateway, scope, recovery }: {gateway:ExpenseGatew
   const [revision,refresh] = useState(0);
   const [message,setMessage] = useState('');
   const [busy,setBusy] = useState(false);
+  const [saving,setSaving] = useState(false);
   const [error,setError] = useState('');
   const [preview,setPreview] = useState<File | null>(null);
   const [url,setUrl] = useState('');
@@ -59,7 +60,7 @@ export function ExpensePanel({ gateway, scope, recovery }: {gateway:ExpenseGatew
   async function save(event: FormEvent) {
     event.preventDefault();
     if (busy || unresolved) return;
-    setError(''); setBusy(true);
+    setError(''); setMessage(''); setBusy(true); setSaving(true);
     try {
       const cents = centsFromText(amount);
       if (cents === null) throw Error('Enter a positive amount, such as 24.95.');
@@ -71,7 +72,7 @@ export function ExpensePanel({ gateway, scope, recovery }: {gateway:ExpenseGatew
       recovery?.clear(); setRetry(null);
       setMessage(file ? 'Expense recorded with its receipt.' : 'Expense recorded.'); setAmount(''); setVendor(''); clearPhoto(); setOpened(false);
       submitKey.current = crypto.randomUUID(); refresh(revision+1);
-    } catch(e) { setError(e instanceof Error ? e.message : 'Could not record expense.'); } finally { setBusy(false); }
+    } catch(e) { setError(e instanceof Error ? e.message : 'Could not record expense.'); } finally { setBusy(false); setSaving(false); }
   }
   async function run(action: () => Promise<void>) {
     if (busy) return;
@@ -89,7 +90,8 @@ export function ExpensePanel({ gateway, scope, recovery }: {gateway:ExpenseGatew
     {isManager && <p className="ex-hint">*Before discounts and tax; based only on recorded direct costs. Not cash collected or company net income.</p>}
     {message && <p role="status" className="ex-success"><Check size={16}/>{message}</p>}
     {unresolved && <div role="alert" className="ex-error"><p>A previous submission could not be confirmed. It may already be recorded. Ask your office to check this work before entering it again. Closing or relaunching cannot confirm whether it reached the server.</p><button type="button" onClick={()=>resolvePrevious(true)}>Office confirmed it was recorded</button><button type="button" onClick={()=>resolvePrevious(false)}>Office confirmed it was not recorded</button></div>}
-    {retry && <p role="alert">The save was not confirmed. Retry this same expense without changing its fields. Do not create another entry; it may already be recorded.</p>}
+    {retry && saving && <p role="status">Saving expense…</p>}
+    {retry && !saving && <p role="alert">The save was not confirmed. Retry this same expense without changing its fields. Do not create another entry; it may already be recorded.</p>}
     {!unresolved && isManager && !opened && <button className="ex-primary" onClick={()=>{setOpened(true);setMessage('');}}><Plus size={17}/> Add expense</button>}
     {!unresolved && (opened || !isManager) && <form onSubmit={save} className="ex-form">
       <fieldset disabled={busy || Boolean(retry)}><div className="ex-fields"><label>Amount ($)<input required autoComplete="off" inputMode="decimal" placeholder="0.00" value={amount} onChange={e=>setAmount(e.target.value)}/></label>
@@ -102,7 +104,7 @@ export function ExpensePanel({ gateway, scope, recovery }: {gateway:ExpenseGatew
       <input hidden ref={cameraInput} aria-label="Take receipt photo" type="file" accept="image/jpeg,image/png" capture="environment" onChange={e=>{if (e.target.files?.[0]) setFile(e.target.files[0]);}}/>
       <input hidden ref={fileInput} id={ident} aria-label="Choose receipt photo" type="file" accept="image/jpeg,image/png" onChange={e=>{if (e.target.files?.[0]) setFile(e.target.files[0]);}}/>
       {file && <div className="ex-photo-attached"><small>Attached: {file.name}</small><button type="button" disabled={busy} onClick={removePhoto}>Remove photo</button></div>}</div>
-      </fieldset><div className="ex-actions"><button className="ex-primary" type="submit" disabled={busy}>{retry ? 'Retry same expense' : 'Record expense'}</button>{isManager && <button type="button" disabled={busy || Boolean(retry)} onClick={()=>{setOpened(false); clearPhoto(); setError(''); setAmount(''); setVendor('');}}>Cancel</button>}</div></form>}
+      </fieldset><div className="ex-actions"><button className="ex-primary" type="submit" disabled={busy}>{saving ? 'Saving expense…' : retry ? 'Retry same expense' : 'Record expense'}</button>{isManager && <button type="button" disabled={busy || Boolean(retry)} onClick={()=>{setOpened(false); clearPhoto(); setError(''); setAmount(''); setVendor('');}}>Cancel</button>}</div></form>}
     {error && <div role="alert" className="ex-error">{error}</div>}
     {view.kind === 'manage' && <div className="ex-entries"><h3>Recorded expenses <span>{view.entries.length}</span></h3>
       {view.entries.length === 0 && <p>No expenses recorded for this work yet.</p>}

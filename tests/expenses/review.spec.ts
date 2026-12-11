@@ -120,3 +120,49 @@ for(const failure of ['before','after']) {
     await expect(page.getByLabel('Amount ($)',{exact:true})).toBeVisible();
   });
 }
+
+for(const role of ['owner','tech']) {
+  test(`${role} normal pending save shows saving without uncertainty and locks duplicate submission`,async({page})=>{
+    await page.goto(`/tests/expenses/receipt-recovery.html?role=${role}&pending=1`);
+    if(role==='owner') await page.getByRole('button',{name:'Add expense',exact:true}).click();
+    await page.getByLabel('Amount ($)',{exact:true}).fill('7.89');
+    await page.getByLabel('Vendor').fill('Fictional pending save');
+    await page.getByRole('button',{name:'Record expense',exact:true}).click();
+    await expect(page.getByRole('status')).toHaveText('Saving expense…');
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await expect(page.getByRole('button',{name:'Saving expense…',exact:true})).toBeDisabled();
+    await expect(page.getByLabel('Amount ($)',{exact:true})).toBeDisabled();
+    await expect(page.locator('#gateway-writes')).toHaveText('[]');
+    const ids=JSON.parse(await page.locator('#gateway-request-ids').textContent()??'[]');
+    expect(ids).toHaveLength(1);
+    expect(await page.evaluate(()=>Object.values(localStorage))).toEqual(ids);
+    if(role==='tech') await expect(page.getByText(/Recorded expenses|Recorded direct costs|View receipt|Estimate less recorded costs/)).toHaveCount(0);
+    await page.getByRole('button',{name:'Finish pending request',exact:true}).click();
+    await expect(page.getByRole('status')).toHaveText('Expense recorded.');
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await expect(page.locator('#gateway-writes')).toHaveText('[{"amountCents":789,"vendor":"Fictional pending save"}]');
+    expect(await page.evaluate(()=>Object.values(localStorage))).toEqual([]);
+  });
+}
+
+for(const failure of ['before','after']) {
+  test(`pending tech request warns only after lost ${failure} response; retry keeps original ID`,async({page})=>{
+    await page.goto(`/tests/expenses/receipt-recovery.html?role=tech&pending=1&failure=${failure}`);
+    await page.getByLabel('Amount ($)',{exact:true}).fill('1.23');
+    await page.getByRole('button',{name:'Record expense',exact:true}).click();
+    await expect(page.getByRole('status')).toHaveText('Saving expense…');
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await page.getByRole('button',{name:'Finish pending request',exact:true}).click();
+    await expect(page.getByText(/The save was not confirmed/)).toBeVisible();
+    await expect(page.getByRole('status')).toHaveCount(0);
+    await page.getByRole('button',{name:'Retry same expense',exact:true}).click();
+    await expect(page.getByRole('status')).toHaveText('Saving expense…');
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    const ids=JSON.parse(await page.locator('#gateway-request-ids').textContent()??'[]');
+    expect(ids).toHaveLength(2);expect(ids[0]).toBe(ids[1]);
+    await page.getByRole('button',{name:'Finish pending request',exact:true}).click();
+    await expect(page.getByRole('status')).toHaveText('Expense recorded.');
+    await expect(page.locator('#gateway-writes')).toHaveText('[{"amountCents":123,"vendor":""}]');
+    await expect(page.getByText(/Recorded expenses|Recorded direct costs|View receipt|Estimate less recorded costs/)).toHaveCount(0);
+  });
+}

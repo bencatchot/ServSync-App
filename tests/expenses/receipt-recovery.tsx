@@ -7,6 +7,9 @@ import '../../src/features/expenses/review.css';
 
 const role = new URLSearchParams(location.search).get('role');
 const failure = new URLSearchParams(location.search).get('failure');
+const pending = new URLSearchParams(location.search).has('pending');
+let finishPending: (()=>void)|undefined;
+const requestIds:string[]=[];
 let attempted=false;
 const committed=new Set<string>();
 const writes: Pick<Submission,'amountCents'|'vendor'>[] = [];
@@ -16,7 +19,10 @@ const gateway: ExpenseGateway = {
   read: () => role === 'owner'
     ? {kind:'manage',entries:[],costsCents:0,acceptedPreTaxCents:null,projectedGrossCents:null}
     : {kind:'capture'},
-  submit: (_scope,input) => {
+  submit: async (_scope,input) => {
+    requestIds.push(input.requestId);
+    document.getElementById('gateway-request-ids')!.textContent=JSON.stringify(requestIds);
+    if(pending) await new Promise<void>(resolve=>{finishPending=resolve;});
     // Capture every call, including ones that the application should have blocked.
     if(failure==='before' && !attempted){attempted=true;throw Error('Response unavailable.');}
     if(!committed.has(input.requestId)){committed.add(input.requestId);writes.push({amountCents:input.amountCents,vendor:input.vendor,...(input.receipt ? {photoName:input.receipt.name} : {})});}
@@ -28,6 +34,6 @@ const gateway: ExpenseGateway = {
 };
 export function Fixture(){
   const [open,setOpen]=useState(true);
-  return <div className="ex-embedded"><button onClick={()=>setOpen(!open)}>{open?'Close fixture':'Reopen fixture'}</button>{open && <ExpensePanel scope={{kind:'job',id:'fictional-job'}} gateway={gateway} recovery={failure ? submissionRecovery('fictional-retry-test',localStorage):undefined}/>}</div>;
+  return <div className="ex-embedded"><span id="gateway-request-ids"/>{pending && <button onClick={()=>{finishPending?.();finishPending=undefined;}}>Finish pending request</button>}<button onClick={()=>setOpen(!open)}>{open?'Close fixture':'Reopen fixture'}</button>{open && <ExpensePanel scope={{kind:'job',id:'fictional-job'}} gateway={gateway} recovery={failure || pending ? submissionRecovery('fictional-retry-test',localStorage):undefined}/>}</div>;
 }
 createRoot(document.getElementById('root')!).render(<Fixture/>);
