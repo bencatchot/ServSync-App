@@ -50,6 +50,12 @@ export function ExpensePanel({ gateway, scope, recovery }: {gateway:ExpenseGatew
     setError('');
     choosePhotoButton.current?.focus();
   }
+  function resolvePrevious(recorded:boolean) {
+    try {
+      recovery?.clear();setUnresolved(false);setError('');
+      setMessage(recorded ? 'Previous expense confirmed as recorded. Do not enter it again.' : 'Previous expense confirmed as not recorded. You can enter it now.');
+    } catch {setError('Browser storage is unavailable. Reopen the app before recording an expense.');}
+  }
   async function save(event: FormEvent) {
     event.preventDefault();
     if (busy || unresolved) return;
@@ -82,7 +88,7 @@ export function ExpensePanel({ gateway, scope, recovery }: {gateway:ExpenseGatew
     </div>}
     {isManager && <p className="ex-hint">*Before discounts and tax; based only on recorded direct costs. Not cash collected or company net income.</p>}
     {message && <p role="status" className="ex-success"><Check size={16}/>{message}</p>}
-    {unresolved && <div role="alert" className="ex-error"><p>A previous submission could not be confirmed. It may already be recorded. Ask your office to check this work before entering it again. Closing or relaunching cannot confirm whether it reached the server.</p><button type="button" onClick={()=>{try{recovery?.clear();setUnresolved(false);setError('');}catch{setError('Browser storage is unavailable. Reopen the app before recording an expense.');}}}>Office confirmed it was not recorded</button></div>}
+    {unresolved && <div role="alert" className="ex-error"><p>A previous submission could not be confirmed. It may already be recorded. Ask your office to check this work before entering it again. Closing or relaunching cannot confirm whether it reached the server.</p><button type="button" onClick={()=>resolvePrevious(true)}>Office confirmed it was recorded</button><button type="button" onClick={()=>resolvePrevious(false)}>Office confirmed it was not recorded</button></div>}
     {retry && <p role="alert">The save was not confirmed. Retry this same expense without changing its fields. Do not create another entry; it may already be recorded.</p>}
     {!unresolved && isManager && !opened && <button className="ex-primary" onClick={()=>{setOpened(true);setMessage('');}}><Plus size={17}/> Add expense</button>}
     {!unresolved && (opened || !isManager) && <form onSubmit={save} className="ex-form">

@@ -116,7 +116,7 @@ for(const failure of ['before','after']) {
     await expect(page.getByText(/Recorded expenses|Recorded direct costs|View receipt|Estimate less recorded costs/)).toHaveCount(0);
     expect(await page.evaluate(()=>Object.values(localStorage))).toHaveLength(1);
     expect(await page.evaluate(()=>Object.values(localStorage)[0])).toMatch(/^[0-9a-f-]{36}$/);
-    await page.getByRole('button',{name:'Office confirmed it was not recorded'}).click();
+    await page.getByRole('button',{name:failure==='after'?'Office confirmed it was recorded':'Office confirmed it was not recorded',exact:true}).click();
     await expect(page.getByLabel('Amount ($)',{exact:true})).toBeVisible();
   });
 }

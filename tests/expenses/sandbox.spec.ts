@@ -61,7 +61,9 @@ test('normal Financials entry saves private photo, survives reload, follows link
 
 async function jobDetails(page:Page) {
   await page.getByRole('button',{name:'Work',exact:true}).filter({visible:true}).first().click();
-  await page.getByText('Fictional expense estimate',{exact:true}).locator('..').locator('..').getByRole('button',{name:/^(View Job|Continue Job)$/}).click();
+  await expect(page.getByTestId('contractor-work-dashboard').or(page.getByText('Recent jobs',{exact:true}))).toBeVisible({timeout:30000});
+  if(await page.getByTestId('contractor-jobs-summary-active-jobs').isVisible()) await page.getByTestId('contractor-jobs-summary-active-jobs').click();
+  await page.getByText('Fictional expense estimate',{exact:true}).locator('xpath=ancestor::div[.//button[normalize-space(.)="View Job" or normalize-space(.)="Continue Job" or normalize-space(.)="Continue Work"]][1]').getByRole('button',{name:/^(View Job|Continue Job|Continue Work)$/}).click();
   await page.getByRole('button',{name:'Private expenses',exact:true}).click();
   await expect(page.getByRole('heading',{name:'Record an expense',exact:true})).toBeVisible();
 }
