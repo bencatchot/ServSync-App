@@ -1,5 +1,11 @@
 # ServSync Master Plan Changelog
 
+## 2026-12-11 — Private expenses Phase 1 (Sandbox Preview)
+
+- Continue draft PR #606: Financials → Expenses, mobile More → Financials, and existing estimate/Job Details shortcuts use the existing private Sandbox ledger. Owner/admin/office manage; explicitly assigned active techs submit only.
+- Reuse atomic receipt/expense persistence and server idempotency; keep unknown-response requests locked for same-payload retries, and block blind resubmission after reopening with a request-ID-only marker. Explain JPG/PNG, 3 MiB, and unsupported iPhone formats. Label the estimate comparison before discounts/tax.
+- Protected branch Preview explicitly targets fictional Sandbox. No hosted DDL, shared authorization/storage changes, Production action, external-access change or TestFlight upload. Native device verification remains outstanding. Exact validation/Preview/tutorial evidence is in PR #606.
+
 ## 2026-11-20 — iPhone invoice Add Line
 
 The standalone invoice editor and shared Invoice Draft now finish an editing tap on Add Line before iOS can dismiss the keyboard and lose the click. The new row receives Description focus. Saving still requires an explicit action.

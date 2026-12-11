@@ -4,12 +4,15 @@ import { LockKeyhole } from 'lucide-react';
 import { ExpensePanel } from './ExpensePanel';
 import { expenseRpc, type ExpenseTech } from './durableGateway';
 import type { ExpenseGateway, LedgerView, Scope } from './ledger';
+import { submissionRecovery } from './submissionRecovery';
 import './review.css';
 
 type OpenState = LedgerView | {kind:'loading'} | {kind:'error'};
-function OpenExpenseDrawer({client,scope,close}:{client:SupabaseClient;scope:Scope;close:()=>void}) {
+function OpenExpenseDrawer({client,scope,close,recoveryKey}:{client:SupabaseClient;scope:Scope;close:()=>void;recoveryKey:string}) {
+  const recovery=useMemo(()=>submissionRecovery(recoveryKey,localStorage),[recoveryKey]);
   const remote=useMemo(()=>expenseRpc(client,{kind:scope.kind,id:scope.id}),[client,scope.kind,scope.id]);
   const [view,setView]=useState<OpenState>({kind:'loading'});
+  const [confirmedSave,setConfirmedSave]=useState(false);
   const [techs,setTechs]=useState<ExpenseTech[]|null>(null);
   const [more,setMore]=useState(false);
   const [assignmentError,setAssignmentError]=useState(false);
@@ -49,15 +52,15 @@ function OpenExpenseDrawer({client,scope,close}:{client:SupabaseClient;scope:Sco
       setTechs(await remote.techs());
     } catch {setAssignmentError(true);} finally {setSavingTech(false);}
   }
-  if(view.kind==='loading'||view.kind==='error') return <aside className="ex-card"><p role="status">{view.kind==='loading'?'Loading private expenses…':'Private expenses aren’t available right now.'}</p><button type="button" onClick={close}>Close</button></aside>;
+  if(view.kind==='loading'||view.kind==='error') return <aside className="ex-card"><p role="status">{view.kind==='loading'?'Loading private expenses…':confirmedSave?'Expense recorded. The list could not reload. Retry loading to see it.':'Private expenses aren’t available right now.'}</p>{view.kind==='error' && <button type="button" onClick={()=>void sync()}>Retry loading</button>}<button type="button" onClick={close}>Close</button></aside>;
   const ledger:LedgerView=view.kind==='manage'&&more ? {...view,loadMore}:view;
   const gateway:ExpenseGateway={
     read:()=>ledger,receipt:(_scope,id)=>remote.receipt(id),
-    submit:async(_scope,input)=>{await remote.submit(input);await sync();},
+    submit:async(_scope,input)=>{setConfirmedSave(false);await remote.submit(input);setConfirmedSave(true);await sync();},
     void:async(_scope,id)=>{await remote.void(id);await sync();}
   };
   return <div className="space-y-3">
-    <ExpensePanel gateway={gateway} scope={scope}/>
+    <ExpensePanel gateway={gateway} scope={scope} recovery={recovery}/>
     <div className="ex-actions">
       <button type="button" onClick={close}>Close expenses</button>
       {scope.kind==='job' && view.kind==='manage' && !assignmentsOpen && <button type="button" onClick={()=>void openAssignments()}>Field-tech assignment (optional)</button>}
@@ -73,9 +76,9 @@ function OpenExpenseDrawer({client,scope,close}:{client:SupabaseClient;scope:Sco
   </div>;
 }
 
-export function DurableExpenseDrawer({client,scope}:{client:SupabaseClient;scope:Scope}) {
+export function DurableExpenseDrawer({client,scope,recoveryKey}:{client:SupabaseClient;scope:Scope;recoveryKey:string}) {
   const [open,setOpen]=useState(false);
   return <div className="ex-embedded">
-    {open ? <OpenExpenseDrawer client={client} scope={scope} close={()=>setOpen(false)}/> : <button type="button" onClick={()=>setOpen(true)}><LockKeyhole size={16}/> Private expenses</button>}
+    {open ? <OpenExpenseDrawer client={client} scope={scope} recoveryKey={recoveryKey} close={()=>setOpen(false)}/> : <button type="button" onClick={()=>setOpen(true)}><LockKeyhole size={16}/> Private expenses</button>}
   </div>;
 }

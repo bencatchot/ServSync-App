@@ -17,7 +17,7 @@ test('private expense rehearsal: customer data never loaded, receipt and totals 
   await page.getByRole('button',{name:'Open as linked job'}).click();
   await expect(page.getByText('Sample Plumbing')).toHaveCount(1);
   await page.getByLabel('Review as').selectOption('tech');
-  await expect(page.getByText(/projected gross profit/i)).toHaveCount(0);
+  await expect(page.getByText(/estimate less recorded costs/i)).toHaveCount(0);
   await expect(page.getByText('Sample Plumbing')).toHaveCount(0);
   await page.getByLabel('Amount ($)',{exact:true}).fill('10.01');
   await page.getByRole('button',{name:'Record expense',exact:true}).click();
@@ -89,5 +89,34 @@ for (const role of ['owner','tech'] as const) {
     await record.click();
     await expect(page.getByRole('status')).toHaveText('Expense recorded.');
     await expect(writes).toHaveText('[{"amountCents":2495,"vendor":"Fictional Supply"}]');
+  });
+}
+
+for(const failure of ['before','after']) {
+  test(`tech response lost ${failure} commit: unchanged retry is once; reopen/relaunch require confirmation`,async({page})=>{
+    await page.goto(`/tests/expenses/receipt-recovery.html?role=tech&failure=${failure}`);
+    await page.getByLabel('Amount ($)',{exact:true}).fill('24.95');
+    await page.getByLabel('Vendor').fill('Fictional recovery');
+    await page.getByRole('button',{name:'Record expense',exact:true}).click();
+    await expect(page.getByRole('button',{name:'Retry same expense'})).toBeVisible();
+    await expect(page.getByLabel('Amount ($)',{exact:true})).toBeDisabled();
+    await page.getByRole('button',{name:'Retry same expense'}).click();
+    await expect(page.locator('#gateway-writes')).toHaveText('[{"amountCents":2495,"vendor":"Fictional recovery"}]');
+    expect(await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('servsync.expense.pending:')))).toEqual([]);
+    // Start a fresh mounted session with another lost response.
+    await page.reload();
+    await page.getByLabel('Amount ($)',{exact:true}).fill('10.01');
+    await page.getByRole('button',{name:'Record expense',exact:true}).click();
+    await page.getByRole('button',{name:'Close fixture',exact:true}).click();
+    await page.getByRole('button',{name:'Reopen fixture',exact:true}).click();
+    await expect(page.getByText(/A previous submission could not be confirmed/)).toBeVisible();
+    await expect(page.getByLabel('Amount ($)',{exact:true})).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByText(/A previous submission could not be confirmed/)).toBeVisible();
+    await expect(page.getByText(/Recorded expenses|Recorded direct costs|View receipt|Estimate less recorded costs/)).toHaveCount(0);
+    expect(await page.evaluate(()=>Object.values(localStorage))).toHaveLength(1);
+    expect(await page.evaluate(()=>Object.values(localStorage)[0])).toMatch(/^[0-9a-f-]{36}$/);
+    await page.getByRole('button',{name:'Office confirmed it was not recorded'}).click();
+    await expect(page.getByLabel('Amount ($)',{exact:true})).toBeVisible();
   });
 }
