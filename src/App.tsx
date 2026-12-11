@@ -1,3 +1,5 @@
+import { estimateActivityEvents, invoiceActivityEvents } from './features/work/documentActivity';
+import { JobWorkspace, SavedDocumentTools, type WorkLocation } from './features/work/JobWorkspace';
 import { InvoicePropertyField } from './features/invoices/InvoicePropertyField';
 import type { InvoicePdfContext } from './utils/pdfDocuments';
 import { contractorInvoiceServiceAddress, homeownerInvoiceServiceAddress } from './features/invoices/invoicePdfAddress';
@@ -6446,81 +6448,6 @@ function contractorRequestQueueFor(request: ServiceRequestSummary): ContractorRe
   if (request.status === 'open') return 'new';
   if (request.appointment && !contractorRequestNeedsFollowUp(request)) return 'scheduled';
   return 'open';
-}
-
-function estimateActivityEvents(estimate: Estimate): WorkflowActivityTimelineEvent[] {
-  if (estimate.status === 'sent') {
-    return [{
-      id: `estimate-sent-${estimate.id}`,
-      dedupeKey: `estimate_sent:${estimate.id}`,
-      label: 'Estimate sent',
-      timestamp: estimate.updated_at,
-      detail: estimate.title,
-      tone: 'blue',
-      icon: 'estimate',
-    }];
-  }
-  if (estimate.status === 'accepted') {
-    return [{
-      id: `estimate-approved-${estimate.id}`,
-      dedupeKey: `estimate_approved:${estimate.id}`,
-      label: 'Estimate approved',
-      timestamp: estimate.updated_at,
-      detail: estimate.title,
-      tone: 'emerald',
-      icon: 'estimate',
-    }];
-  }
-  if (estimate.status === 'declined') {
-    return [{
-      id: `estimate-declined-${estimate.id}`,
-      dedupeKey: `estimate_declined:${estimate.id}`,
-      label: 'Estimate declined',
-      timestamp: estimate.updated_at,
-      detail: estimate.title,
-      tone: 'amber',
-      icon: 'estimate',
-    }];
-  }
-  return [];
-}
-
-function invoiceActivityEvents(invoice: Invoice): WorkflowActivityTimelineEvent[] {
-  const events: WorkflowActivityTimelineEvent[] = [];
-  if (invoice.issued_at && ['sent', 'viewed', 'overdue', 'partially_paid', 'paid', 'void'].includes(invoice.status)) {
-    events.push({
-      id: `invoice-sent-${invoice.id}`,
-      dedupeKey: `invoice_sent:${invoice.id}`,
-      label: 'Invoice sent',
-      timestamp: invoice.issued_at,
-      detail: invoice.title || invoice.invoice_number,
-      tone: 'blue',
-      icon: 'invoice',
-    });
-  }
-  if (invoice.status === 'paid' && invoice.paid_at) {
-    events.push({
-      id: `invoice-paid-${invoice.id}`,
-      dedupeKey: `invoice_paid:${invoice.id}`,
-      label: 'Invoice marked paid',
-      timestamp: invoice.paid_at,
-      detail: invoice.title || invoice.invoice_number,
-      tone: 'emerald',
-      icon: 'invoice',
-    });
-  }
-  if (invoice.status === 'void' && invoice.voided_at) {
-    events.push({
-      id: `invoice-voided-${invoice.id}`,
-      dedupeKey: `invoice_voided:${invoice.id}`,
-      label: 'Invoice voided',
-      timestamp: invoice.voided_at,
-      detail: invoice.title || invoice.invoice_number,
-      tone: 'red',
-      icon: 'invoice',
-    });
-  }
-  return events;
 }
 
 function requestAppointmentActivityEvents(request: ServiceRequestSummary): WorkflowActivityTimelineEvent[] {
@@ -21066,6 +20993,7 @@ function ContractorDashboard({
     durableDraftOutputFocusCoordinator.current = null;
   }, []);
   const [draftJobDraft, setDraftJobDraft] = useState<DraftJobComposerDraft>(() => createBlankDraftJobComposerDraft());
+  const [workLocation, setWorkLocation] = useState<WorkLocation | null>(null);
   const [durableDraftOpenTarget, setDurableDraftOpenTarget] = useState<DurableDraftOpenTarget | null>(null);
   const [durableDraftCapabilities, setDurableDraftCapabilities] = useState<DurableDraftCompatibilityCapabilities>({
     contractorId: null,
@@ -23295,6 +23223,7 @@ function ContractorDashboard({
     setEditingInvoiceId(null);
     setInvoiceDraft(createBlankInvoiceDraft());
     setInvoiceTemplateStartNotice('');
+    if (workspace && editingInvoiceId) { returnToWorkspace(); return; }
     if (linkedJob) {
       openInspection(linkedJob, { subTab: isSimpleServiceJob(linkedJob) && inspectionCanSaveProgress(linkedJob) ? 'inspect' : undefined });
       return;
@@ -23467,6 +23396,7 @@ function ContractorDashboard({
       setEstimateTemplateStartNotice('');
       setEstimateHelperNotice('');
       setEstimateHelperExpanded(false);
+      if (workspace && currentEditingEstimateId) { returnToWorkspace('estimate:'+savedEstimate.id); await loadContractor(); return; }
       focusSavedEstimateRecord(savedEstimate);
       await loadContractor();
       focusSavedEstimateRecord(savedEstimate);
@@ -23593,6 +23523,7 @@ function ContractorDashboard({
         setInvoiceDraft(createBlankInvoiceDraft());
         setInvoiceTemplateStartNotice('');
         setEstimateGuidedBuilderActive(false);
+        if (workspace && editingInvoiceId) { returnToWorkspace('invoice:'+savedInvoice.id); await loadContractor(); return savedInvoice; }
         focusSavedInvoiceRecord(savedInvoice);
       }
       await loadContractor();
@@ -23912,7 +23843,7 @@ function ContractorDashboard({
     }
   };
 
-  const createInvoiceFromEstimateScheduleItem = async (estimate: Estimate, scheduleItemId: string) => {
+  const createInvoiceFromEstimateScheduleItem = async (estimate: Estimate, scheduleItemId: string, stayInWorkspace = false) => {
     if (!supabase) return;
     if (!canManageFinancialActions) {
       setError('Your current access does not allow creating Invoices.');
@@ -23934,6 +23865,11 @@ function ContractorDashboard({
       const result = (data || {}) as { invoice_id?: string; created?: boolean; schedule_item_id?: string };
       if (!result.invoice_id) throw new Error('Schedule invoice was created, but no invoice id was returned.');
       const invoice = await loadInvoiceById(result.invoice_id);
+      if (stayInWorkspace) {
+        if (invoice.contractor_id !== estimate.contractor_id || invoice.estimate_id !== estimate.id) throw new Error('Invoice link could not be verified.');
+        await loadContractor();
+        return;
+      }
       if (result.created === false) openInvoiceRecord(invoice);
       else focusSavedInvoiceRecord(invoice);
       setNotice(result.created === false
@@ -23944,6 +23880,7 @@ function ContractorDashboard({
       await loadContractor();
     } catch (err) {
       setError(readableError(err, 'Unable to create a draft invoice from this payment schedule row.'));
+      if (stayInWorkspace) return;
       const refreshedEstimate = estimates.find(item => item.id === estimate.id) ?? estimate;
       setFocusedEstimateRecordId(refreshedEstimate.id);
       setContractorWorkView('open_estimates');
@@ -24493,7 +24430,7 @@ function ContractorDashboard({
     }
   };
 
-  const createJobFromAcceptedEstimate = async (estimate: Estimate) => {
+  const createJobFromAcceptedEstimate = async (estimate: Estimate, fromWorkspace = false) => {
     if (!supabase) return;
     setNotice('');
     setError('');
@@ -24535,6 +24472,11 @@ function ContractorDashboard({
       if (jobError) throw jobError;
 
       const job = jobData as Inspection;
+      if (fromWorkspace) {
+        if (job.contractor_id !== estimate.contractor_id || job.estimate_id !== estimate.id) throw new Error('Job link could not be verified.');
+        await loadContractor();
+        return;
+      }
       setInspections(prev => [job, ...prev.filter(item => item.id !== job.id)]);
       setEstimates(prev => prev.map(item => item.id === estimate.id ? { ...item, inspection_id: job.id } : item));
 
@@ -30513,6 +30455,27 @@ function ContractorDashboard({
   const currentContractorTeamMember = teamAccess?.members.find(member => member.user_id === profile.id && member.status === 'active') ?? null;
   const currentContractorTeamRole = contractorDraft.owner_user_id === profile.id ? 'owner' : currentContractorTeamMember?.role ?? null;
   const canViewPrivateExpenses = privateExpensesEnabled(configuredSupabaseUrl) && canManagePrivateExpenses(currentContractorTeamRole);
+  const documentContext = contractor && {contractor,connections,locals:localCustomerContext,logo:contractorLogoUrl(contractor.logo_url)};
+  const workspaceEstimate = workLocation && estimates.find(e=>e.id===editingEstimateId && e.contractor_id===contractor?.id);
+  const workOwner = [profile.id,contractor?.id,currentContractorTeamRole].join(':');
+  const previewAllowed = import.meta.env.VITE_JOB_WORKSPACE_PREVIEW === true && !SERVSYNC_DEMO_PRESENTATION_MODE
+    && sharedDraftComposerEnabled && privateExpensesEnabled(configuredSupabaseUrl)
+    && (canViewPrivateExpenses || currentContractorTeamRole === 'field_tech');
+  const workspace = previewAllowed && workLocation?.owner === workOwner ? workLocation : null;
+  const returnToWorkspace = (selected = workspace?.selected ?? '') => {
+    if (!workspace) return;
+    setWorkLocation({...workspace,selected});
+    setContractorTab('work');
+    setInspectionView('list');
+    setContractorWorkViewAndScroll('overview');
+  };
+  const adoptWorkspaceOutput = (output: DurableDraftLoadedOutput) => {
+    if (output.type === 'estimate') setEstimates(prev => [output.record,...prev.filter(e => e.id !== output.id)]);
+    if (output.type === 'invoice') setInvoices(prev => [output.record,...prev.filter(i => i.id !== output.id)]);
+    if (output.type === 'job') setInspections(prev => [output.record,...prev.filter(j => j.id !== output.id)]);
+    setDurableDraftOpenTarget(null);
+    returnToWorkspace(output.type + ':' + output.id);
+  };
   const renderPrivateExpenses = createPrivateExpenseRenderer(supabase, contractor?.id, profile.id, currentContractorTeamRole, configuredSupabaseUrl);
   const canManageMarketing = CONTRACTOR_MARKETING_UI_ENABLED && (
     currentContractorTeamRole === 'owner'
@@ -31637,6 +31600,7 @@ function ContractorDashboard({
       icon: <ClipboardCheck size={18} />,
       active: contractorTab === 'work',
       onSelect: () => {
+        setWorkLocation(null);
         setContractorTab('work');
         setContractorWorkViewAndScroll('overview');
         setInspectionView('list');
@@ -31687,6 +31651,7 @@ function ContractorDashboard({
       ]}
       activeTab={contractorTab}
       onChange={tab => {
+        setWorkLocation(null);
         if (tab === 'work') {
           setContractorTab('work');
           setContractorWorkViewAndScroll('overview');
@@ -37409,6 +37374,12 @@ function ContractorDashboard({
 
       {(contractorTab === 'work' || (contractorTab === 'financials' && (canManageFinancialActions || Boolean(focusedInvoiceRecordId))) || (contractorTab === 'connections' && inspectionView === 'detail' && activeInspection)) && (
         <div className="space-y-5">
+          {workspace && inspectionView !== 'draft_job' && (contractorTab === 'financials' || contractorTab === 'work') && (contractorTab === 'financials' || contractorWorkView !== 'overview' || inspectionView === 'detail') &&
+            <button type="button" className={buttonClass('secondary')} disabled={savingInvoice || savingEstimate} onClick={()=>{
+              if ((estimateComposerOpen || invoiceComposerOpen || inspectionView === 'detail') && !window.confirm('Return to the job overview? Save any changes first or they may be lost.')) return;
+              setEstimateComposerOpen(false); setInvoiceComposerOpen(false); setEditingEstimateId(null); setEditingInvoiceId(null);
+              returnToWorkspace();
+            }}><ArrowLeft size={16}/> Job overview</button>}
           {/* ── LIST VIEW ── */}
           {inspectionView === 'list' && (
             <>
@@ -37444,8 +37415,20 @@ function ContractorDashboard({
                 );
               })()}
 
+              {contractorTab === 'work' && contractorWorkView === 'overview' && previewAllowed && !workspace &&
+                <button type="button" className={buttonClass('secondary')} onClick={()=>setWorkLocation({owner:workOwner,selected:'',search:'',attention:false})}>Job workspace preview</button>}
               {contractorTab === 'work' && contractorWorkView === 'overview' && (
-                durableDraftCohortSafeHold ? (
+                workspace && supabase && contractor ? <JobWorkspace key={workOwner} client={supabase} contractor={contractor}
+                  userId={profile.id} manager={canViewPrivateExpenses} billing={canViewPrivateExpenses && canManageFinancialActions}
+                  capabilities={effectiveDurableDraftCapabilities} jobs={inspections} estimates={estimates} invoices={invoices}
+                  items={jobWorkItemsByJobId} logo={contractorLogoUrl(contractor.logo_url)} connections={connections} locals={localCustomerContext}
+                  location={workspace} navigate={setWorkLocation} start={()=>startCleanDraftJobComposer()}
+                  resume={target=>{setDurableDraftOpenTarget(target);setInspectionView('draft_job');setContractorWorkView('new_jobs');}}
+                  openJob={job=>openInspection(job)} convert={estimate=>createJobFromAcceptedEstimate(estimate,true)}
+                  editEstimate={openEstimateRecord} editInvoice={openInvoiceRecord}
+                  busy={Boolean(creatingInvoiceSourceId || convertingEstimateId)} canCreateInvoice={!createInvoiceCapability.disabled}
+                  createInvoice={(estimate,id)=>createInvoiceFromEstimateScheduleItem(estimate,id,true)}/>
+                : durableDraftCohortSafeHold ? (
                   <section
                     className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
                     data-testid={durableDraftCohortUnavailable ? 'durable-draft-cohort-unavailable' : 'durable-draft-cohort-loading'}
@@ -38090,12 +38073,15 @@ function ContractorDashboard({
                         <div className="mt-4">
                           {renderEstimatePaymentScheduleEditor()}
                         </div>
+                        {workspace && canViewPrivateExpenses && workspaceEstimate && documentContext && <SavedDocumentTools doc={workspaceEstimate} context={documentContext}>
+                          {renderPrivateExpenses('estimate',workspaceEstimate.id,workspaceEstimate.contractor_id)}
+                        </SavedDocumentTools>}
                         <div className="mt-4 flex flex-wrap gap-2">
                           <button type="button" onClick={() => void saveEstimateDraft(selectedJobsSubject)} disabled={savingEstimate} className={buttonClass('primary')}>
                             <Receipt size={15} />
                             {savingEstimate ? 'Saving...' : editingEstimateId ? 'Update draft' : `Save ${estimateDocumentLabel({ title: estimateDraft.title, scope: estimateDraft.scope, notes: estimateDraft.notes }).toLowerCase()} draft`}
                           </button>
-                          <button type="button" onClick={() => { setEstimateComposerOpen(false); setEditingEstimateId(null); setEstimateLineSourcePanel(null); setEstimatePaymentScheduleDraft(createDefaultEstimatePaymentScheduleDraft()); }} disabled={savingEstimate} className={buttonClass('secondary')}>
+                          <button type="button" onClick={() => { setEstimateComposerOpen(false); setEditingEstimateId(null); setEstimateLineSourcePanel(null); setEstimatePaymentScheduleDraft(createDefaultEstimatePaymentScheduleDraft()); if (workspace) returnToWorkspace(); }} disabled={savingEstimate} className={buttonClass('secondary')}>
                             Discard draft
                           </button>
                         </div>
@@ -38271,6 +38257,16 @@ function ContractorDashboard({
                           </Field>
                         </div>
 
+                        {workspace && documentContext && contractor && canViewPrivateExpenses && (() => {
+                          const saved = invoices.find(i=>i.id===editingInvoiceId && i.contractor_id===contractor.id);
+                          if (!saved || (saved.job_id ?? '') !== (invoiceDraft.job_id ?? '') || (saved.estimate_id ?? '') !== (invoiceDraft.estimate_id ?? '')) return null;
+                          const job = operationalInspections.find(j=>j.id===saved.job_id && j.contractor_id===contractor.id);
+                          const source = estimates.find(e=>e.id===saved.estimate_id && e.contractor_id===contractor.id);
+                          if (saved.job_id && saved.estimate_id && !(source?.status==='accepted' && job && source.inspection_id===job.id && job.estimate_id===source.id)) return null;
+                          return <SavedDocumentTools doc={saved} context={documentContext}>
+                            {job ? renderPrivateExpenses('job',job.id,contractor.id) : source ? renderPrivateExpenses('estimate',source.id,contractor.id) : <p>Link this invoice to saved work before adding expenses.</p>}
+                          </SavedDocumentTools>;
+                        })()}
                         {!invoiceDraftCanSendToHomeowner && (
                           <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
                             Save this invoice as a draft now. Connect this customer before sending it through the customer portal.
@@ -40600,7 +40596,7 @@ function ContractorDashboard({
                 </div>
               </Card>
             ) : (
-            <Card title={sharedDraftComposerEnabled ? 'Start New Draft' : 'Start New Job'} icon={<Plus size={18} />}>
+            <Card title={workspace ? 'Job · Draft' : sharedDraftComposerEnabled ? 'Start New Draft' : 'Start New Job'} icon={<Plus size={18} />}>
               {sharedDraftComposerEnabled && supabase ? (
                 <DurableDraftWorkspace
                     previewBusinessName={contractor?.business_name || ''} previewBusinessLogoUrl={contractorLogoUrl(contractor?.logo_url)}
@@ -40633,6 +40629,7 @@ function ContractorDashboard({
                   onStartNew={startCleanDraftJobComposer}
                   onOpenTarget={setDurableDraftOpenTarget}
                   onBack={() => {
+                    if (workspace && durableDraftOpenTarget?.kind === 'durable') setWorkLocation({...workspace,selected:'draft:'+durableDraftOpenTarget.draftId});
                     setDurableDraftOpenTarget(null);
                     setInspectionView('list');
                     setContractorWorkViewAndScroll('overview');
@@ -40640,7 +40637,7 @@ function ContractorDashboard({
                   launchEnabled={sharedDraftComposerEnabled && !SERVSYNC_DEMO_PRESENTATION_MODE}
                   onRefreshCapabilities={refreshEffectiveDurableDraftCapabilities}
                   onLoadOutput={loadDurableDraftOutput}
-                  onAdoptOutput={adoptDurableDraftOutput}
+                  jobWorkspace={Boolean(workspace)} onAdoptOutput={workspace ? adoptWorkspaceOutput : adoptDurableDraftOutput}
                 />
               ) : (
                 <>

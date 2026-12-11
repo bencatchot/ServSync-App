@@ -1,5 +1,11 @@
 # ServSync Master Plan Changelog
 
+## 2026-12-11 — Job workspace (protected Sandbox Preview)
+
+- Add an optional Work entry over the private expense pilot. New Job saves an existing durable planning draft. Explicit creation retains its launch provenance, with no placeholder inspection.
+- Keep scheduled billing and document preview distinct. Show the authorized saved estimate and invoices, and use the private ledger for recorded costs. Job-level costs require an estimate or operational job.
+- Keep current navigation as default. No environment, database, permissions, release, or customer delivery changes.
+
 ## 2026-12-11 — Private expenses Phase 1 (Sandbox Preview)
 
 - Continue draft PR #606: Financials → Expenses, mobile More → Financials, and existing estimate/Job Details shortcuts use the existing private Sandbox ledger. Owner/admin/office manage; explicitly assigned active techs submit only.

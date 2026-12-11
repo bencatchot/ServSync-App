@@ -82,6 +82,7 @@ import {
 } from './draftCustomerOptions';
 
 type DurableDraftWorkspaceProps = {
+  jobWorkspace?: boolean;
   previewBusinessName?: string;
   previewBusinessLogoUrl?: string;
   onEstimatePreview?: () => void;
@@ -276,6 +277,7 @@ function durableDraftRowsAfterLaunchRefresh(
 }
 
 export function DurableDraftWorkspace({
+  jobWorkspace = false,
   previewBusinessName, previewBusinessLogoUrl, onEstimatePreview,
   client,
   mode,
@@ -1758,6 +1760,15 @@ export function DurableDraftWorkspace({
       <div ref={errorSummaryRef} tabIndex={-1} className="outline-none" />
       {target?.kind === 'new' && target.practiceHandoff && !canonical?.draft.draftId && <p className="rounded-xl bg-amber-50 p-3 text-sm">New unsaved Draft copied from Practice. Choose a real customer and Save Draft. Until then, leaving or reloading this editor discards changes made here; Practice can reopen the original transferred copy. After a save starts, check Work for the result before retrying. Nothing is sent by saving.</p>}
       <div aria-live="polite" className="sr-only">{saveState === 'saving' ? 'Saving Draft' : launchState.phase === 'preparing' ? 'Preparing launch protection' : launchState.phase === 'launching' ? `Creating ${outputFamilyLabel(outputType)}` : launchState.phase === 'reconciling_consumed' || launchState.phase === 'reconciling_lifecycle' ? 'Refreshing canonical Draft status' : saveState === 'saved' ? 'Draft saved' : saveState === 'failed' ? 'Draft save failed' : ''}</div>
+      {jobWorkspace && <aside className="rounded-xl border border-blue-100 bg-blue-50 p-3 text-sm text-blue-950">
+        <h3 className="font-bold">Private expenses</h3>
+        <p>Save Draft keeps this work private. To add costs, choose Estimate or Job under Next step, then confirm creation. Nothing is sent.</p>
+        {launchLabel && (outputType === 'estimate' || outputType === 'job') &&
+          <button type="button" className="mt-2 min-h-11 rounded-xl border border-blue-200 bg-white px-3 font-semibold text-blue-700"
+            onClick={handleOpenLaunchConfirmation} disabled={!outputAuthority || launchFrozen || launchBusy || saveState === 'saving' || Boolean(recoveryLabel)}>
+            {outputType === 'estimate' ? 'Create draft estimate and continue to expenses' : 'Create job and continue to expenses'}
+          </button>}
+      </aside>}
       <ContractorDraftComposer
         previewBusinessName={capabilities.canLaunchEstimate ? previewBusinessName : undefined}
         previewBusinessLogoUrl={previewBusinessLogoUrl}

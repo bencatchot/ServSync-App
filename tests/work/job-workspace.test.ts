@@ -1,0 +1,143 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type { Estimate, Inspection, Invoice, JobWorkItem } from '../../src/types';
+import type { DurableDraftListPresentation } from '../../src/features/drafts/durableDraftMappings';
+import { expenseAnchor, nextScheduleRow, workRecords, workStep } from '../../src/features/work/workRecords';
+
+const base = { contractor_id: 'office', local_home_id: 'same-property', title: 'Valve' };
+const job = { ...base, id: 'j', estimate_id: 'e', job_status: 'completed', name: 'Valve' } as Inspection;
+const estimate = {
+  ...base,
+  id: 'e',
+  inspection_id: 'j',
+  status: 'accepted',
+  subtotal_cents: 100000,
+  total_cents: 100000,
+  payment_schedule_items: [
+    {
+      id: 'd',
+      estimate_id: 'e',
+      invoice_type: 'deposit',
+      linked_invoice_id: 'paid',
+      calculated_amount_cents: 20000,
+      sort_order: 0,
+    },
+    {
+      id: 'f',
+      estimate_id: 'e',
+      invoice_type: 'final',
+      linked_invoice_id: null,
+      calculated_amount_cents: 80000,
+      sort_order: 1,
+    },
+  ],
+} as Estimate;
+const paid = {
+  ...base,
+  id: 'paid',
+  estimate_id: 'e',
+  invoice_type: 'deposit',
+  status: 'paid',
+  total_cents: 20000,
+  amount_paid_cents: 20000,
+} as Invoice;
+const draft = {
+  contractorId: 'office',
+  draftId: 'source',
+  title: 'Valve',
+  status: 'active',
+} as DurableDraftListPresentation;
+
+test('one saved identity survives launch and reciprocal conversion, independent of other work at the property', () => {
+  const [initial] = workRecords('office', [draft], [], [], []);
+  assert.equal(expenseAnchor(initial), null);
+  const consumed = {
+    ...draft,
+    status: 'consumed' as const,
+    outputAvailable: true,
+    launchedOutputType: 'estimate' as const,
+    liveOutputId: 'e',
+    outputIdSnapshot: 'e',
+  };
+  const rows = workRecords(
+    'office',
+    [consumed, { ...draft, draftId: 'other' }],
+    [job],
+    [estimate],
+    [paid, paid],
+  );
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].key, initial.key);
+  assert.equal(rows[0].invoices.length, 1);
+  assert.deepEqual(expenseAnchor(rows[0]), { kind: 'job', id: 'j' });
+  assert.equal(rows[1].draft?.draftId, 'other');
+  assert.equal(workStep(rows[0], [], true).label, 'Review final invoice · $800.00');
+  assert.equal(workStep(rows[0], [], false).action, 'review');
+});
+
+test('schedule labels come from verified rows, never balances or a first matching invoice', () => {
+  const rows = estimate.payment_schedule_items!;
+  const progress = {
+    ...estimate,
+    payment_schedule_items: [rows[0], { ...rows[1], invoice_type: 'progress' as const }],
+  };
+  assert.equal(nextScheduleRow(progress, [paid])?.invoice_type, 'progress');
+  for (const invalid of [
+    [],
+    [{ ...paid, contractor_id: 'elsewhere' }],
+    [{ ...paid, estimate_id: 'elsewhere' }],
+    [{ ...paid, total_cents: 100 }],
+    [paid, { ...paid, id: 'unknown' }],
+  ]) {
+    assert.equal(nextScheduleRow(estimate, invalid), undefined);
+  }
+  assert.equal(nextScheduleRow({ ...estimate, payment_schedule_items: [] }, [paid]), undefined);
+  assert.equal(nextScheduleRow({ ...estimate, total_cents: 99999 }, [paid]), undefined);
+  const final = {
+    ...paid,
+    id: 'bill',
+    job_id: 'j',
+    invoice_type: 'final' as const,
+    status: 'draft' as const,
+    total_cents: 80000,
+    amount_paid_cents: 0,
+  };
+  const billed = { ...estimate, payment_schedule_items: [rows[0], { ...rows[1], linked_invoice_id: 'bill' }] };
+  const [row] = workRecords('office', [], [job], [billed], [paid, final]);
+  assert.equal(row.invoices.length, 2);
+  assert.equal(workStep(row, [], true).action, 'invoice');
+  assert.equal(workStep(row, [], true).stage, 'Completed');
+  assert.equal(workStep(row, [], true).attention, true);
+});
+
+test('unlinked, conflicting, missing and cross-contractor records cannot borrow a ledger', () => {
+  const standalone = { ...paid, estimate_id: null };
+  const conflict = { ...paid, id: 'conflict', job_id: 'missing' };
+  const missing = { ...draft, status: 'consumed' as const, liveOutputId: null, outputIdSnapshot: 'e' };
+  const rows = workRecords(
+    'office',
+    [missing],
+    [job],
+    [estimate],
+    [standalone, conflict, { ...paid, contractor_id: 'other' }],
+  );
+  assert.equal(rows.length, 4);
+  assert.equal(rows[0].invoices.length, 0);
+  assert.equal(rows[1].unlinked, true);
+  for (const row of rows.slice(1)) assert.equal(expenseAnchor(row), null);
+  assert.ok(rows[2].unavailable && rows[3].unavailable);
+});
+
+test('a direct job needs no estimate and a deposit never hides eligible work items', () => {
+  const direct = { ...job, estimate_id: null };
+  const [row] = workRecords('office', [], [direct], [], [{ ...paid, job_id: job.id, estimate_id: null }]);
+  const item = {
+    completion_status: 'completed',
+    billable: true,
+    billing_status: 'unbilled',
+    unit_price_cents: 80000,
+  } as JobWorkItem;
+  assert.deepEqual(expenseAnchor(row), { kind: 'job', id: 'j' });
+  assert.equal(workStep(row, [item], true).label, 'Review unbilled items');
+  assert.equal(workStep(row, [{ ...item, reserved_invoice_id: 'other' }], true).attention, false);
+});

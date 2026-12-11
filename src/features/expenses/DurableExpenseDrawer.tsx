@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { LockKeyhole } from 'lucide-react';
 import { ExpensePanel } from './ExpensePanel';
@@ -76,9 +76,10 @@ function OpenExpenseDrawer({client,scope,close,recoveryKey}:{client:SupabaseClie
   </div>;
 }
 
-export function DurableExpenseDrawer({client,scope,recoveryKey}:{client:SupabaseClient;scope:Scope;recoveryKey:string}) {
-  const [open,setOpen]=useState(false);
+export function DurableExpenseDrawer({client,scope,recoveryKey,initiallyOpen=false}:{client:SupabaseClient;scope:Scope;recoveryKey:string;initiallyOpen?:boolean}) {
+  const [open,setOpen]=useState(initiallyOpen);
+  const trigger=useRef<HTMLButtonElement>(null);
   return <div className="ex-embedded">
-    {open ? <OpenExpenseDrawer client={client} scope={scope} recoveryKey={recoveryKey} close={()=>setOpen(false)}/> : <button type="button" onClick={()=>setOpen(true)}><LockKeyhole size={16}/> Private expenses</button>}
+    {open ? <OpenExpenseDrawer client={client} scope={scope} recoveryKey={recoveryKey} close={()=>{setOpen(false);requestAnimationFrame(()=>trigger.current?.focus());}}/> : <button ref={trigger} type="button" onClick={()=>setOpen(true)}><LockKeyhole size={16}/> Private expenses</button>}
   </div>;
 }
