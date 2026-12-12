@@ -8,7 +8,7 @@ import { submissionRecovery } from './submissionRecovery';
 import './review.css';
 
 type OpenState = LedgerView | {kind:'loading'} | {kind:'error'};
-function OpenExpenseDrawer({client,scope,close,recoveryKey}:{client:SupabaseClient;scope:Scope;close:()=>void;recoveryKey:string}) {
+function OpenExpenseDrawer({client,scope,close,recoveryKey,startEntry}:{client:SupabaseClient;scope:Scope;close:()=>void;recoveryKey:string;startEntry:boolean}) {
   const recovery=useMemo(()=>submissionRecovery(recoveryKey,localStorage),[recoveryKey]);
   const remote=useMemo(()=>expenseRpc(client,{kind:scope.kind,id:scope.id}),[client,scope.kind,scope.id]);
   const [view,setView]=useState<OpenState>({kind:'loading'});
@@ -60,7 +60,7 @@ function OpenExpenseDrawer({client,scope,close,recoveryKey}:{client:SupabaseClie
     void:async(_scope,id)=>{await remote.void(id);await sync();}
   };
   return <div className="space-y-3">
-    <ExpensePanel gateway={gateway} scope={scope} recovery={recovery}/>
+    <ExpensePanel gateway={gateway} scope={scope} recovery={recovery} startEntry={startEntry}/>
     <div className="ex-actions">
       <button type="button" onClick={close}>Close expenses</button>
       {scope.kind==='job' && view.kind==='manage' && !assignmentsOpen && <button type="button" onClick={()=>void openAssignments()}>Field-tech assignment (optional)</button>}
@@ -76,10 +76,11 @@ function OpenExpenseDrawer({client,scope,close,recoveryKey}:{client:SupabaseClie
   </div>;
 }
 
-export function DurableExpenseDrawer({client,scope,recoveryKey,initiallyOpen=false}:{client:SupabaseClient;scope:Scope;recoveryKey:string;initiallyOpen?:boolean}) {
-  const [open,setOpen]=useState(initiallyOpen);
+export function DurableExpenseDrawer({client,scope,recoveryKey,initiallyOpen=false,startEntry=false}:{client:SupabaseClient;scope:Scope;recoveryKey:string;initiallyOpen?:boolean;startEntry?:boolean}) {
+  const [open,setOpen]=useState(initiallyOpen || startEntry);
+  const [add,setAdd]=useState(startEntry);
   const trigger=useRef<HTMLButtonElement>(null);
   return <div className="ex-embedded">
-    {open ? <OpenExpenseDrawer client={client} scope={scope} recoveryKey={recoveryKey} close={()=>{setOpen(false);requestAnimationFrame(()=>trigger.current?.focus());}}/> : <button ref={trigger} type="button" onClick={()=>setOpen(true)}><LockKeyhole size={16}/> Private expenses</button>}
+    {open ? <OpenExpenseDrawer startEntry={add} client={client} scope={scope} recoveryKey={recoveryKey} close={()=>{setAdd(false);setOpen(false);requestAnimationFrame(()=>trigger.current?.focus());}}/> : <button ref={trigger} type="button" onClick={()=>setOpen(true)}><LockKeyhole size={16}/> Private expenses</button>}
   </div>;
 }

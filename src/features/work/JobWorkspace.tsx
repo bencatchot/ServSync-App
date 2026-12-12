@@ -23,7 +23,9 @@ import { DurableExpenseDrawer } from '../expenses/DurableExpenseDrawer';
 import { isComposerDraftJob } from '../jobs/jobRecordSelectors';
 import { expenseAnchor, nextScheduleRow, workRecords, workStep } from './workRecords';
 
-export type WorkLocation = { owner: string; selected: string; search: string; attention: boolean };
+export type WorkLocation = { owner: string; selected: string; search: string; attention: boolean;
+  editor?: { title: string; invoiceId?: string; draftId?: string };
+};
 type Props = {
   client: SupabaseClient;
   contractor: ContractorProfile;
@@ -56,6 +58,21 @@ const primary =
   'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-50';
 const card = 'min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm';
 const stageClass = 'w-fit rounded-full bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-800';
+
+export function JobEditorHeader({ title, busy, back }: {
+  title?: string;
+  busy: boolean;
+  back: () => void;
+}) {
+  return (
+    <header className={card + ' flex flex-wrap items-center justify-between gap-3'} data-testid="job-editor-header">
+      <h2 className="min-w-0 break-words text-lg font-bold text-slate-950">{title || 'Job details'}</h2>
+      <button type="button" className={secondary} disabled={busy} onClick={() => {
+        if (window.confirm('Return to the job overview? Unsaved edits may be lost. Recorded expenses will remain.')) back();
+      }}><ArrowLeft size={16}/> Job overview</button>
+    </header>
+  );
+}
 
 export function JobWorkspace(p: Props) {
   const { client, contractor, capabilities, manager, billing, location, navigate } = p;
@@ -194,7 +211,7 @@ export function JobWorkspace(p: Props) {
               <strong>{r.title || 'Untitled work'}</strong>
               <span className="text-sm text-slate-600">
                 {describe(r)}
-                {r.unlinked ? (r.estimates.length ? ' · No linked job' : ' · Unlinked invoice') : ''}
+                {r.unlinked && expenseAnchor(r)?.kind !== 'draft' ? (r.estimates.length ? ' · No linked job' : ' · Unlinked invoice') : ''}
               </span>
               <span className="text-sm font-semibold text-blue-700">{step.label}</span>
             </span>
@@ -208,7 +225,7 @@ export function JobWorkspace(p: Props) {
   const estimate = estimates[0];
   const step = workStep(row, p.items[job?.id ?? ''] ?? [], billing);
   const schedule = step.action === 'schedule' && nextScheduleRow(estimate, invoices);
-  const scope = expenseAnchor(row);
+  const scope = manager || job ? expenseAnchor(row) : null;
   const resume = draft
     ? () => p.resume({ kind: 'durable', draftId: draft.draftId })
     : legacy && capabilities.canImportLegacyDraft
@@ -223,7 +240,7 @@ export function JobWorkspace(p: Props) {
           {row.title || 'Untitled work'}
         </h2>
         <p className="text-sm text-slate-600">{describe(row)}</p>
-        {row.unlinked && (
+        {row.unlinked && scope?.kind !== 'draft' && (
           <p>
             {estimate
               ? 'No linked job. Costs stay with this estimate.'
@@ -278,7 +295,10 @@ export function JobWorkspace(p: Props) {
             </button>
           )}
           {job && (
-            <button className={secondary} onClick={() => p.openJob(job)}>
+            <button className={secondary} onClick={() => {
+              navigate({ ...location, editor: { title: row.title } });
+              p.openJob(job);
+            }}>
               Job details
             </button>
           )}
@@ -312,7 +332,15 @@ export function JobWorkspace(p: Props) {
                   {doc.status === 'draft' && (invoice ? billing : capabilities.canLaunchEstimate) && (
                     <button
                       className={secondary}
-                      onClick={() => (invoice ? p.editInvoice(doc) : p.editEstimate(doc))}
+                      onClick={() => {
+                        navigate({ ...location, editor: {
+                          title: row.title,
+                          invoiceId: invoice ? doc.id : undefined,
+                          draftId: invoice && scope?.kind === 'draft' ? scope.id : undefined,
+                        } });
+                        if (invoice) p.editInvoice(doc);
+                        else p.editEstimate(doc);
+                      }}
                     >
                       Edit {kind}
                     </button>
@@ -332,10 +360,9 @@ export function JobWorkspace(p: Props) {
           initiallyOpen
         />
       )}
-      {(draft || legacy) && manager && (
+      {legacy && manager && (
         <p className={card}>
-          To record costs, open this draft and create a draft estimate or start the job. Neither action sends a
-          document.
+          Open this legacy draft and save it as private work before recording costs.
         </p>
       )}
     </section>

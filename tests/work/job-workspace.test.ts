@@ -50,7 +50,7 @@ const draft = {
 
 test('one saved identity survives launch and reciprocal conversion, independent of other work at the property', () => {
   const [initial] = workRecords('office', [draft], [], [], []);
-  assert.equal(expenseAnchor(initial), null);
+  assert.deepEqual(expenseAnchor(initial), { kind: 'draft', id: 'source' });
   const consumed = {
     ...draft,
     status: 'consumed' as const,
@@ -140,4 +140,24 @@ test('a direct job needs no estimate and a deposit never hides eligible work ite
   assert.deepEqual(expenseAnchor(row), { kind: 'job', id: 'j' });
   assert.equal(workStep(row, [item], true).label, 'Review unbilled items');
   assert.equal(workStep(row, [{ ...item, reserved_invoice_id: 'other' }], true).attention, false);
+});
+
+test('a standalone invoice only inherits the exact planning source from a matching launch', () => {
+  const standalone = { ...paid, estimate_id: null, status: 'draft' as const };
+  const launch = {
+    ...draft,
+    status: 'consumed' as const,
+    outputAvailable: true,
+    launchedOutputType: 'invoice' as const,
+    liveOutputId: standalone.id,
+    outputIdSnapshot: standalone.id,
+  };
+  const rows = workRecords('office', [launch, { ...draft, draftId: 'other' }], [], [], [
+    standalone, { ...standalone, id: 'unrelated' },
+  ]);
+  assert.deepEqual(expenseAnchor(rows[0]), { kind: 'draft', id: 'source' });
+  assert.equal(expenseAnchor(rows[1]), null);
+  assert.deepEqual(expenseAnchor(rows[2]), { kind: 'draft', id: 'other' });
+  const mismatch = workRecords('office', [{ ...launch, outputIdSnapshot: 'different' }], [], [], [standalone]);
+  assert.equal(expenseAnchor(mismatch[0]), null);
 });

@@ -10,7 +10,7 @@ export class ReviewFixture {
   private rows: Row[] = [];
   constructor(private works: Work[]) {}
   private resolve(actor: Actor, scope: Scope) {
-    if (!actor.active || !actor.company || !actor.user) return null;
+    if (scope.kind === 'draft' || !actor.active || !actor.company || !actor.user) return null;
     const found = this.works.filter(w => w.company === actor.company && (scope.kind === 'job' ? w.jobId === scope.id : w.estimateId === scope.id));
     if (found.length !== 1) return null;
     const work = found[0];

@@ -1,5 +1,11 @@
 # ServSync Master Plan Changelog
 
+## 2026-12-12 — Planning expenses in the protected job workspace
+
+- Managers can explicitly save private work and record a receipt before creating any documents or field job. The same entry follows verified launches and reciprocal estimate conversion.
+- Keep edits in Work with a return to the selected overview. Continue using saved customer PDFs and separate document actions.
+- Sandbox pilot `20261212000913` extends the existing private ledger without changing grants. See [review SQL](../migration-review/servsync-planning-expenses.sql) and [isolated regression checks](../../tests/sql/planning-expenses-validation.sql). No release.
+
 ## 2026-12-11 — Job workspace (protected Sandbox Preview)
 
 - Add an optional Work entry over the private expense pilot. New Job saves an existing durable planning draft. Explicit creation retains its launch provenance, with no placeholder inspection.

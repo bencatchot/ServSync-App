@@ -8,7 +8,7 @@ import type { SubmissionRecovery } from './submissionRecovery';
 const usd = (c: number) => new Intl.NumberFormat('en-US',{style:'currency', currency:'USD'}).format(c / 100);
 function today() { const d = new Date(); return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-'); }
 
-export function ExpensePanel({ gateway, scope, recovery }: {gateway:ExpenseGateway; scope:Scope; recovery?:SubmissionRecovery}) {
+export function ExpensePanel({ gateway, scope, recovery, startEntry=false }: {gateway:ExpenseGateway; scope:Scope; recovery?:SubmissionRecovery; startEntry?:boolean}) {
   const [unresolved,setUnresolved]=useState(()=>{try{return Boolean(recovery?.read());}catch{return true;}});
   const [retry,setRetry]=useState<Submission|null>(null);
   const [amount,setAmount] = useState('');
@@ -16,7 +16,7 @@ export function ExpensePanel({ gateway, scope, recovery }: {gateway:ExpenseGatew
   const [day,setDay] = useState(today);
   const [category,setCategory] = useState<Category>('Materials');
   const [file,setFile] = useState<File>();
-  const [opened,setOpened] = useState(false);
+  const [opened,setOpened] = useState(startEntry);
   const [revision,refresh] = useState(0);
   const [message,setMessage] = useState('');
   const [busy,setBusy] = useState(false);

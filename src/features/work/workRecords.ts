@@ -105,7 +105,12 @@ export function workRecords(
 
 export function expenseAnchor(row: WorkRecord): Scope | null {
   if (row.job) return { kind: 'job', id: row.job.id };
-  return row.estimates.length === 1 ? { kind: 'estimate', id: row.estimates[0].id } : null;
+  if (row.estimates.length === 1) return { kind: 'estimate', id: row.estimates[0].id };
+  if (row.draft?.status === 'active') return { kind: 'draft', id: row.draft.draftId };
+  // A standalone invoice may only use its own verified planning origin.
+  if (!row.unavailable && row.invoices.length === 1 && row.key.startsWith('draft:'))
+    return { kind: 'draft', id: row.key.slice('draft:'.length) };
+  return null;
 }
 
 export function nextScheduleRow(estimate: Estimate, invoices: Invoice[]) {
