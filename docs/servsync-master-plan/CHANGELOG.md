@@ -1,5 +1,10 @@
 # ServSync Master Plan Changelog
 
+## 2026-12-12 — Simpler New Job in the protected workspace
+
+- Choose or add a customer, confirm an optional property, enter a job title and optionally describe the work. Three generic suggestions fill the editable title only.
+- Create job saves the private plan and opens Overview with Add expense. No document, operational job or notification is created. The existing Work landing page and save rules are unchanged.
+
 ## 2026-12-12 — Planning expenses in the protected job workspace
 
 - Managers can explicitly save private work and record a receipt before creating any documents or field job. The same entry follows verified launches and reciprocal estimate conversion.

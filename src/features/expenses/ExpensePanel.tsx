@@ -8,7 +8,7 @@ import type { SubmissionRecovery } from './submissionRecovery';
 const usd = (c: number) => new Intl.NumberFormat('en-US',{style:'currency', currency:'USD'}).format(c / 100);
 function today() { const d = new Date(); return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-'); }
 
-export function ExpensePanel({ gateway, scope, recovery, startEntry=false }: {gateway:ExpenseGateway; scope:Scope; recovery?:SubmissionRecovery; startEntry?:boolean}) {
+export function ExpensePanel({ gateway, scope, recovery }: {gateway:ExpenseGateway; scope:Scope; recovery?:SubmissionRecovery}) {
   const [unresolved,setUnresolved]=useState(()=>{try{return Boolean(recovery?.read());}catch{return true;}});
   const [retry,setRetry]=useState<Submission|null>(null);
   const [amount,setAmount] = useState('');
@@ -16,7 +16,7 @@ export function ExpensePanel({ gateway, scope, recovery, startEntry=false }: {ga
   const [day,setDay] = useState(today);
   const [category,setCategory] = useState<Category>('Materials');
   const [file,setFile] = useState<File>();
-  const [opened,setOpened] = useState(startEntry);
+  const [opened,setOpened] = useState(false);
   const [revision,refresh] = useState(0);
   const [message,setMessage] = useState('');
   const [busy,setBusy] = useState(false);
@@ -79,7 +79,15 @@ export function ExpensePanel({ gateway, scope, recovery, startEntry=false }: {ga
     setBusy(true); setError('');
     try { await action(); } catch { setError('This expense action could not be completed. Try again.'); } finally { setBusy(false); }
   }
+  const planning = scope.kind === 'draft' && view.kind === 'manage' && view.acceptedPreTaxCents === null;
   return <section className="ex-card">
+    {planning ? <div className="mb-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="!text-base font-bold text-slate-950">Job expenses</h2>
+        <strong className="text-slate-950">{usd(view.costsCents)}</strong>
+      </div>
+      <p className="flex items-center gap-1 text-sm text-slate-600"><LockKeyhole size={14}/> Private to your team</p>
+    </div> : <>
     <div className="ex-top"><div><span className="ex-private"><LockKeyhole size={13}/> Contractor only</span><h2>{isManager ? 'Job expenses' : 'Record an expense'}</h2>
       <p>{isManager ? 'Direct costs for this work. Never included on customer documents.' : 'Enter what you spent on this assigned job. A receipt is optional.'}</p></div></div>
     {view.kind === 'manage' && <div className="ex-metrics">
@@ -88,11 +96,12 @@ export function ExpensePanel({ gateway, scope, recovery, startEntry=false }: {ga
       <div className="ex-highlight"><span>{import.meta.env.VITE_JOB_WORKSPACE_PREVIEW === true ? 'Projected gross profit*' : 'Estimate less recorded costs*'}</span><strong>{view.projectedGrossCents === null ? 'Not available' : usd(view.projectedGrossCents)}</strong></div>
     </div>}
     {isManager && <p className="ex-hint">{import.meta.env.VITE_JOB_WORKSPACE_PREVIEW === true ? '*Accepted estimate subtotal before discounts and tax less recorded direct costs. Deposits and collections are separate. This excludes overhead.' : '*Before discounts and tax; based only on recorded direct costs. Not cash collected or company net income.'}</p>}
+    </>}
     {message && <p role="status" className="ex-success"><Check size={16}/>{message}</p>}
     {unresolved && <div role="alert" className="ex-error"><p>A previous submission could not be confirmed. It may already be recorded. Ask your office to check this work before entering it again. Closing or relaunching cannot confirm whether it reached the server.</p><button type="button" onClick={()=>resolvePrevious(true)}>Office confirmed it was recorded</button><button type="button" onClick={()=>resolvePrevious(false)}>Office confirmed it was not recorded</button></div>}
     {retry && saving && <p role="status">Saving expense…</p>}
     {retry && !saving && <p role="alert">The save was not confirmed. Retry this same expense without changing its fields. Do not create another entry; it may already be recorded.</p>}
-    {!unresolved && isManager && !opened && <button className="ex-primary" onClick={()=>{setOpened(true);setMessage('');}}><Plus size={17}/> Add expense</button>}
+    {!unresolved && isManager && !opened && <button type="button" className={planning ? "min-h-11 !rounded-xl !border-blue-200 !text-sm !font-semibold !text-blue-700" : "ex-primary"} onClick={()=>{setOpened(true);setMessage('');}}><Plus size={17}/> Add expense</button>}
     {!unresolved && (opened || !isManager) && <form onSubmit={save} className="ex-form">
       <fieldset disabled={busy || Boolean(retry)}><div className="ex-fields"><label>Amount ($)<input required autoComplete="off" inputMode="decimal" placeholder="0.00" value={amount} onChange={e=>setAmount(e.target.value)}/></label>
       <label>Purchase date<input type="date" required value={day} onChange={e=>setDay(e.target.value)}/></label>
@@ -106,7 +115,7 @@ export function ExpensePanel({ gateway, scope, recovery, startEntry=false }: {ga
       {file && <div className="ex-photo-attached"><small>Attached: {file.name}</small><button type="button" disabled={busy} onClick={removePhoto}>Remove photo</button></div>}</div>
       </fieldset><div className="ex-actions"><button className="ex-primary" type="submit" disabled={busy}>{saving ? 'Saving expense…' : retry ? 'Retry same expense' : 'Record expense'}</button>{isManager && <button type="button" disabled={busy || Boolean(retry)} onClick={()=>{setOpened(false); clearPhoto(); setError(''); setAmount(''); setVendor('');}}>Cancel</button>}</div></form>}
     {error && <div role="alert" className="ex-error">{error}</div>}
-    {view.kind === 'manage' && <div className="ex-entries"><h3>Recorded expenses <span>{view.entries.length}</span></h3>
+    {view.kind === 'manage' && (!planning || view.entries.length > 0) && <div className="ex-entries"><h3>Recorded expenses <span>{view.entries.length}</span></h3>
       {view.entries.length === 0 && <p>No expenses recorded for this work yet.</p>}
       {view.entries.map(e=><article key={e.id}><div className="ex-row"><ReceiptText size={20}/><div><b>{e.vendor || e.category}</b><small>{e.day} · {e.category}</small></div><strong>{usd(e.amountCents)}</strong></div>
       <div className="ex-links">{e.hasReceipt && <button disabled={busy} onClick={()=>void run(async()=>setPreview(await gateway.receipt(scope,e.id)))}>View receipt</button>}

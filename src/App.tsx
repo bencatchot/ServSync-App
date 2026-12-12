@@ -31036,14 +31036,14 @@ function ContractorDashboard({
       draft={localContactDraft}
       saving={savingLocalCustomer}
       workspaceReady={Boolean(contractorDraft.id)}
-      description="Save this contractor-only customer, then continue the same Draft with them selected."
+      description={workspace ? 'Save this customer to select them for your job.' : 'Save this contractor-only customer, then continue the same Draft with them selected.'}
       saveLabel="Save and use customer"
       stateOptions={US_STATE_OPTIONS}
       onChange={draft => setLocalContactDraft({ ...draft, phone: formatPhoneInputValue(draft.phone) })}
       onCancel={onCancel}
       onSave={() => void createLocalContact({
         autoStartFieldWork: false,
-        successNotice: 'Customer saved and selected. Continue this Draft when you are ready.',
+        successNotice: workspace ? '' : 'Customer saved and selected. Continue this Draft when you are ready.',
         onCreated: ({ contact, home }) => {
           const customer = buildDraftCustomerOptions({ contractorId: contractorDraft.id, connectedCustomers: [], localCustomers: [{
             contractorId: contact.contractor_id, customerId: contact.id, label: contact.display_name || 'Customer', claimed: false, invitationPending: false,
@@ -40607,7 +40607,7 @@ function ContractorDashboard({
                 </div>
               </Card>
             ) : (
-            <Card title={workspace ? 'Job · Draft' : sharedDraftComposerEnabled ? 'Start New Draft' : 'Start New Job'} icon={<Plus size={18} />}>
+            <div className={workspace && durableDraftOpenTarget?.kind === 'new' ? 'mx-auto max-w-xl' : 'contents'}><Card title={workspace ? durableDraftOpenTarget?.kind === 'new' ? 'New Job' : 'Job details' : sharedDraftComposerEnabled ? 'Start New Draft' : 'Start New Job'} icon={<Plus size={18} />}>
               {sharedDraftComposerEnabled && supabase ? (
                 <DurableDraftWorkspace
                     previewBusinessName={contractor?.business_name || ''} previewBusinessLogoUrl={contractorLogoUrl(contractor?.logo_url)}
@@ -40648,8 +40648,8 @@ function ContractorDashboard({
                   launchEnabled={sharedDraftComposerEnabled && !SERVSYNC_DEMO_PRESENTATION_MODE}
                   onRefreshCapabilities={refreshEffectiveDurableDraftCapabilities}
                   onLoadOutput={loadDurableDraftOutput}
-                  renderPlanningExpenses={workspace && canViewPrivateExpenses && contractor
-                    ? (id,add)=>renderPrivateExpenses('draft',id,contractor.id,add) : undefined}
+                  renderPlanningExpenses={workspace && canViewPrivateExpenses && contractor ? id=>renderPrivateExpenses('draft',id,contractor.id) : undefined}
+                  onJobCreated={workspace && canViewPrivateExpenses ? id=>{setDurableDraftOpenTarget(null);returnToWorkspace('draft:'+id);} : undefined}
                   onAdoptOutput={workspace ? adoptWorkspaceOutput : adoptDurableDraftOutput}
                 />
               ) : (
@@ -40683,7 +40683,7 @@ function ContractorDashboard({
                   )}
                 </>
               )}
-            </Card>
+            </Card></div>
             )
           )}
 

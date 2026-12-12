@@ -15,8 +15,8 @@ export function canManagePrivateExpenses(role:TradeSectionContractorRole) {
 export function createPrivateExpenseRenderer(client:SupabaseClient|null, workspaceId:string|undefined, userId:string, role:TradeSectionContractorRole, backendUrl:string|undefined) {
   const enabled = privateExpensesEnabled(backendUrl);
   const manager = canManagePrivateExpenses(role);
-  return (kind:'estimate'|'job'|'draft',id:string,contractorId:string,startEntry=false) =>
+  return (kind:'estimate'|'job'|'draft',id:string,contractorId:string) =>
     enabled && client && workspaceId===contractorId && (manager||(kind==='job'&&role==='field_tech'))
-      ? <DurableExpenseDrawer key={`${userId}:${contractorId}:${role}:${kind}:${id}`} client={client} startEntry={startEntry} scope={{kind,id}} recoveryKey={`${userId}:${contractorId}`} />
+      ? <DurableExpenseDrawer key={`${userId}:${contractorId}:${role}:${kind}:${id}`} client={client} scope={{kind,id}} recoveryKey={`${userId}:${contractorId}`} />
       : null;
 }

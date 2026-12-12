@@ -8,7 +8,7 @@ import { submissionRecovery } from './submissionRecovery';
 import './review.css';
 
 type OpenState = LedgerView | {kind:'loading'} | {kind:'error'};
-function OpenExpenseDrawer({client,scope,close,recoveryKey,startEntry}:{client:SupabaseClient;scope:Scope;close:()=>void;recoveryKey:string;startEntry:boolean}) {
+function OpenExpenseDrawer({client,scope,close,recoveryKey}:{client:SupabaseClient;scope:Scope;close?:()=>void;recoveryKey:string}) {
   const recovery=useMemo(()=>submissionRecovery(recoveryKey,localStorage),[recoveryKey]);
   const remote=useMemo(()=>expenseRpc(client,{kind:scope.kind,id:scope.id}),[client,scope.kind,scope.id]);
   const [view,setView]=useState<OpenState>({kind:'loading'});
@@ -52,7 +52,7 @@ function OpenExpenseDrawer({client,scope,close,recoveryKey,startEntry}:{client:S
       setTechs(await remote.techs());
     } catch {setAssignmentError(true);} finally {setSavingTech(false);}
   }
-  if(view.kind==='loading'||view.kind==='error') return <aside className="ex-card"><p role="status">{view.kind==='loading'?'Loading private expenses…':confirmedSave?'Expense recorded. The list could not reload. Retry loading to see it.':'Private expenses aren’t available right now.'}</p>{view.kind==='error' && <button type="button" onClick={()=>void sync()}>Retry loading</button>}<button type="button" onClick={close}>Close</button></aside>;
+  if(view.kind==='loading'||view.kind==='error') return <aside className="ex-card"><p role="status">{view.kind==='loading'?'Loading private expenses…':confirmedSave?'Expense recorded. The list could not reload. Retry loading to see it.':'Private expenses aren’t available right now.'}</p>{view.kind==='error' && <button type="button" onClick={()=>void sync()}>Retry loading</button>}{close && <button type="button" onClick={close}>Close</button>}</aside>;
   const ledger:LedgerView=view.kind==='manage'&&more ? {...view,loadMore}:view;
   const gateway:ExpenseGateway={
     read:()=>ledger,receipt:(_scope,id)=>remote.receipt(id),
@@ -60,9 +60,9 @@ function OpenExpenseDrawer({client,scope,close,recoveryKey,startEntry}:{client:S
     void:async(_scope,id)=>{await remote.void(id);await sync();}
   };
   return <div className="space-y-3">
-    <ExpensePanel gateway={gateway} scope={scope} recovery={recovery} startEntry={startEntry}/>
+    <ExpensePanel gateway={gateway} scope={scope} recovery={recovery}/>
     <div className="ex-actions">
-      <button type="button" onClick={close}>Close expenses</button>
+      {close && <button type="button" onClick={close}>Close expenses</button>}
       {scope.kind==='job' && view.kind==='manage' && !assignmentsOpen && <button type="button" onClick={()=>void openAssignments()}>Field-tech assignment (optional)</button>}
     </div>
     {scope.kind==='job' && view.kind==='manage' && assignmentsOpen && <fieldset className="ex-card">
@@ -76,11 +76,10 @@ function OpenExpenseDrawer({client,scope,close,recoveryKey,startEntry}:{client:S
   </div>;
 }
 
-export function DurableExpenseDrawer({client,scope,recoveryKey,initiallyOpen=false,startEntry=false}:{client:SupabaseClient;scope:Scope;recoveryKey:string;initiallyOpen?:boolean;startEntry?:boolean}) {
-  const [open,setOpen]=useState(initiallyOpen || startEntry);
-  const [add,setAdd]=useState(startEntry);
+export function DurableExpenseDrawer({client,scope,recoveryKey,initiallyOpen=false}:{client:SupabaseClient;scope:Scope;recoveryKey:string;initiallyOpen?:boolean}) {
+  const [open,setOpen]=useState(initiallyOpen);
   const trigger=useRef<HTMLButtonElement>(null);
   return <div className="ex-embedded">
-    {open ? <OpenExpenseDrawer startEntry={add} client={client} scope={scope} recoveryKey={recoveryKey} close={()=>{setAdd(false);setOpen(false);requestAnimationFrame(()=>trigger.current?.focus());}}/> : <button ref={trigger} type="button" onClick={()=>setOpen(true)}><LockKeyhole size={16}/> Private expenses</button>}
+    {open ? <OpenExpenseDrawer client={client} scope={scope} recoveryKey={recoveryKey} close={initiallyOpen && scope.kind==='draft' ? undefined : ()=>{setOpen(false);requestAnimationFrame(()=>trigger.current?.focus());}}/> : <button ref={trigger} type="button" onClick={()=>setOpen(true)}><LockKeyhole size={16}/> Private expenses</button>}
   </div>;
 }

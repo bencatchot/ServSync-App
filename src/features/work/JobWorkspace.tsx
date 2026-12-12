@@ -287,7 +287,7 @@ export function JobWorkspace(p: Props) {
               Create job from accepted estimate
             </button>
           ) : (
-            <p className="font-bold">{step.label}</p>
+            <p className="font-bold">{draft?.status === 'active' ? 'Add work details or prepare an estimate' : step.label}</p>
           )}
           {resume && (
             <button className={primary} onClick={resume}>

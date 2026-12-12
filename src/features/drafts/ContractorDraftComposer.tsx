@@ -37,6 +37,7 @@ type ContractorDraftComposerProps = {
   actionBarExtra?: ReactNode;
   inlineFeedback?: ReactNode;
   backLabel?: string;
+  jobLabels?: boolean;
   previewBusinessName?: string;
   previewBusinessLogoUrl?: string;
   onEstimatePreview?: () => void;
@@ -94,6 +95,7 @@ export function ContractorDraftComposer({
   actionBarExtra,
   inlineFeedback,
   backLabel = 'Back to Work',
+  jobLabels = false,
   previewBusinessName, previewBusinessLogoUrl, onEstimatePreview, practiceMode = false,
   draft,
   customerOptions,
@@ -408,10 +410,10 @@ export function ContractorDraftComposer({
       ) : null}
 
       <div className="grid gap-3">
-        {composerField('What needs doing?', (
+        {composerField(jobLabels ? 'Job title' : 'What needs doing?', (
           <input
             className={fieldClass()}
-            aria-label="What needs doing?"
+            aria-label={jobLabels ? 'Job title' : 'What needs doing?'}
             value={draft.title}
             onChange={event => onChange({ ...draft, title: event.target.value })}
             placeholder="e.g. Kitchen faucet replacement"
@@ -419,7 +421,7 @@ export function ContractorDraftComposer({
         ))}
       </div>
 
-      {composerField('Scope / description', (
+      {composerField(jobLabels ? 'What needs doing?' : 'Scope / description', (
         <textarea
           className={`${fieldClass()} min-h-[110px] resize-y`}
           value={draft.scope}

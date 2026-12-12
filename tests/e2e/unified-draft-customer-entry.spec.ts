@@ -316,7 +316,11 @@ test.describe('unified Draft UI wiring', () => {
     expect(profile).not.toContain('<p className="mt-2 text-sm font-bold">Create job</p>');
     expect(profile).not.toContain('<p className="mt-2 text-sm font-bold">Create estimate</p>');
     expect(profile).not.toContain('<p className="mt-2 text-sm font-bold">Create invoice</p>');
-    expect(app).toContain('data-testid="contractor-create-job-from-accepted-estimate"');
+    const actions = read('src/features/work/EstimateLifecycleActions.tsx');
+    expect(app).toContain('<EstimateLifecycleActions');
+    expect(app).toContain('onCreateJob={() => void createJobFromAcceptedEstimate(estimate)}');
+    expect(actions).toContain('onClick={onCreateJob}');
+    expect(actions).toContain('data-testid="contractor-create-job-from-accepted-estimate"');
     expect(app).toContain('Create invoice from estimate');
   });
 
