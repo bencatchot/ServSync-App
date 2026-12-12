@@ -8,8 +8,8 @@ import { submissionRecovery, type SubmissionRecovery } from './submissionRecover
 import './review.css';
 
 type OpenState = LedgerView | {kind:'loading'} | {kind:'error'};
-type DrawerProps = {client:SupabaseClient;scope:Scope;recoveryKey:string;recoveryAliases?:readonly string[]};
-function OpenExpenseDrawer({client,scope,close,recoveryKey,recoveryAliases}:DrawerProps & {close?:()=>void}) {
+type DrawerProps = {client:SupabaseClient;scope:Scope;recoveryKey:string;recoveryAliases?:readonly string[];startAdding?:boolean};
+function OpenExpenseDrawer({client,scope,close,recoveryKey,recoveryAliases,startAdding}:DrawerProps & {close?:()=>void}) {
   const links = recoveryAliases?.join('|') ?? '';
   const [recovery,setRecovery]=useState<SubmissionRecovery>();
   const remote=useMemo(()=>expenseRpc(client,{kind:scope.kind,id:scope.id}),[client,scope.kind,scope.id]);
@@ -68,7 +68,7 @@ function OpenExpenseDrawer({client,scope,close,recoveryKey,recoveryAliases}:Draw
     void:async(_scope,id)=>{await remote.void(id);await sync();}
   };
   return <div className="space-y-3">
-    <ExpensePanel gateway={gateway} scope={scope} recovery={recovery}/>
+    <ExpensePanel gateway={gateway} scope={scope} recovery={recovery} startAdding={startAdding}/>
     <div className="ex-actions">
       {close && <button type="button" onClick={close}>Close expenses</button>}
       {scope.kind==='job' && view.kind==='manage' && !assignmentsOpen && <button type="button" onClick={()=>void openAssignments()}>Field-tech assignment (optional)</button>}
@@ -90,4 +90,20 @@ export function DurableExpenseDrawer({client,scope,recoveryKey,recoveryAliases,i
   return <div className="ex-embedded">
     {open ? <OpenExpenseDrawer key={[recoveryKey,scope.kind,scope.id,recoveryAliases?.join('|')].join('/')} recoveryAliases={recoveryAliases} client={client} scope={scope} recoveryKey={recoveryKey} close={initiallyOpen && scope.kind==='draft' ? undefined : ()=>{setOpen(false);requestAnimationFrame(()=>trigger.current?.focus());}}/> : <button ref={trigger} type="button" onClick={()=>setOpen(true)}><LockKeyhole size={16}/> Private expenses</button>}
   </div>;
+}
+
+// A modal keeps the pricing editor mounted and its scroll position intact.
+export function PricingExpenseAction(props: DrawerProps) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [open, setOpen] = useState(false);
+  return <>
+    <button type="button" className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-blue-700"
+      onClick={() => { setOpen(true); dialog.current?.showModal(); }}>
+      <LockKeyhole size={14}/> Add expense
+    </button>
+    <dialog aria-label="Private expenses" ref={dialog} onClose={() => setOpen(false)}
+      className="ex-embedded m-auto max-h-[85dvh] w-[min(95vw,36rem)] overflow-y-auto overscroll-contain rounded-2xl bg-white p-3 backdrop:bg-slate-950/40">
+      {open && <OpenExpenseDrawer {...props} startAdding close={() => dialog.current?.close()} />}
+    </dialog>
+  </>;
 }

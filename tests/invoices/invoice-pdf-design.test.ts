@@ -4,7 +4,10 @@ import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { createInvoicePdf, type InvoicePdfContext } from '../../src/utils/pdfDocuments';
+import { createBlankSharedDraftComposerDraft } from '../../src/features/drafts/draftComposerMappings';
+import { createWorkComposerLineDraft } from '../../src/features/work-composer/workComposerDrafts';
+import { draftEstimatePreview, estimatePreviewError } from '../../src/features/onboarding/estimatePreview';
+import { createEstimatePdf, createInvoicePdf, type InvoicePdfContext } from '../../src/utils/pdfDocuments';
 import { contractorInvoiceServiceAddress, homeownerInvoiceServiceAddress } from '../../src/features/invoices/invoicePdfAddress';
 import type { ContractorConnectedHomeowner, ContractorLocalContact, HomeProfile, Invoice } from '../../src/types';
 
@@ -113,4 +116,36 @@ test('discount, labor hours, fees, tax, backlog and unpriced lines keep their ex
   await writeFile(path, Buffer.from(await result.blob.arrayBuffer()));
   const text = execFileSync('pdftotext', [path, '-'], { encoding: 'utf8' }).replace(/\s+/g, ' ');
   for (const marker of ['Price to be confirmed', '3 labor hrs', 'Labor hours: 3', 'Customer supplied', 'Discount', '$-100.00', '$1,020.00', '$200.00', '$820.00', '$80.00', '$40.00']) assert.ok(text.includes(marker), marker);
+});
+
+test('planning estimate heading, unpriced and zero lines, invoice guard and permitted property', async () => {
+  const draft = createBlankSharedDraftComposerDraft({
+    title: 'Faucet replacement', scope: 'A separate invoice will follow after installation',
+    notes: 'Private purchase', line_items: [
+      createWorkComposerLineDraft({ line_title: 'Faucet', unit_price: '120', internal_notes: 'Private receipt' }),
+      createWorkComposerLineDraft({ line_title: 'Permit', unit_price: '' }),
+      createWorkComposerLineDraft({ line_title: 'Disposal', unit_price: '0' }),
+    ],
+  });
+  assert.equal(estimatePreviewError(draft, 'estimate'), '');
+  assert.match(estimatePreviewError(draft, 'invoice'), /Price every line/);
+  assert.match(estimatePreviewError(draft), /Price every line/);
+  const record = draftEstimatePreview(draft);
+  assert.deepEqual(record.line_items?.map(line => line.unit_price_cents), [12000, null, 0]);
+  assert.equal(record.total_cents, 12000);
+  const service = contractorInvoiceServiceAddress(invoice(), {
+    ...connection, homes: [otherHome, { ...home, nickname: 'Rental', share_address: false }],
+  });
+  const pdf = await createEstimatePdf(record, {
+    ...context, documentLabel: 'Estimate', customerAddress: service.serviceAddress || service.serviceLabel,
+  });
+  const text = execFileSync('pdftotext', ['-layout', '-', '-'], {
+    encoding: 'utf8', input: Buffer.from(await pdf.blob.arrayBuffer()),
+  });
+  assert.equal(text.trim().split('\n')[0].trim(), 'Estimate');
+  assert.match(text, /Rental/);
+  assert.match(text, /Permit[^\n]*Price to be confirmed/);
+  assert.match(text, /Disposal[^\n]*\$0\.00/);
+  assert.match(text, /Total\s+\$120\.00/);
+  assert.doesNotMatch(text, /Private purchase|Private receipt|Wrong Property|Demo Lane/);
 });

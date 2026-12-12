@@ -1,5 +1,11 @@
 # ServSync Master Plan Changelog
 
+## 2026-12-12 — Edit Scope & Pricing in the protected job workspace
+
+- Create job opens the saved plan as an editable document. Change the header through Edit details, add priced items manually or from the Price Book or templates, and record private expenses without leaving the plan.
+- Preview a customer estimate or invoice before choosing what to prepare. Preparation uses the existing durable launch and creates an unsent draft. Delivery is a separate action.
+- Show approved amounts, payments and scheduled billing separately. Flag differences from approved work and avoid another whole-estimate invoice when billing has started.
+
 ## 2026-12-12 — Selected property on reopened planning jobs
 
 - Overview reads the saved property again after reopening a plan or returning from the editor. It omits unavailable details and ignores late replies from a previous job.

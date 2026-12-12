@@ -3,7 +3,8 @@ import test from 'node:test';
 import { submissionRecovery } from '../../src/features/expenses/submissionRecovery';
 import type { Estimate, Inspection, Invoice, JobWorkItem } from '../../src/types';
 import type { DurableDraftListPresentation } from '../../src/features/drafts/durableDraftMappings';
-import { expenseAnchor, nextScheduleRow, workRecords, workStep } from '../../src/features/work/workRecords';
+import { estimateBillingSummary } from '../../src/features/estimates/depositWorkflow';
+import { billingDifference, canBillApprovedScope, expenseAnchor, nextScheduleRow, workRecords, workStep } from '../../src/features/work/workRecords';
 
 const base = { contractor_id: 'office', local_home_id: 'same-property', title: 'Valve' };
 const job = { ...base, id: 'j', estimate_id: 'e', job_status: 'completed', name: 'Valve' } as Inspection;
@@ -177,4 +178,31 @@ test('a standalone invoice only inherits the exact planning source from a matchi
   assert.deepEqual(expenseAnchor(rows[2]), { kind: 'draft', id: 'other' });
   const mismatch = workRecords('office', [{ ...launch, outputIdSnapshot: 'different' }], [], [], [standalone]);
   assert.equal(expenseAnchor(mismatch[0]), null);
+});
+
+test('schedule amounts, invoices and collected payments stay distinct', () => {
+  const [row] = workRecords('office', [], [job], [estimate], [paid]);
+  assert.equal(canBillApprovedScope(row, [paid], []), false);
+  assert.match(billingDifference(estimate, paid), /Scheduled portion/);
+  assert.match(billingDifference(estimate, { ...paid, total_cents: 20100 }), /differs/);
+  assert.deepEqual(estimateBillingSummary(estimate, [paid]), {
+    amountInvoicedCents: 20000, amountPaidCents: 20000, remainingEstimateCents: 80000, remainingScheduledCents: 80000,
+  });
+});
+
+test('only the exact, unbilled accepted scope can seed an ordinary invoice', () => {
+  const approved = { ...estimate, payment_schedule_items: [], scope: 'Valve', line_items: [
+    { line_type: 'labor', description: 'Install', quantity: 1, unit_price_cents: 100000 },
+  ] } as Estimate;
+  const [row] = workRecords('office', [], [job], [approved], []);
+  const before = JSON.stringify(approved);
+  assert.equal(canBillApprovedScope(row, [], []), true);
+  assert.equal(canBillApprovedScope(row, [paid], []), false);
+  assert.equal(canBillApprovedScope(row, [], [{ reserved_invoice_id: 'another' } as JobWorkItem]), false);
+  assert.equal(canBillApprovedScope({ ...row, unavailable: true }, [], []), false);
+  assert.equal(canBillApprovedScope({ ...row, estimates: [{ ...approved, status: 'sent' }] }, [], []), false);
+  assert.equal(billingDifference(approved, { ...paid, contractor_id: 'elsewhere' }), '');
+  assert.equal(billingDifference(approved, { ...paid, estimate_id: 'other' }), '');
+  assert.match(billingDifference(approved, { ...paid, scope: 'Different work' }), /scope, line items, total/);
+  assert.equal(JSON.stringify(approved), before);
 });

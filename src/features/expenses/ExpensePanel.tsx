@@ -8,7 +8,7 @@ import type { SubmissionRecovery } from './submissionRecovery';
 const usd = (c: number) => new Intl.NumberFormat('en-US',{style:'currency', currency:'USD'}).format(c / 100);
 function today() { const d = new Date(); return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-'); }
 
-export function ExpensePanel({ gateway, scope, recovery }: {gateway:ExpenseGateway; scope:Scope; recovery?:SubmissionRecovery}) {
+export function ExpensePanel({ gateway, scope, recovery, startAdding = false }: {startAdding?:boolean; gateway:ExpenseGateway; scope:Scope; recovery?:SubmissionRecovery}) {
   function readPending() {
     try {
       return { current: recovery?.read(), legacy: recovery?.readLegacy() };
@@ -23,7 +23,7 @@ export function ExpensePanel({ gateway, scope, recovery }: {gateway:ExpenseGatew
   const [day,setDay] = useState(today);
   const [category,setCategory] = useState<Category>('Materials');
   const [file,setFile] = useState<File>();
-  const [opened,setOpened] = useState(false);
+  const [opened,setOpened] = useState(startAdding);
   const [revision,refresh] = useState(0);
   const [message,setMessage] = useState('');
   const [busy,setBusy] = useState(false);

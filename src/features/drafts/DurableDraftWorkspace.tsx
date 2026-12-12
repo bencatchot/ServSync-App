@@ -1,3 +1,4 @@
+import { readPlanningProperty } from '../work/planningProperty';
 import { beginPracticeHandoffSave, completePracticeHandoffSave, PracticeHandoffError } from '../practice/businessPractice';
 import { type ReactNode, useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { ArrowRight, FileText, Loader2, Plus } from 'lucide-react';
@@ -349,7 +350,7 @@ export function DurableDraftWorkspace({
   const openingOutputOperation = useRef<DurableDraftOutputOperation | null>(null);
   const launchOperation = useRef<DurableDraftLaunchOperation | null>(null);
   const reconcileRecoveredAttempt = useRef<(attempt: DurableDraftLaunchAttemptRecord, replacePending?: boolean) => void>(() => undefined);
-  const prepareOnOpen = useRef(false);
+
   const saveLock = useRef(false);
   const saveOperation = useRef<symbol | null>(null);
   const listGeneration = useRef(0);
@@ -581,24 +582,11 @@ export function DurableDraftWorkspace({
         const canonicalDraftId = nextCanonical.draft.draftId;
         if (!canonicalDraftId) throw new Error('DRAFT_RESPONSE_INVALID');
         const saved = durableCanonicalStateToComposer(nextCanonical);
-        const prepare = target.kind === 'durable' && target.draftId === canonicalDraftId ? target.prepare : undefined;
-        const storage = prepare && browserLaunchAttemptStorage();
-        // A next-step choice is only an editor selection. Never replace a saved
-        // intent or interfere with recovery of an outstanding launch.
-        const choose = prepare && contractorId && saved.work_format === 'standard' && !saved.intended_output
-          && nextCanonical.draft.status === 'active' && launchEnabled && capabilities.canPersistDraft
-          && (prepare === 'estimate' ? capabilities.canLaunchEstimate : capabilities.canLaunchJob) && storage
-          && readDurableDraftLaunchAttempt(storage, contractorId, canonicalDraftId).status === 'absent';
-        prepareOnOpen.current = Boolean(choose);
         setCanonical(nextCanonical);
-        setForm(choose ? {
-          ...saved, intended_output: prepare,
-          estimate_session: { visited: prepare === 'estimate' },
-          job_session: { visited: prepare === 'job' },
-        } : saved);
+        setForm(saved);
         setRemovedItemIds([]);
-        setDirty(Boolean(choose));
-        setSaveState(choose ? 'dirty' : 'clean');
+        setDirty(false);
+        setSaveState('clean');
         if (target.kind === 'legacy') {
           adoptedDraftId.current = canonicalDraftId;
           onOpenTarget({ kind: 'durable', draftId: canonicalDraftId });
@@ -1129,15 +1117,15 @@ export function DurableDraftWorkspace({
     queueMicrotask(() => errorSummaryRef.current?.focus());
   };
 
-  const handleOpenLaunchConfirmation = () => {
+  const handleOpenLaunchConfirmation = (choice?: ContractorWorkDraftLaunchOutput) => {
     if (target?.kind === 'new' && target.practiceHandoff && !canonical?.draft.draftId) {
       setFeedback({ tone: 'error', title: 'Save this transferred Draft before creating an Estimate. Nothing has been sent.', testId: 'durable-draft-launch-error' });
       return;
     }
     if (!launchEnabled || capabilityLoading || saveLock.current || saveState === 'saving' || !form || !capabilities.contractorId || !capabilities.canPersistDraft) return;
-    const outputType = form.intended_output;
-    if (!outputType) return;
-    const validation = validateDraftForLaunch(form, canonical);
+    const outputType = choice ?? form.intended_output;
+    if (!outputType || (choice && !durableDraftLaunchAllowsEditing(launchState))) return;
+    const validation = validateDraftForLaunch({ ...form, intended_output: outputType }, canonical);
     if (validation) {
       setFeedback({ tone: 'error', title: validation, testId: 'durable-draft-launch-error' });
       queueMicrotask(() => errorSummaryRef.current?.focus());
@@ -1198,14 +1186,15 @@ export function DurableDraftWorkspace({
       navigationEligibilityToken: eligibility.token,
     };
     launchOperation.current = operation;
-    const needsSave = !canonical?.draft.draftId || dirty;
+    // A neutral plan acquires an output only after explicit confirmation.
+    const needsSave = !canonical?.draft.draftId || dirty || canonical.draft.intendedOutput !== operation.outputType;
     dispatchLaunch({ type: 'START', outputType: operation.outputType, operationToken: operation.token, draftId: operation.draftId, needsSave });
     setFeedback(null);
     try {
       let currentCanonical = canonical;
       if (needsSave) {
         const prepared = prepareDurableDraftSave({
-          form,
+          form: { ...form, intended_output: operation.outputType },
           current: canonical,
           contractorId: operation.contractorId,
           removedDurableItemIds: removedItemIds,
@@ -1760,9 +1749,10 @@ export function DurableDraftWorkspace({
     Boolean(canonical?.draft.draftId),
     {
       customer: canonical?.draft.subjectDisplayNameSnapshot || 'Saved customer',
-      property: canonical?.draft.propertyDisplaySnapshot || 'Saved property on this Draft',
+      property: renderPlanningExpenses ? 'Property unavailable' : canonical?.draft.propertyDisplaySnapshot || 'Saved property on this Draft',
     },
   );
+  const pricing = Boolean(renderPlanningExpenses && canonical?.draft.draftId && form.work_format === 'standard' && !form.intended_output);
   const outputType = form.intended_output;
   const outputAuthority = outputType ? launchCapability(capabilities, outputType) : false;
   const launchBusy = durableDraftLaunchIsBusy(launchState);
@@ -1816,11 +1806,21 @@ export function DurableDraftWorkspace({
       <div ref={errorSummaryRef} tabIndex={-1} className="outline-none" />
       {target?.kind === 'new' && target.practiceHandoff && !canonical?.draft.draftId && <p className="rounded-xl bg-amber-50 p-3 text-sm">New unsaved Draft copied from Practice. Choose a real customer and Save Draft. Until then, leaving or reloading this editor discards changes made here; Practice can reopen the original transferred copy. After a save starts, check Work for the result before retrying. Nothing is sent by saving.</p>}
       <div aria-live="polite" className="sr-only">{saveState === 'saving' ? 'Saving Draft' : launchState.phase === 'preparing' ? 'Preparing launch protection' : launchState.phase === 'launching' ? `Creating ${outputFamilyLabel(outputType)}` : launchState.phase === 'reconciling_consumed' || launchState.phase === 'reconciling_lifecycle' ? 'Refreshing canonical Draft status' : saveState === 'saved' ? 'Draft saved' : saveState === 'failed' ? 'Draft save failed' : ''}</div>
-      {canonical?.draft.draftId && renderPlanningExpenses?.(canonical.draft.draftId)}
+      {!pricing && canonical?.draft.draftId && renderPlanningExpenses?.(canonical.draft.draftId)}
       <ContractorDraftComposer
         jobLabels={Boolean(renderPlanningExpenses)}
-        startAtWorkItems={target?.kind === 'durable' && !!target.prepare && prepareOnOpen.current}
-        previewBusinessName={capabilities.canLaunchEstimate ? previewBusinessName : undefined}
+        pricing={pricing ? {
+          estimate: launchEnabled && capabilities.canLaunchEstimate,
+          invoice: launchEnabled && capabilities.canLaunchInvoice,
+          job: launchEnabled && capabilities.canLaunchJob,
+          prepare: handleOpenLaunchConfirmation,
+          service: () => readPlanningProperty(client, capabilities.contractorId!, form.subject_type === 'connected'
+            ? { type: 'connected_homeowner', homeownerUserId: form.homeowner_user_id, homeId: form.home_id, serviceRequestId: form.service_request_id }
+            : { type: 'local_contact', localContactId: form.local_contact_id, localHomeId: form.local_home_id }),
+
+        } : undefined}
+        actionBarExtra={pricing && canonical?.draft.draftId && renderPlanningExpenses?.(canonical.draft.draftId)}
+        previewBusinessName={pricing || capabilities.canLaunchEstimate ? previewBusinessName : undefined}
         previewBusinessLogoUrl={previewBusinessLogoUrl}
         onEstimatePreview={onEstimatePreview}
         draft={form}
@@ -1834,7 +1834,7 @@ export function DurableDraftWorkspace({
         currentDraftId={canonical?.draft.draftId ?? null}
         canSave={capabilities.canPersistDraft && saveState !== 'saving'}
         saving={saveState === 'saving'}
-        interactionDisabled={launchFrozen}
+        interactionDisabled={launchFrozen || (pricing && saveState === 'saving')}
         invoiceOutputAvailable={capabilities.canLaunchInvoice}
         invoiceOutputUnavailableReason="Draft Invoice planning requires billing access."
         launchLabel={launchLabel}
@@ -1848,7 +1848,7 @@ export function DurableDraftWorkspace({
         customerCreationPanel={customerPanel}
         onChange={handleChange}
         onSave={() => void handleSave()}
-        onLaunch={handleOpenLaunchConfirmation}
+        onLaunch={() => handleOpenLaunchConfirmation()}
         onDiscardPreparedLaunch={launchState.phase === 'preparing' && launchState.idempotencyKey ? handleDiscardPreparedLaunch : undefined}
         backLabel={renderPlanningExpenses && canonical?.draft.draftId ? 'Job overview' : undefined}
         onBack={handleBack}
@@ -1885,7 +1885,7 @@ export function DurableDraftWorkspace({
         outputType={launchState.outputType}
         title={form.title}
         customer={confirmationCustomer?.label ?? canonical?.draft.subjectDisplayNameSnapshot ?? ''}
-        property={confirmationProperty?.label ?? canonical?.draft.propertyDisplaySnapshot ?? ''}
+        property={confirmationProperty?.label ?? (renderPlanningExpenses ? '' : canonical?.draft.propertyDisplaySnapshot) ?? ''}
         itemCount={form.line_items.length}
         busy={Boolean(launchOperation.current)}
         onCancel={() => dispatchLaunch({ type: 'CANCEL_CONFIRMATION' })}

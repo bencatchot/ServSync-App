@@ -45,6 +45,7 @@ export function DraftPriceBookPicker({
   loadError = '',
   disabled = false,
   draftLabel = 'Draft',
+  embedded = false,
   onAddLines,
 }: {
   items: ContractorPriceBookItem[];
@@ -52,6 +53,7 @@ export function DraftPriceBookPicker({
   loadError?: string;
   disabled?: boolean;
   draftLabel?: 'Draft' | 'Invoice Draft';
+  embedded?: boolean;
   onAddLines: (lines: WorkComposerLineDraft[]) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -165,7 +167,8 @@ export function DraftPriceBookPicker({
   };
 
   return (
-    <section className="rounded-2xl border border-blue-100 bg-blue-50/60 p-3" data-testid="durable-draft-price-book">
+    <section className={embedded ? "" : "rounded-2xl border border-blue-100 bg-blue-50/60 p-3"} data-testid="durable-draft-price-book">
+      {embedded ? <p className="text-sm text-slate-600">{ready ? 'Use saved prices, then edit the copies on this job.' : stateCopy}</p> :
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
@@ -191,13 +194,13 @@ export function DraftPriceBookPicker({
           Browse items
           <ChevronDown size={15} className={open ? 'rotate-180 transition' : 'transition'} />
         </button>
-      </div>
+      </div>}
 
       {!ready && loadState === 'error' ? (
         <p className="mt-2 text-xs font-semibold text-red-700" role="alert" data-testid="durable-draft-price-book-error">{stateCopy}</p>
       ) : null}
 
-      {open && ready ? (
+      {(embedded || open) && ready ? (
         <div id="durable-draft-price-book-picker" className="mt-3 rounded-xl border border-blue-100 bg-white p-3" data-testid="durable-draft-price-book-picker">
           <label className="block">
             <span className="mb-1 block text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">Search Price Book</span>

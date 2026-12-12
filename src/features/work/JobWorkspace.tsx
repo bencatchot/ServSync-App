@@ -1,3 +1,6 @@
+import { LocalEstimateDeliveryPanel } from '../estimates/LocalEstimateDeliveryPanel';
+import { LocalInvoiceDeliveryPanel } from '../invoices/LocalInvoiceDeliveryPanel';
+import type { createPrivateExpenseRenderer } from '../expenses/mountPrivateExpenses';
 import { useEffect, useLayoutEffect, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { ArrowLeft, ChevronRight, FileText, Plus } from 'lucide-react';
@@ -16,18 +19,17 @@ import {
   durableDraftFromRpc,
   durableDraftListRowsToPresentation,
   type DurableDraftListPresentation,
-  type DurableDraftSubject,
 } from '../drafts/durableDraftMappings';
 import type { DurableDraftOpenTarget } from '../drafts/durableDraftComposerIntegration';
 import type { DurableDraftCompatibilityCapabilities } from '../drafts/durableDraftLaunchTypes';
-import { normalizeLocalCustomerSummaries } from '../customers/localCustomerDirectory';
-import { contractorInvoiceServiceAddress, type ServiceAddressConnection } from '../invoices/invoicePdfAddress';
+import { readPlanningProperty } from './planningProperty';
+import { contractorInvoiceServiceAddress } from '../invoices/invoicePdfAddress';
 import { DurableExpenseDrawer } from '../expenses/DurableExpenseDrawer';
 import { isComposerDraftJob } from '../jobs/jobRecordSelectors';
-import { expenseAnchor, nextScheduleRow, workRecords, workStep } from './workRecords';
+import { estimateBillingSummary } from '../estimates/depositWorkflow';
+import { billingDifference, canBillApprovedScope, expenseAnchor, nextScheduleRow, workRecords, workStep } from './workRecords';
 
 export type WorkLocation = { owner: string; selected: string; search: string; attention: boolean;
-  created?: { draft: DurableDraftListPresentation; subject: DurableDraftSubject };
   editor?: { title: string; recoveryAliases?: string[]; invoiceId?: string; draftId?: string };
 };
 type Props = {
@@ -53,6 +55,13 @@ type Props = {
   editEstimate: (estimate: Estimate) => void;
   editInvoice: (invoice: Invoice) => void;
   createInvoice: (estimate: Estimate, id: string) => Promise<void>;
+  billEstimate: (estimate: Estimate) => Promise<void>;
+  reload: () => Promise<void>;
+  sendEstimate: (estimate: Estimate) => Promise<void>;
+  sendInvoice: (invoice: Invoice) => Promise<boolean>;
+  sending: boolean;
+  estimateSend: {disabled: boolean; reason: string};
+  invoiceSend: {disabled: boolean; reason: string};
   canCreateInvoice: boolean;
   busy: boolean;
 };
@@ -86,12 +95,7 @@ export function JobWorkspace(p: Props) {
   const [pdfError, setPdfError] = useState(false);
   const [confirmRow, setConfirmRow] = useState('');
   const readDrafts = manager && capabilities.canReadDrafts && capabilities.contractorId === contractor.id;
-  // The save response is authoritative for the first Overview. Don't wait
-  // for a list refresh, or rely on the new job being in the current list.
-  const created = readDrafts && location.created?.draft.contractorId === contractor.id
-    && location.selected === 'draft:' + location.created.draft.draftId ? location.created : undefined;
   useEffect(() => {
-    if (created) return;
     let live = true;
     setFailed(false);
     setDrafts(null);
@@ -107,11 +111,11 @@ export function JobWorkspace(p: Props) {
     return () => {
       live = false;
     };
-  }, [client, contractor.id, readDrafts, attempt, created]);
+  }, [client, contractor.id, readDrafts, attempt]);
 
   const rows = workRecords(
     contractor.id,
-    created ? [created.draft] : readDrafts ? (drafts ?? []) : [],
+    readDrafts ? (drafts ?? []) : [],
     manager ? p.jobs : p.jobs.filter((j) => !isComposerDraftJob(j)),
     manager ? p.estimates : [],
     billing ? p.invoices : [],
@@ -132,14 +136,14 @@ export function JobWorkspace(p: Props) {
       onClick={() => {
         setPdfError(false);
         setConfirmRow('');
-        navigate(location.selected ? { ...location, selected: '', created: undefined } : null);
+        navigate(location.selected ? { ...location, selected: '' } : null);
       }}
     >
       <ArrowLeft size={16} />
       {location.selected ? 'All jobs' : 'Work overview'}
     </button>
   );
-  if (readDrafts && !created && !drafts)
+  if (readDrafts && !drafts)
     return (
       <section className={card}>
         {back}
@@ -235,11 +239,13 @@ export function JobWorkspace(p: Props) {
     );
   }
   const { job, estimates, invoices, draft, legacy } = row;
-  const planning = draft?.status === 'active' && !draft.intendedOutput && capabilities.canPersistDraft
-    && (capabilities.canLaunchEstimate || capabilities.canLaunchJob);
+  const planning = draft?.status === 'active' && !draft.intendedOutput && capabilities.canPersistDraft;
   const estimate = estimates[0];
   const step = workStep(row, p.items[job?.id ?? ''] ?? [], billing);
   const schedule = step.action === 'schedule' && nextScheduleRow(estimate, invoices);
+  const approved = billing && estimate?.status === 'accepted' && !row.unavailable;
+  const summary = approved ? estimateBillingSummary(estimate, invoices) : null;
+  const whole = approved && p.canCreateInvoice && canBillApprovedScope(row, p.invoices, p.items[job?.id ?? ''] ?? []);
   const scope = manager || job ? expenseAnchor(row) : null;
   const resume = draft
     ? () => p.resume({ kind: 'durable', draftId: draft.draftId })
@@ -260,7 +266,7 @@ export function JobWorkspace(p: Props) {
         <p className="break-words text-sm text-slate-600">{describe(row)}</p>
         {readDrafts && draft?.status === 'active' && (
           <OverviewProperty key={draft.draftId} client={client} draftId={draft.draftId}
-            contractorId={contractor.id} initial={created?.subject} locals={p.locals} connections={p.connections} />
+            contractorId={contractor.id} locals={p.locals} connections={p.connections} />
         )}
         {row.unlinked && scope?.kind !== 'draft' && (
           <p>
@@ -274,19 +280,10 @@ export function JobWorkspace(p: Props) {
         )}
         {planning && draft ? (
           <div className="mt-4">
-            {capabilities.canLaunchEstimate && (
-              <button className={primary + ' w-full sm:w-auto'}
-                onClick={() => p.resume({kind:'durable', draftId:draft.draftId, prepare:'estimate'})}>
-                Create estimate
-              </button>
-            )}
-            {capabilities.canLaunchJob && (
-              <button className={capabilities.canLaunchEstimate
-                ? 'min-h-11 w-full text-sm font-semibold text-blue-700 sm:ml-4 sm:w-auto' : primary}
-                onClick={() => p.resume({kind:'durable', draftId:draft.draftId, prepare:'job'})}>
-                {capabilities.canLaunchEstimate ? 'Work without an estimate' : 'Prepare work details'}
-              </button>
-            )}
+            <button type="button" className={primary + ' w-full sm:w-auto'}
+              onClick={() => p.resume({ kind: 'durable', draftId: draft.draftId })}>
+              Scope &amp; Pricing
+            </button>
           </div>
         ) : <div className="mt-4 space-y-2 rounded-xl bg-blue-50 p-3">
           <h3 className="text-xs font-bold uppercase tracking-wide text-blue-700">Next action</h3>
@@ -342,6 +339,16 @@ export function JobWorkspace(p: Props) {
           )}
         </div>}
       </div>
+      {summary && <section className={card + ' space-y-2'} aria-label="Approved pricing">
+        <h3 className="font-bold">Approved estimate · {formatMoney(estimate.total_cents)}</h3>
+        <p className="text-sm text-slate-600">Approval applies to this estimate. Invoice edits leave it unchanged.</p>
+        <p className="text-sm">Invoiced including drafts {formatMoney(summary.amountInvoicedCents)} · Paid {formatMoney(summary.amountPaidCents)}</p>
+        <p className="text-sm">Remaining after payments {formatMoney(summary.remainingEstimateCents)}</p>
+        {!!estimate.payment_schedule_items?.length && <p className="text-sm">Unbilled schedule {formatMoney(summary.remainingScheduledCents)}</p>}
+        {whole && <button className={secondary} disabled={p.busy} onClick={() => {
+          if (window.confirm('Create a draft invoice from the approved estimate? Nothing will be sent.')) void p.billEstimate(estimate);
+        }}>Prepare invoice from approved estimate</button>}
+      </section>}
       {estimates.length + invoices.length > 0 && (
         <div className={card}>
           <h3 className="font-bold">Documents</h3>
@@ -385,6 +392,10 @@ export function JobWorkspace(p: Props) {
                     </button>
                   )}
                 </div>
+                {invoice && approved && billingDifference(estimate, doc) && (
+                  <p className="text-sm text-slate-700">{billingDifference(estimate, doc)}</p>
+                )}
+                {manager && !row.unavailable && <DocumentDelivery context={p} doc={doc} local={customer(doc).local} />}
               </article>
             );
           })}
@@ -400,7 +411,6 @@ export function JobWorkspace(p: Props) {
           initiallyOpen
         />
       )}
-      {planning && resume && <button type="button" className={secondary} onClick={resume}>Edit job details</button>}
       {legacy && manager && (
         <p className={card}>
           Open this legacy draft and save it as private work before recording costs.
@@ -415,54 +425,25 @@ type DocumentContext = Pick<Props, 'contractor' | 'connections' | 'locals' | 'lo
 type PropertyProps = Pick<Props, 'client' | 'locals' | 'connections'> & {
   contractorId: string;
   draftId: string;
-  initial?: DurableDraftSubject;
 };
 
-// A new plan already has the exact subject. On every later mount use the
-// authorized draft read, never the list's saved display text or a default home.
-function OverviewProperty({ client, contractorId, draftId, initial, locals, connections }: PropertyProps) {
+function OverviewProperty({ client, contractorId, draftId, locals, connections }: PropertyProps) {
   const [label, setLabel] = useState('');
   useEffect(() => {
-    if (initial) return;
     let live = true;
     setLabel('');
     async function load() {
       const { draft } = await getContractorWorkDraft(client, draftId);
       if (!live || draft.contractor_id !== contractorId || draft.status !== 'active') return '';
       const { subject } = durableDraftFromRpc(draft);
-      if (subject.type === 'local_contact') {
-        if (!subject.localContactId || !subject.localHomeId) return '';
-        const { data, error } = await client.rpc('servsync_list_local_customer_summaries');
-        return error ? '' : savedPropertyLabel(subject, contractorId, normalizeLocalCustomerSummaries(data, contractorId), []);
-      }
-      if (!subject.homeownerUserId || !subject.homeId) return '';
-      const { data, error } = await client.rpc('servsync_contractor_connected_homeowners')
-        .eq('homeowner_user_id', subject.homeownerUserId).eq('status', 'active')
-        .select('homeowner_user_id,status,permissions,homes').maybeSingle();
-      return error || !data ? '' : savedPropertyLabel(subject, contractorId, [], [data]);
+      const display = await readPlanningProperty(client, contractorId, subject);
+      return [display.serviceLabel, display.serviceAddress.split('\n')[0]].filter(Boolean).join(' · ');
     }
     void load().catch(() => '').then(value => { if (live) setLabel(value); });
     return () => { live = false; };
-  }, [client, contractorId, draftId, initial, connections, locals]);
-  const property = initial ? savedPropertyLabel(initial, contractorId, locals, connections) : label;
+  }, [client, contractorId, draftId, connections, locals]);
+  const property = label;
   return property ? <p className="break-words text-sm text-slate-600" data-testid="job-overview-property">{property}</p> : null;
-}
-
-// Resolve only the saved property against the current authorized context.
-function savedPropertyLabel(subject: DurableDraftSubject, contractorId: string,
-  locals: ContractorLocalContact[], connections: ServiceAddressConnection[]) {
-  const connected = subject.type === 'connected_homeowner';
-  const ids = {
-    contractor_id: contractorId,
-    homeowner_user_id: connected ? subject.homeownerUserId : null,
-    home_id: connected ? subject.homeId : null,
-    local_contact_id: connected ? null : subject.localContactId,
-    local_home_id: connected ? null : subject.localHomeId,
-  };
-  const display = contractorInvoiceServiceAddress(ids,
-    connections.find(c => c.status === 'active' && c.homeowner_user_id === ids.homeowner_user_id),
-    locals.find(c => c.id === ids.local_contact_id && c.contractor_id === contractorId));
-  return [display.serviceLabel, display.serviceAddress.split('\n')[0]].filter(Boolean).join(' · ');
 }
 
 function savedDocuments(p: DocumentContext) {
@@ -491,7 +472,10 @@ function savedDocuments(p: DocumentContext) {
             .filter(Boolean)
             .join(', '),
         });
-      } else await pdf.previewEstimatePdf(doc, { ...context, customerAddress: service.serviceAddress });
+      } else await pdf.previewEstimatePdf(doc, {
+        ...context, documentLabel: doc.status === 'draft' ? 'Estimate' : undefined,
+        customerAddress: service.serviceAddress || service.serviceLabel,
+      });
     } catch {
       setPdfError(true);
     }
@@ -526,4 +510,54 @@ export function SavedDocumentTools({
       {children}
     </aside>
   );
+}
+
+
+function DocumentDelivery({context: p, doc, local}: {context: Props; doc: Estimate | Invoice; local?: ContractorLocalContact}) {
+  const invoice = 'invoice_type' in doc;
+  const allowed = invoice ? p.billing : p.capabilities.canLaunchEstimate;
+  if (!allowed || doc.contractor_id !== p.contractor.id || doc.status !== 'draft') return null;
+  const capability = invoice ? p.invoiceSend : p.estimateSend;
+  if (doc.homeowner_user_id) {
+    const active = p.connections.some(c => c.homeowner_user_id === doc.homeowner_user_id && c.status === 'active');
+    return active && <button type="button" className={primary}
+      disabled={capability.disabled || p.sending}
+      title={capability.disabled ? capability.reason : undefined}
+      onClick={() => {
+        if (!window.confirm(`Send this saved ${invoice ? 'invoice' : 'estimate'} to the connected customer for ${formatMoney(doc.total_cents)}?`)) return;
+        if (invoice) void p.sendInvoice(doc);
+        else void p.sendEstimate(doc);
+      }}>{invoice ? 'Send invoice' : 'Send estimate'}</button>;
+  }
+  if (!local || !p.billing) return null;
+  if (!doc.local_home_id || !local.homes?.some(h => h.id === doc.local_home_id && h.local_contact_id === local.id))
+    return <p className="text-sm">Select an available property before sharing this document.</p>;
+  const props = {client:p.client,localContact:local,canManage:true,disabledReason:capability.disabled ? capability.reason : ''};
+  return invoice ? <LocalInvoiceDeliveryPanel {...props} invoice={doc} onInvoiceChanged={p.reload} />
+    : <LocalEstimateDeliveryPanel {...props} estimate={doc} onEstimateChanged={p.reload} />;
+}
+
+export function SavedInvoiceTools({context: documentContext, workspace, invoices, editingInvoiceId,
+  invoiceDraft, operationalInspections, estimates, renderPrivateExpenses}: {
+    context: DocumentContext;
+    workspace: WorkLocation;
+    invoices: Invoice[];
+    editingInvoiceId: string | null;
+    invoiceDraft: {job_id: string; estimate_id: string};
+    operationalInspections: Inspection[];
+    estimates: Estimate[];
+    renderPrivateExpenses: ReturnType<typeof createPrivateExpenseRenderer>;
+}) {
+  const { contractor } = documentContext;
+  const saved = invoices.find(i=>i.id===editingInvoiceId && i.contractor_id===contractor.id);
+  if (!saved || (saved.job_id ?? '') !== (invoiceDraft.job_id ?? '') || (saved.estimate_id ?? '') !== (invoiceDraft.estimate_id ?? '')) return null;
+  const job = operationalInspections.find(j=>j.id===saved.job_id && j.contractor_id===contractor.id);
+  const source = estimates.find(e=>e.id===saved.estimate_id && e.contractor_id===contractor.id);
+  if (saved.job_id && saved.estimate_id && !(source?.status==='accepted' && job && source.inspection_id===job.id && job.estimate_id===source.id)) return null;
+  return <SavedDocumentTools doc={saved} context={documentContext}>
+    {job ? renderPrivateExpenses('job',job.id,contractor.id) : source ? renderPrivateExpenses('estimate',source.id,contractor.id) :
+      !saved.job_id && !saved.estimate_id && workspace.editor?.invoiceId===saved.id && workspace.editor.draftId
+        ? renderPrivateExpenses('draft',workspace.editor.draftId,contractor.id)
+        : <p>Link this invoice to saved work before adding expenses.</p>}
+  </SavedDocumentTools>;
 }

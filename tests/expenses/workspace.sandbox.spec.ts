@@ -85,20 +85,17 @@ test('Overview displays the saved schedule and previews only existing PDFs witho
   const propertyLabel = overview.getByTestId('job-overview-property');
   await expect(propertyLabel).toContainText('Fictional workshop');
   await expect(overview).not.toContainText('Preview estimate');
-  await expect(button('Create estimate')).toBeVisible();
-  await expect(button('Work without an estimate')).toBeVisible();
   await expect(overview.getByRole('heading', { name: planning, exact: true })).toBeFocused();
-  await expect(button('Create estimate')).toBeInViewport({ratio:1});
-  for (const [action, heading] of [['Create estimate','Estimate line items'], ['Work without an estimate','Job work scope']]) {
-    await button(action).click();
-    await expect(page.getByRole('heading', {name:heading,exact:true})).toBeFocused();
-    await expect(page.getByLabel('Job title',{exact:true})).toHaveValue(planning);
-    await expect(page.getByTestId('durable-draft-launch-confirmation')).toHaveCount(0);
-    page.once('dialog', dialog => dialog.accept());
-    await button('Job overview').click();
-    await expect(overview).toContainText(planning);
-    await expect(propertyLabel).toContainText('Fictional workshop');
-  }
+  await expect(button('Scope & Pricing')).toBeInViewport({ ratio: 1 });
+  await button('Scope & Pricing').click();
+  await expect(page.getByRole('heading', {name:planning,exact:true})).toBeFocused();
+  await expect(page.getByTestId('durable-draft-launch-confirmation')).toHaveCount(0);
+  await expect(page.getByLabel('Job title',{exact:true})).toHaveCount(0);
+  await button('Edit details').click();
+  await expect(page.getByLabel('Job title',{exact:true})).toHaveValue(planning);
+  await button('Done').click();
+  await button('Job overview').click();
+  await expect(propertyLabel).toContainText('Fictional workshop');
   // Simulate a connected property without changing a real connection or its permissions.
   // Keep the original authenticated planning read and replace only the browser response.
   const homeowner = '00000000-0000-4000-8000-000000000501';
@@ -137,16 +134,19 @@ test('Overview displays the saved schedule and previews only existing PDFs witho
   await button('All jobs').click();
   await list.getByRole('button').filter({hasText:planning}).click();
   await expect(propertyLabel).toContainText('Fictional workshop');
-  await button('Edit job details').click();
+  await button('Scope & Pricing').click();
+  const rows = page.getByTestId('durable-draft-work-items').getByRole('button',{name:/^Edit /});
+  await button('Add line').waitFor();
+  if (await rows.count()) await rows.first().click();
+  else await button('Add line').click();
   const line = page.getByLabel('Draft line item 1 description');
   await line.fill('Fictional unsaved planning edit');
-  await button('Private expenses').click();
   await button('Add expense').click();
   await page.getByLabel('Amount ($)',{exact:true}).fill('3.21');
   await page.locator('.ex-form').getByRole('button',{name:'Cancel'}).click();
   await button('Close expenses').click();
   await expect(line).toHaveValue('Fictional unsaved planning edit');
-  expect(scopes.slice(-2)).toEqual(['draft','draft']);
+  expect(scopes.at(-1)).toBe('draft');
   page.once('dialog', dialog => dialog.accept());
   await button('Job overview').click();
   await expect(overview).toContainText(planning);

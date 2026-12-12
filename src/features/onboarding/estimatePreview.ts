@@ -3,15 +3,16 @@ import type { SharedDraftComposerDraft } from '../drafts/draftComposerTypes';
 import { validateSharedDraftComposerDraftForSave } from '../drafts/draftComposerMappings';
 import { workComposerDraftFinancialBreakdown, workComposerPriceInputIsBlank } from '../work-composer/workComposerDrafts';
 
-export function estimatePreviewError(draft: SharedDraftComposerDraft) {
+export function estimatePreviewError(draft: SharedDraftComposerDraft, purpose: 'guide' | 'estimate' | 'invoice' = 'guide') {
   const error = validateSharedDraftComposerDraftForSave({ ...draft, subject_type: 'local', local_contact_id: 'preview-only' });
   if (error) return error;
   for (const value of [draft.labor_rate, draft.job_labor_hours]) {
     if (value.trim() && (!Number.isFinite(Number(value.replace(/[$,]/g, '').trim())) || Number(value.replace(/[$,]/g, '').trim()) < 0)) return 'Review labor hours and rate before previewing.';
   }
-  if (!draft.scope.trim()) return 'Describe the scope your customer will review.';
-  if (!draft.line_items.length) return 'Add at least one priced line item.';
-  if (draft.line_items.some(line => workComposerPriceInputIsBlank(line.unit_price))) return 'Price every line before previewing the total. Use 0 for an included item.';
+  if (purpose !== 'invoice' && !draft.scope.trim()) return 'Describe the scope your customer will review.';
+  const pending = draft.line_items.filter(line => workComposerPriceInputIsBlank(line.unit_price));
+  if (!draft.line_items.length || (purpose === 'estimate' && pending.length === draft.line_items.length)) return 'Add at least one priced line item.';
+  if (purpose !== 'estimate' && pending.length) return 'Price every line before previewing the total. Use 0 for an included item.';
   if (workComposerDraftFinancialBreakdown(draft).missingLaborRate) return 'Add a labor rate before previewing the total.';
   return '';
 }
@@ -34,7 +35,7 @@ export function draftEstimatePreview(draft: SharedDraftComposerDraft): Estimate 
       description: line.line_title || line.description, line_title: line.line_title,
       customer_description: line.customer_description, model_spec: line.model_spec,
       supply_status: line.supply_status || null, quantity: Number(line.quantity), unit: line.unit,
-      unit_price_cents: cents(line.unit_price), labor_hours: line.labor_hours ? Number(line.labor_hours) : null,
+      unit_price_cents: workComposerPriceInputIsBlank(line.unit_price) ? null : cents(line.unit_price), labor_hours: line.labor_hours ? Number(line.labor_hours) : null,
       sort_order: index, created_at: '', updated_at: '',
     })),
   };

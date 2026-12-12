@@ -196,3 +196,35 @@ export function workStep(row: WorkRecord, items: JobWorkItem[], billing: boolean
   if (review) return step('Review billing', 'review', true);
   return step(estimate?.status === 'sent' ? 'Awaiting customer response' : 'Review details', 'review');
 }
+
+
+export function canBillApprovedScope(row: WorkRecord, invoices: Invoice[], items: JobWorkItem[]) {
+  const [estimate] = row.estimates;
+  return Boolean(!row.unavailable && row.estimates.length === 1 && estimate.status === 'accepted'
+    && !estimate.payment_schedule_items?.length && estimate.line_items?.length
+    && estimate.line_items.every(line => line.unit_price_cents != null)
+    && (!row.job || inspectionJobStatus(row.job) !== 'cancelled')
+    && !items.some(item => item.reserved_invoice_id || item.invoiced_invoice_id)
+    && !invoices.some(i => (i.estimate_id === estimate.id || (row.job && i.job_id === row.job.id))
+      && i.contractor_id === estimate.contractor_id && (i.status !== 'void' || i.amount_paid_cents)));
+}
+
+export function billingDifference(estimate: Estimate, invoice: Invoice) {
+  if (estimate.status !== 'accepted' || invoice.estimate_id !== estimate.id
+    || invoice.contractor_id !== estimate.contractor_id || invoice.status === 'void') return '';
+  const schedule = estimate.payment_schedule_items?.find(item => item.linked_invoice_id === invoice.id);
+  if (schedule) {
+    if (invoice.total_cents !== schedule.calculated_amount_cents || invoice.invoice_type !== schedule.invoice_type)
+      return 'This invoice differs from the approved payment schedule. Review before sending.';
+    if (invoice.invoice_type !== 'total') return 'Scheduled portion of the approved estimate.';
+  }
+  const fields = (doc: Estimate | Invoice) => JSON.stringify((doc.line_items ?? [])
+    .slice().sort((a,b) => a.sort_order - b.sort_order)
+    .map(l => [l.line_type, l.line_title || l.description, l.customer_description || '', l.quantity, l.unit, l.unit_price_cents, l.labor_hours ?? 0]));
+  const changes = [
+    estimate.scope !== invoice.scope && 'scope',
+    fields(estimate) !== fields(invoice) && 'line items',
+    estimate.total_cents !== invoice.total_cents && 'total',
+  ].filter(Boolean);
+  return changes.length ? 'Different from the approved estimate: ' + changes.join(', ') + '. Review before sending.' : '';
+}
