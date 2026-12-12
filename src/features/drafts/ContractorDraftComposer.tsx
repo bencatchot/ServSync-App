@@ -1,5 +1,5 @@
 import { DraftEstimatePreview } from '../onboarding/DraftEstimatePreview';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown, FileText, Loader2, Plus, Save, X } from 'lucide-react';
 import { ActionFeedback, type ActionFeedbackMessage, type ActionFeedbackTone } from '../feedback/ActionFeedback';
 import { DraftPriceBookPicker } from '../price-book/DraftPriceBookPicker';
@@ -38,6 +38,7 @@ type ContractorDraftComposerProps = {
   inlineFeedback?: ReactNode;
   backLabel?: string;
   jobLabels?: boolean;
+  startAtWorkItems?: boolean;
   previewBusinessName?: string;
   previewBusinessLogoUrl?: string;
   onEstimatePreview?: () => void;
@@ -96,6 +97,7 @@ export function ContractorDraftComposer({
   inlineFeedback,
   backLabel = 'Back to Work',
   jobLabels = false,
+  startAtWorkItems = false,
   previewBusinessName, previewBusinessLogoUrl, onEstimatePreview, practiceMode = false,
   draft,
   customerOptions,
@@ -137,6 +139,16 @@ export function ContractorDraftComposer({
   const [pendingTemplate, setPendingTemplate] = useState<EstimateTemplate | null>(null);
   const [templateFeedback, setTemplateFeedback] = useState<{ tone: ActionFeedbackTone; title: string; body: string } | null>(null);
   const [applyingTemplateId, setApplyingTemplateId] = useState<string | null>(null);
+  const workItemsHeadingRef = useRef<HTMLHeadingElement>(null);
+  const actionBarRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const heading = workItemsHeadingRef.current;
+    if (!startAtWorkItems || !heading) return;
+    heading.style.scrollMarginTop = ((actionBarRef.current?.offsetHeight ?? 0) + 96) + 'px';
+    heading.focus({preventScroll: true});
+    heading.scrollIntoView({block:'start', behavior:'instant'});
+  }, [startAtWorkItems]);
+
   const templateApplyResetTimer = useRef<number | null>(null);
   const [notesOpen, setNotesOpen] = useState(Boolean(draft.notes.trim()));
   const [laborSettingsOpen, setLaborSettingsOpen] = useState(!estimatePracticeOnly && Boolean(Number(draft.labor_rate) || Number(draft.job_labor_hours)));
@@ -330,7 +342,7 @@ export function ContractorDraftComposer({
         <span className="w-fit shrink-0 rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">Private Draft</span>
       </div>}
 
-      <div className="sticky top-2 z-20 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white p-3 shadow-sm" data-testid="draft-action-bar">
+      <div className="sticky top-2 z-20 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white p-3 shadow-sm" ref={actionBarRef} data-testid="draft-action-bar">
         <div className="flex min-w-0 flex-col gap-0.5 text-sm">
           {estimatePracticeOnly && <span className="text-xs font-bold text-amber-800">Practice only · Nothing is sent</span>}
           <span className="text-xs text-slate-600">{isChecklistDraft ? 'Inspection Checklist' : totalsTitle}</span>
@@ -626,7 +638,7 @@ export function ContractorDraftComposer({
       <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4" data-testid="durable-draft-work-items">
         <div className="mb-3">
           <div>
-            <h3 className="text-sm font-bold text-slate-950">{workItemsHeading}</h3>
+            <h3 ref={workItemsHeadingRef} tabIndex={-1} className="text-sm font-bold text-slate-950">{workItemsHeading}</h3>
             <p className="mt-1 text-xs leading-5 text-slate-500">{workItemsDescription}</p>
           </div>
         </div>

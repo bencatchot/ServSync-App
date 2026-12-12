@@ -30465,9 +30465,9 @@ function ContractorDashboard({
     && sharedDraftComposerEnabled && privateExpensesEnabled(configuredSupabaseUrl)
     && (canViewPrivateExpenses || currentContractorTeamRole === 'field_tech');
   const workspace = previewAllowed && workLocation?.owner === workOwner ? workLocation : null;
-  const returnToWorkspace = (selected = workspace?.selected ?? '') => {
+  const returnToWorkspace = (selected = workspace?.selected ?? '', created?: WorkLocation['created']) => {
     if (!workspace) return;
-    setWorkLocation({...workspace,selected,editor:undefined});
+    setWorkLocation({...workspace,selected,editor:undefined,created});
     setContractorTab('work');
     setInspectionView('list');
     setContractorWorkViewAndScroll('overview');
@@ -40640,7 +40640,7 @@ function ContractorDashboard({
                   onStartNew={startCleanDraftJobComposer}
                   onOpenTarget={setDurableDraftOpenTarget}
                   onBack={() => {
-                    if (workspace && durableDraftOpenTarget?.kind === 'durable') setWorkLocation({...workspace,selected:'draft:'+durableDraftOpenTarget.draftId});
+                    if (workspace && durableDraftOpenTarget?.kind === 'durable') setWorkLocation({...workspace,created:undefined,selected:'draft:'+durableDraftOpenTarget.draftId});
                     setDurableDraftOpenTarget(null);
                     setInspectionView('list');
                     setContractorWorkViewAndScroll('overview');
@@ -40649,7 +40649,7 @@ function ContractorDashboard({
                   onRefreshCapabilities={refreshEffectiveDurableDraftCapabilities}
                   onLoadOutput={loadDurableDraftOutput}
                   renderPlanningExpenses={workspace && canViewPrivateExpenses && contractor ? id=>renderPrivateExpenses('draft',id,contractor.id) : undefined}
-                  onJobCreated={workspace && canViewPrivateExpenses ? id=>{setDurableDraftOpenTarget(null);returnToWorkspace('draft:'+id);} : undefined}
+                  onJobCreated={workspace && canViewPrivateExpenses ? created=>{setDurableDraftOpenTarget(null);returnToWorkspace('draft:'+created.draft.draftId,created);} : undefined}
                   onAdoptOutput={workspace ? adoptWorkspaceOutput : adoptDurableDraftOutput}
                 />
               ) : (

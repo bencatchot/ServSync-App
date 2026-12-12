@@ -84,7 +84,7 @@ import {
 
 type DurableDraftWorkspaceProps = {
   renderPlanningExpenses?: (draftId: string) => ReactNode;
-  onJobCreated?: (draftId: string) => void;
+  onJobCreated?: (created: { draft: DurableDraftListPresentation; subject: DurableDraftCanonicalState['draft']['subject'] }) => void;
   previewBusinessName?: string;
   previewBusinessLogoUrl?: string;
   onEstimatePreview?: () => void;
@@ -349,6 +349,7 @@ export function DurableDraftWorkspace({
   const openingOutputOperation = useRef<DurableDraftOutputOperation | null>(null);
   const launchOperation = useRef<DurableDraftLaunchOperation | null>(null);
   const reconcileRecoveredAttempt = useRef<(attempt: DurableDraftLaunchAttemptRecord, replacePending?: boolean) => void>(() => undefined);
+  const prepareOnOpen = useRef(false);
   const saveLock = useRef(false);
   const saveOperation = useRef<symbol | null>(null);
   const listGeneration = useRef(0);
@@ -579,11 +580,25 @@ export function DurableDraftWorkspace({
         const nextCanonical = canonicalStateFromEnvelope(envelope);
         const canonicalDraftId = nextCanonical.draft.draftId;
         if (!canonicalDraftId) throw new Error('DRAFT_RESPONSE_INVALID');
+        const saved = durableCanonicalStateToComposer(nextCanonical);
+        const prepare = target.kind === 'durable' && target.draftId === canonicalDraftId ? target.prepare : undefined;
+        const storage = prepare && browserLaunchAttemptStorage();
+        // A next-step choice is only an editor selection. Never replace a saved
+        // intent or interfere with recovery of an outstanding launch.
+        const choose = prepare && contractorId && saved.work_format === 'standard' && !saved.intended_output
+          && nextCanonical.draft.status === 'active' && launchEnabled && capabilities.canPersistDraft
+          && (prepare === 'estimate' ? capabilities.canLaunchEstimate : capabilities.canLaunchJob) && storage
+          && readDurableDraftLaunchAttempt(storage, contractorId, canonicalDraftId).status === 'absent';
+        prepareOnOpen.current = Boolean(choose);
         setCanonical(nextCanonical);
-        setForm(durableCanonicalStateToComposer(nextCanonical));
+        setForm(choose ? {
+          ...saved, intended_output: prepare,
+          estimate_session: { visited: prepare === 'estimate' },
+          job_session: { visited: prepare === 'job' },
+        } : saved);
         setRemovedItemIds([]);
-        setDirty(false);
-        setSaveState('clean');
+        setDirty(Boolean(choose));
+        setSaveState(choose ? 'dirty' : 'clean');
         if (target.kind === 'legacy') {
           adoptedDraftId.current = canonicalDraftId;
           onOpenTarget({ kind: 'durable', draftId: canonicalDraftId });
@@ -602,7 +617,8 @@ export function DurableDraftWorkspace({
     return () => {
       if (generation === editorGeneration.current) editorGeneration.current += 1;
     };
-  }, [mode, target, targetKey, capabilityLoading, capabilities.canImportLegacyDraft, capabilities.canPersistDraft, capabilities.contractorId, client, onOpenTarget]);
+  }, [mode, target, targetKey, capabilityLoading, capabilities.canImportLegacyDraft, capabilities.canPersistDraft, capabilities.contractorId,
+    capabilities.canLaunchEstimate, capabilities.canLaunchJob, launchEnabled, client, onOpenTarget]);
 
   useEffect(() => {
     const draftId = canonical?.draft.draftId;
@@ -804,7 +820,7 @@ export function DurableDraftWorkspace({
       if (!isCurrent()) return;
       if (!canonicalDraftId) throw new Error('DRAFT_RESPONSE_INVALID');
       if (startingJob) {
-        onJobCreated(canonicalDraftId);
+        onJobCreated({ draft: canonicalListPresentation(reconciled), subject: reconciled.draft.subject });
         return;
       }
       setCanonical(reconciled);
@@ -826,13 +842,18 @@ export function DurableDraftWorkspace({
       if (!isCurrent()) return;
       setSaveState('failed');
       if (startingJob) {
-        const code = normalizeDurableDraftError(error, 'save').applicationCode;
+        const failure = normalizeDurableDraftError(error, 'save');
+        const code = failure.applicationCode;
         if (code === 'CUSTOMER_INVALID') return { field: 'customer', message: 'Choose an available customer.' };
         if (code === 'PROPERTY_INVALID' || code === 'PROPERTY_NOT_SHARED')
           return { field: 'property', message: 'Choose an available property or leave it unselected.' };
         if (code === 'DRAFT_PERMISSION_DENIED' || code === 'DRAFT_ENTITLEMENT_REQUIRED')
           return { field: 'form', message: 'You no longer have access to create a job.' };
-        return { field: 'form', message: 'We couldn’t confirm creation. Check the jobs list before trying again.' };
+        if (code && code !== 'DRAFT_RESPONSE_INVALID')
+          return { field: 'form', message: 'The job wasn’t saved. Check the details and try again.' };
+        // The create RPC allocates the ID. Without a response we cannot safely
+        // send another create or infer success from a matching name.
+        return { field: 'form', uncertain: true, message: 'We couldn’t confirm whether this job was saved. Check All jobs before starting it again.' };
       }
       setFeedback({ tone: 'error', title: error instanceof PracticeHandoffError ? error.message : durableDraftSafeMessage(error, 'save'), testId: 'durable-draft-save-error' });
       queueMicrotask(() => errorSummaryRef.current?.focus());
@@ -1785,7 +1806,8 @@ export function DurableDraftWorkspace({
         disabled={!capabilities.canPersistDraft || launchFrozen || launchBusy || saveState === 'saving'}
         saving={saveState === 'saving'} onChange={handleChange}
         onAddCustomer={customerCreationAvailable ? handleOpenCustomerCreation : undefined}
-        onCreate={handleSave} onCancel={handleBack} />
+        onCreate={handleSave} onCancel={handleBack}
+        onCheckJobs={() => { if (window.confirm('Leave this form to check All jobs? Any unsaved details will be lost.')) onBack(); }} />
     );
   }
 
@@ -1797,6 +1819,7 @@ export function DurableDraftWorkspace({
       {canonical?.draft.draftId && renderPlanningExpenses?.(canonical.draft.draftId)}
       <ContractorDraftComposer
         jobLabels={Boolean(renderPlanningExpenses)}
+        startAtWorkItems={target?.kind === 'durable' && !!target.prepare && prepareOnOpen.current}
         previewBusinessName={capabilities.canLaunchEstimate ? previewBusinessName : undefined}
         previewBusinessLogoUrl={previewBusinessLogoUrl}
         onEstimatePreview={onEstimatePreview}

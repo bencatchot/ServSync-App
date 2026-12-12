@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { ArrowLeft, ChevronRight, FileText, Plus } from 'lucide-react';
 import type {
@@ -15,6 +15,7 @@ import { listContractorWorkDrafts } from '../drafts/durableDraftLaunchApi';
 import {
   durableDraftListRowsToPresentation,
   type DurableDraftListPresentation,
+  type DurableDraftSubject,
 } from '../drafts/durableDraftMappings';
 import type { DurableDraftOpenTarget } from '../drafts/durableDraftComposerIntegration';
 import type { DurableDraftCompatibilityCapabilities } from '../drafts/durableDraftLaunchTypes';
@@ -24,6 +25,7 @@ import { isComposerDraftJob } from '../jobs/jobRecordSelectors';
 import { expenseAnchor, nextScheduleRow, workRecords, workStep } from './workRecords';
 
 export type WorkLocation = { owner: string; selected: string; search: string; attention: boolean;
+  created?: { draft: DurableDraftListPresentation; subject: DurableDraftSubject };
   editor?: { title: string; recoveryAliases?: string[]; invoiceId?: string; draftId?: string };
 };
 type Props = {
@@ -82,7 +84,12 @@ export function JobWorkspace(p: Props) {
   const [pdfError, setPdfError] = useState(false);
   const [confirmRow, setConfirmRow] = useState('');
   const readDrafts = manager && capabilities.canReadDrafts && capabilities.contractorId === contractor.id;
+  // The save response is authoritative for the first Overview. Don't wait
+  // for a list refresh, or rely on the new job being in the current list.
+  const created = readDrafts && location.created?.draft.contractorId === contractor.id
+    && location.selected === 'draft:' + location.created.draft.draftId ? location.created : undefined;
   useEffect(() => {
+    if (created) return;
     let live = true;
     setFailed(false);
     setDrafts(null);
@@ -98,19 +105,23 @@ export function JobWorkspace(p: Props) {
     return () => {
       live = false;
     };
-  }, [client, contractor.id, readDrafts, attempt]);
+  }, [client, contractor.id, readDrafts, attempt, created]);
 
   const rows = workRecords(
     contractor.id,
-    readDrafts ? (drafts ?? []) : [],
+    created ? [created.draft] : readDrafts ? (drafts ?? []) : [],
     manager ? p.jobs : p.jobs.filter((j) => !isComposerDraftJob(j)),
     manager ? p.estimates : [],
     billing ? p.invoices : [],
   );
   const row = rows.find((r) => r.aliases.includes(location.selected));
   const { customer, preview } = savedDocuments(p);
-  useEffect(() => {
-    document.getElementById('job-overview-title')?.focus();
+  useLayoutEffect(() => {
+    const title = document.getElementById('job-overview-title');
+    if (!title) return;
+    title.focus({ preventScroll: true });
+    title.closest('main')?.scrollTo({ top: 0, behavior: 'instant' });
+    window.scrollTo({ top: 0, behavior: 'instant' });
   }, [row?.key]);
   const back = (
     <button
@@ -119,14 +130,14 @@ export function JobWorkspace(p: Props) {
       onClick={() => {
         setPdfError(false);
         setConfirmRow('');
-        navigate(location.selected ? { ...location, selected: '' } : null);
+        navigate(location.selected ? { ...location, selected: '', created: undefined } : null);
       }}
     >
       <ArrowLeft size={16} />
       {location.selected ? 'All jobs' : 'Work overview'}
     </button>
   );
-  if (readDrafts && !drafts)
+  if (readDrafts && !created && !drafts)
     return (
       <section className={card}>
         {back}
@@ -222,6 +233,9 @@ export function JobWorkspace(p: Props) {
     );
   }
   const { job, estimates, invoices, draft, legacy } = row;
+  const property = created && draft ? savedPropertyLabel(created.subject, p) : '';
+  const planning = draft?.status === 'active' && !draft.intendedOutput && capabilities.canPersistDraft
+    && (capabilities.canLaunchEstimate || capabilities.canLaunchJob);
   const estimate = estimates[0];
   const step = workStep(row, p.items[job?.id ?? ''] ?? [], billing);
   const schedule = step.action === 'schedule' && nextScheduleRow(estimate, invoices);
@@ -233,13 +247,17 @@ export function JobWorkspace(p: Props) {
       : null;
   return (
     <section className="space-y-4" data-testid="job-workspace-overview">
-      {back}
+      {planning ? <div className="flex items-center justify-between">
+        {back}
+        <span className={stageClass}>Planning</span>
+      </div> : back}
       <div className={card}>
-        <span className={stageClass}>{step.stage}</span>
-        <h2 tabIndex={-1} id="job-overview-title" className="mt-2 break-words text-xl font-bold text-slate-950">
+        {!planning && <span className={stageClass}>{step.stage}</span>}
+        <h2 tabIndex={-1} id="job-overview-title" className={(planning ? '' : 'mt-2 ') + 'break-words text-xl font-bold text-slate-950'}>
           {row.title || 'Untitled work'}
         </h2>
-        <p className="text-sm text-slate-600">{describe(row)}</p>
+        <p className="break-words text-sm text-slate-600">{describe(row)}</p>
+        {property && <p className="break-words text-sm text-slate-600" data-testid="job-overview-property">{property}</p>}
         {row.unlinked && scope?.kind !== 'draft' && (
           <p>
             {estimate
@@ -250,7 +268,23 @@ export function JobWorkspace(p: Props) {
         {row.unavailable && (
           <p role="status">A saved link is missing or inconsistent. Related work has been kept separate.</p>
         )}
-        <div className="mt-4 space-y-2 rounded-xl bg-blue-50 p-3">
+        {planning && draft ? (
+          <div className="mt-4">
+            {capabilities.canLaunchEstimate && (
+              <button className={primary + ' w-full sm:w-auto'}
+                onClick={() => p.resume({kind:'durable', draftId:draft.draftId, prepare:'estimate'})}>
+                Create estimate
+              </button>
+            )}
+            {capabilities.canLaunchJob && (
+              <button className={capabilities.canLaunchEstimate
+                ? 'min-h-11 w-full text-sm font-semibold text-blue-700 sm:ml-4 sm:w-auto' : primary}
+                onClick={() => p.resume({kind:'durable', draftId:draft.draftId, prepare:'job'})}>
+                {capabilities.canLaunchEstimate ? 'Work without an estimate' : 'Prepare work details'}
+              </button>
+            )}
+          </div>
+        ) : <div className="mt-4 space-y-2 rounded-xl bg-blue-50 p-3">
           <h3 className="text-xs font-bold uppercase tracking-wide text-blue-700">Next action</h3>
           {schedule ? (
             <>
@@ -302,7 +336,7 @@ export function JobWorkspace(p: Props) {
               Job details
             </button>
           )}
-        </div>
+        </div>}
       </div>
       {estimates.length + invoices.length > 0 && (
         <div className={card}>
@@ -362,6 +396,7 @@ export function JobWorkspace(p: Props) {
           initiallyOpen
         />
       )}
+      {planning && resume && <button type="button" className={secondary} onClick={resume}>Edit job details</button>}
       {legacy && manager && (
         <p className={card}>
           Open this legacy draft and save it as private work before recording costs.
@@ -372,6 +407,22 @@ export function JobWorkspace(p: Props) {
 }
 
 type DocumentContext = Pick<Props, 'contractor' | 'connections' | 'locals' | 'logo'>;
+// Resolve only the saved property against the current authorized context.
+function savedPropertyLabel(subject: DurableDraftSubject, p: DocumentContext) {
+  const connected = subject.type === 'connected_homeowner';
+  const ids = {
+    contractor_id: p.contractor.id,
+    homeowner_user_id: connected ? subject.homeownerUserId : null,
+    home_id: connected ? subject.homeId : null,
+    local_contact_id: connected ? null : subject.localContactId,
+    local_home_id: connected ? null : subject.localHomeId,
+  };
+  const display = contractorInvoiceServiceAddress(ids,
+    p.connections.find(c => c.status === 'active' && c.homeowner_user_id === ids.homeowner_user_id),
+    p.locals.find(c => c.id === ids.local_contact_id && c.contractor_id === p.contractor.id));
+  return [display.serviceLabel, display.serviceAddress.split('\n')[0]].filter(Boolean).join(' · ');
+}
+
 function savedDocuments(p: DocumentContext) {
   const { contractor } = p;
   const customer = (d: Estimate | Invoice | Inspection) => {

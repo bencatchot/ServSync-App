@@ -22,7 +22,7 @@ import type {
 
 export type DurableDraftOpenTarget =
   | { kind: 'new'; initialDraft: SharedDraftComposerDraft; practiceHandoff?: PracticeHandoffRef }
-  | { kind: 'durable'; draftId: string }
+  | { kind: 'durable'; draftId: string; prepare?: 'estimate' | 'job' }
   | { kind: 'legacy'; inspectionId: string };
 
 export type DurableDraftSavePreparation = {

@@ -83,7 +83,20 @@ test('Overview displays the saved schedule and previews only existing PDFs witho
   await list.getByRole('button').filter({hasText:planning}).click();
   await expect(overview).toContainText('Job expenses');
   await expect(overview).not.toContainText('Preview estimate');
-  await button('Open draft').click();
+  await expect(button('Create estimate')).toBeVisible();
+  await expect(button('Work without an estimate')).toBeVisible();
+  await expect(overview.getByRole('heading', { name: planning, exact: true })).toBeFocused();
+  await expect(button('Create estimate')).toBeInViewport({ratio:1});
+  for (const [action, heading] of [['Create estimate','Estimate line items'], ['Work without an estimate','Job work scope']]) {
+    await button(action).click();
+    await expect(page.getByRole('heading', {name:heading,exact:true})).toBeFocused();
+    await expect(page.getByLabel('Job title',{exact:true})).toHaveValue(planning);
+    await expect(page.getByTestId('durable-draft-launch-confirmation')).toHaveCount(0);
+    page.once('dialog', dialog => dialog.accept());
+    await button('Job overview').click();
+    await expect(overview).toContainText(planning);
+  }
+  await button('Edit job details').click();
   const line = page.getByLabel('Draft line item 1 description');
   await line.fill('Fictional unsaved planning edit');
   await button('Private expenses').click();
@@ -135,4 +148,27 @@ test('Overview displays the saved schedule and previews only existing PDFs witho
   await expect(main).not.toContainText(/Draft title/i);
   expect(writes).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
+  // No write reaches Sandbox. A rejection is safe to retry. A lost reply is not.
+  await customer.fill(title!.replace(' legacy',''));
+  await page.getByRole('option').filter({hasText:title!.replace(' legacy','')}).click();
+  let attempts=0;
+  await page.route('**/rest/v1/rpc/servsync_save_work_draft', route => {
+    if (route.request().method()!=='POST') return route.fallback();
+    if (++attempts===1) return route.fulfill({status:400,contentType:'application/json',
+      body:JSON.stringify({code:'P0001',message:'DRAFT_INVALID'})});
+    return route.abort();
+  });
+  await button('Create job').click();
+  await expect(start.getByRole('alert')).toContainText('wasn’t saved');
+  await expect(jobTitle).toHaveValue('Fictional installation');
+  await expect(property).toHaveValue(selectedProperty);
+  await expect(scope).toHaveValue('Fictional valve');
+  await jobTitle.press('Enter');
+  await expect(start.getByRole('alert')).toContainText('couldn’t confirm');
+  await expect(button('Create job')).toBeDisabled();
+  await jobTitle.press('Enter');
+  await expect(jobTitle).toHaveValue('Fictional installation');
+  expect(attempts).toBe(2);
+  expect(writes).toEqual([]);
 });

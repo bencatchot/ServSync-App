@@ -1,5 +1,10 @@
 # ServSync Master Plan Changelog
 
+## 2026-12-12 — Next step after Create job in the protected workspace
+
+- Open the saved plan directly from its returned ID, focus its heading and show the permitted property. Offer pricing or work without an estimate alongside private expense entry.
+- Choosing a path opens the existing editor at its work items. Saving, launching and sending remain separate actions. An unconfirmed creation blocks a second submission from the same form.
+
 ## 2026-12-12 — Interrupted expense saves in the protected workspace
 
 - Keep an independent reminder for each work record. Follow verified planning and estimate links in the workspace. Older reminders identify the job as unknown.

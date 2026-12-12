@@ -8,7 +8,7 @@ import {
   type DraftCustomerOption,
 } from './draftCustomerOptions';
 
-export type JobStartIssue = { field: 'customer' | 'property' | 'title' | 'form'; message: string };
+export type JobStartIssue = { field: 'customer' | 'property' | 'title' | 'form'; message: string; uncertain?: boolean };
 
 type Props = {
   draft: SharedDraftComposerDraft;
@@ -19,13 +19,14 @@ type Props = {
   onChange: (next: SharedDraftComposerDraft) => void;
   onCreate: () => Promise<JobStartIssue | undefined>;
   onCancel: () => void;
+  onCheckJobs: () => void;
 };
 
 const label = 'mb-1 block text-xs font-semibold uppercase tracking-[0.12em] text-slate-500';
 const field = 'min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base text-slate-950 placeholder:text-slate-400 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100 aria-invalid:border-red-500 md:text-sm';
 const suggestions = ['Service call', 'Repair', 'Installation'];
 
-export function NewJobStart({ draft, customers, disabled, saving, onAddCustomer, onChange, onCreate, onCancel }: Props) {
+export function NewJobStart({ draft, customers, disabled, saving, onAddCustomer, onChange, onCreate, onCancel, onCheckJobs }: Props) {
   const id = useId();
   const customer = useRef<HTMLInputElement>(null);
   const property = useRef<HTMLSelectElement>(null);
@@ -43,17 +44,18 @@ export function NewJobStart({ draft, customers, disabled, saving, onAddCustomer,
   }
 
   function change(next: SharedDraftComposerDraft) {
-    setIssue(undefined);
+    if (!issue?.uncertain) setIssue(undefined);
     onChange(next);
   }
 
   async function create() {
-    if (disabled) return;
+    if (disabled || issue?.uncertain) return;
     if (!selected) return show({field: 'customer', message: onAddCustomer ? 'Choose a customer from the list or add a new customer.' : 'Choose a customer from the list.'});
     if (propertyId && !selected.properties.some(p => p.id === propertyId))
       return show({field: 'property', message: 'Choose an available property or leave it unselected.'});
     if (!draft.title.trim()) return show({field: 'title', message: 'Enter a job title.'});
     setIssue(undefined);
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     const problem = await onCreate();
     if (problem) show(problem);
   }
@@ -70,7 +72,7 @@ export function NewJobStart({ draft, customers, disabled, saving, onAddCustomer,
           <DraftCustomerCombobox
             testId="durable-draft-customer" options={customers} value={key} disabled={disabled}
             required inputRef={customer} error={issue?.field === 'customer' ? issue.message : undefined}
-            labelAction={onAddCustomer && (
+            labelAction={onAddCustomer && !issue?.uncertain && (
               <button type="button" data-testid="durable-draft-add-customer" onClick={onAddCustomer}
                 className="inline-flex min-h-10 items-center gap-1 text-sm font-semibold text-blue-700 hover:text-blue-900">
                 <Plus size={15} aria-hidden="true" /> Add new customer
@@ -119,9 +121,9 @@ export function NewJobStart({ draft, customers, disabled, saving, onAddCustomer,
         </div>
         {error('form')}
         <div className="space-y-2">
-          <button type="submit" className={buttonClass() + ' min-h-11 w-full disabled:opacity-60'}>{saving ? 'Creating job…' : 'Create job'}</button>
+          <button type="submit" disabled={issue?.uncertain} className={buttonClass() + ' min-h-11 w-full disabled:opacity-60'}>{saving ? 'Creating job…' : 'Create job'}</button>
           <p className="text-center text-xs text-slate-500">Nothing is sent to the customer.</p>
-          <button type="button" onClick={onCancel} className="min-h-10 w-full text-sm font-semibold text-slate-600 hover:text-slate-900">Cancel</button>
+          <button type="button" onClick={issue?.uncertain ? onCheckJobs : onCancel} className="min-h-10 w-full text-sm font-semibold text-slate-600 hover:text-slate-900">{issue?.uncertain ? 'All jobs' : 'Cancel'}</button>
         </div>
       </fieldset>
     </form>
