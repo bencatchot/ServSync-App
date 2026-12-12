@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { submissionRecovery } from '../../src/features/expenses/submissionRecovery';
 import type { Estimate, Inspection, Invoice, JobWorkItem } from '../../src/types';
 import type { DurableDraftListPresentation } from '../../src/features/drafts/durableDraftMappings';
 import { expenseAnchor, nextScheduleRow, workRecords, workStep } from '../../src/features/work/workRecords';
@@ -48,7 +49,7 @@ const draft = {
   status: 'active',
 } as DurableDraftListPresentation;
 
-test('one saved identity survives launch and reciprocal conversion, independent of other work at the property', () => {
+test('one saved identity survives launch and reciprocal conversion, independent of other work at the property', async () => {
   const [initial] = workRecords('office', [draft], [], [], []);
   assert.deepEqual(expenseAnchor(initial), { kind: 'draft', id: 'source' });
   const consumed = {
@@ -71,6 +72,22 @@ test('one saved identity survives launch and reciprocal conversion, independent 
   assert.equal(rows[0].invoices.length, 1);
   assert.deepEqual(expenseAnchor(rows[0]), { kind: 'job', id: 'j' });
   assert.equal(rows[1].draft?.draftId, 'other');
+  const values = new Map<string, string>();
+  const storage = {
+    getItem: (k: string) => values.get(k) ?? null,
+    setItem: (k: string, v: string) => values.set(k, v),
+    removeItem: (k: string) => values.delete(k),
+  };
+  const plan = await submissionRecovery('actor:office', storage, expenseAnchor(initial)!);
+  plan.start('unconfirmed');
+  const converted = await submissionRecovery('actor:office', storage, expenseAnchor(rows[0])!, rows[0].aliases);
+  assert.equal(converted.read(), 'unconfirmed');
+  const other = await submissionRecovery('actor:office', storage, expenseAnchor(rows[1])!, rows[0].aliases);
+  assert.equal(other.read(), null);
+  const [mismatch] = workRecords('office', [{ ...consumed, outputIdSnapshot: 'different' }], [job], [estimate], []);
+  assert.equal((await submissionRecovery('actor:office', storage, expenseAnchor(mismatch)!, mismatch.aliases)).read(), null);
+  converted.clear('unconfirmed');
+  assert.equal(plan.read(), null);
   assert.equal(workStep(rows[0], [], true).label, 'Review final invoice · $800.00');
   assert.equal(workStep(rows[0], [], false).action, 'review');
 });

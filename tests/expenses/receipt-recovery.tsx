@@ -8,6 +8,8 @@ import '../../src/features/expenses/review.css';
 const role = new URLSearchParams(location.search).get('role');
 const failure = new URLSearchParams(location.search).get('failure');
 const pending = new URLSearchParams(location.search).has('pending');
+const scope = { kind: 'job' as const, id: new URLSearchParams(location.search).get('job') || 'fictional-job' };
+const recovery = failure || pending ? await submissionRecovery('fictional-retry-test', localStorage, scope) : undefined;
 let finishPending: (()=>void)|undefined;
 const requestIds:string[]=[];
 let attempted=false;
@@ -34,6 +36,6 @@ const gateway: ExpenseGateway = {
 };
 export function Fixture(){
   const [open,setOpen]=useState(true);
-  return <div className="ex-embedded"><span id="gateway-request-ids"/>{pending && <button onClick={()=>{finishPending?.();finishPending=undefined;}}>Finish pending request</button>}<button onClick={()=>setOpen(!open)}>{open?'Close fixture':'Reopen fixture'}</button>{open && <ExpensePanel scope={{kind:'job',id:'fictional-job'}} gateway={gateway} recovery={failure || pending ? submissionRecovery('fictional-retry-test',localStorage):undefined}/>}</div>;
+  return <div className="ex-embedded"><span id="gateway-request-ids"/>{pending && <button onClick={()=>{finishPending?.();finishPending=undefined;}}>Finish pending request</button>}<button onClick={()=>setOpen(!open)}>{open?'Close fixture':'Reopen fixture'}</button>{open && <ExpensePanel scope={scope} gateway={gateway} recovery={recovery}/>}</div>;
 }
 createRoot(document.getElementById('root')!).render(<Fixture/>);

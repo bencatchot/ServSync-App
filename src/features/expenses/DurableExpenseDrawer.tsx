@@ -4,12 +4,14 @@ import { LockKeyhole } from 'lucide-react';
 import { ExpensePanel } from './ExpensePanel';
 import { expenseRpc, type ExpenseTech } from './durableGateway';
 import type { ExpenseGateway, LedgerView, Scope } from './ledger';
-import { submissionRecovery } from './submissionRecovery';
+import { submissionRecovery, type SubmissionRecovery } from './submissionRecovery';
 import './review.css';
 
 type OpenState = LedgerView | {kind:'loading'} | {kind:'error'};
-function OpenExpenseDrawer({client,scope,close,recoveryKey}:{client:SupabaseClient;scope:Scope;close?:()=>void;recoveryKey:string}) {
-  const recovery=useMemo(()=>submissionRecovery(recoveryKey,localStorage),[recoveryKey]);
+type DrawerProps = {client:SupabaseClient;scope:Scope;recoveryKey:string;recoveryAliases?:readonly string[]};
+function OpenExpenseDrawer({client,scope,close,recoveryKey,recoveryAliases}:DrawerProps & {close?:()=>void}) {
+  const links = recoveryAliases?.join('|') ?? '';
+  const [recovery,setRecovery]=useState<SubmissionRecovery>();
   const remote=useMemo(()=>expenseRpc(client,{kind:scope.kind,id:scope.id}),[client,scope.kind,scope.id]);
   const [view,setView]=useState<OpenState>({kind:'loading'});
   const [confirmedSave,setConfirmedSave]=useState(false);
@@ -20,12 +22,18 @@ function OpenExpenseDrawer({client,scope,close,recoveryKey}:{client:SupabaseClie
   const [assignmentsOpen,setAssignmentsOpen]=useState(false);
   useEffect(()=>{
     let live=true;
-    void remote.read().then(v=>{
+    void remote.read().then(async v=>{
       if(!live) return;
+      if (v.kind !== 'unavailable') {
+        const pending = await submissionRecovery(recoveryKey, localStorage, {kind:scope.kind,id:scope.id},
+          v.kind === 'manage' ? links.split('|') : []);
+        if (!live) return;
+        setRecovery(pending);
+      }
       setView(v);setMore(v.kind==='manage'&&v.entries.length===25);
     }).catch(()=>{if(live) setView({kind:'error'});});
     return ()=>{live=false;};
-  },[remote]);
+  },[remote,recoveryKey,links,scope.kind,scope.id]);
   async function sync() {
     try {
       const v=await remote.read();
@@ -76,10 +84,10 @@ function OpenExpenseDrawer({client,scope,close,recoveryKey}:{client:SupabaseClie
   </div>;
 }
 
-export function DurableExpenseDrawer({client,scope,recoveryKey,initiallyOpen=false}:{client:SupabaseClient;scope:Scope;recoveryKey:string;initiallyOpen?:boolean}) {
+export function DurableExpenseDrawer({client,scope,recoveryKey,recoveryAliases,initiallyOpen=false}:DrawerProps & {initiallyOpen?:boolean}) {
   const [open,setOpen]=useState(initiallyOpen);
   const trigger=useRef<HTMLButtonElement>(null);
   return <div className="ex-embedded">
-    {open ? <OpenExpenseDrawer client={client} scope={scope} recoveryKey={recoveryKey} close={initiallyOpen && scope.kind==='draft' ? undefined : ()=>{setOpen(false);requestAnimationFrame(()=>trigger.current?.focus());}}/> : <button ref={trigger} type="button" onClick={()=>setOpen(true)}><LockKeyhole size={16}/> Private expenses</button>}
+    {open ? <OpenExpenseDrawer key={[recoveryKey,scope.kind,scope.id,recoveryAliases?.join('|')].join('/')} recoveryAliases={recoveryAliases} client={client} scope={scope} recoveryKey={recoveryKey} close={initiallyOpen && scope.kind==='draft' ? undefined : ()=>{setOpen(false);requestAnimationFrame(()=>trigger.current?.focus());}}/> : <button ref={trigger} type="button" onClick={()=>setOpen(true)}><LockKeyhole size={16}/> Private expenses</button>}
   </div>;
 }

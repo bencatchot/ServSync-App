@@ -9,7 +9,14 @@ const usd = (c: number) => new Intl.NumberFormat('en-US',{style:'currency', curr
 function today() { const d = new Date(); return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-'); }
 
 export function ExpensePanel({ gateway, scope, recovery }: {gateway:ExpenseGateway; scope:Scope; recovery?:SubmissionRecovery}) {
-  const [unresolved,setUnresolved]=useState(()=>{try{return Boolean(recovery?.read());}catch{return true;}});
+  function readPending() {
+    try {
+      return { current: recovery?.read(), legacy: recovery?.readLegacy() };
+    } catch { return null; }
+  }
+  const [pending,setPending] = useState(readPending);
+  const unresolved = !pending || pending.current;
+  const storageError = 'Could not check pending expenses on this device. Reopen the app before recording an expense.';
   const [retry,setRetry]=useState<Submission|null>(null);
   const [amount,setAmount] = useState('');
   const [vendor,setVendor] = useState('');
@@ -51,11 +58,17 @@ export function ExpensePanel({ gateway, scope, recovery }: {gateway:ExpenseGatew
     setError('');
     choosePhotoButton.current?.focus();
   }
-  function resolvePrevious(recorded:boolean) {
+  function acknowledge(kind:'recorded'|'missing'|'legacy') {
+    if (!pending || !recovery) return;
     try {
-      recovery?.clear();setUnresolved(false);setError('');
-      setMessage(recorded ? 'Previous expense confirmed as recorded. Do not enter it again.' : 'Previous expense confirmed as not recorded. You can enter it now.');
-    } catch {setError('Browser storage is unavailable. Reopen the app before recording an expense.');}
+      if (kind === 'legacy' && pending.legacy) recovery.clearLegacy(pending.legacy);
+      else if (pending.current) recovery.clear(pending.current);
+      setPending(readPending());
+      setError('');
+      setMessage(kind === 'recorded' ? 'You marked this expense as recorded. Do not enter it again.'
+        : kind === 'missing' ? 'You marked this expense as missing. Enter it once, including any receipt.'
+        : 'Older reminder dismissed on this device.');
+    } catch { setError(storageError); }
   }
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -66,10 +79,13 @@ export function ExpensePanel({ gateway, scope, recovery }: {gateway:ExpenseGatew
       if (cents === null) throw Error('Enter a positive amount, such as 24.95.');
       const input = retry ?? {amountCents:cents, vendor, day, category, receipt:file, requestId:submitKey.current};
       validateSubmission(input);
-      recovery?.start(input.requestId);
+      if (recovery && !recovery.start(input.requestId)) {
+        setPending(readPending());
+        return;
+      }
       setRetry(input);
       await gateway.submit(scope, input);
-      recovery?.clear(); setRetry(null);
+      recovery?.clear(input.requestId); setRetry(null); setPending(readPending());
       setMessage(file ? 'Expense recorded with its receipt.' : 'Expense recorded.'); setAmount(''); setVendor(''); clearPhoto(); setOpened(false);
       submitKey.current = crypto.randomUUID(); refresh(revision+1);
     } catch(e) { setError(e instanceof Error ? e.message : 'Could not record expense.'); } finally { setBusy(false); setSaving(false); }
@@ -98,7 +114,24 @@ export function ExpensePanel({ gateway, scope, recovery }: {gateway:ExpenseGatew
     {isManager && <p className="ex-hint">{import.meta.env.VITE_JOB_WORKSPACE_PREVIEW === true ? '*Accepted estimate subtotal before discounts and tax less recorded direct costs. Deposits and collections are separate. This excludes overhead.' : '*Before discounts and tax; based only on recorded direct costs. Not cash collected or company net income.'}</p>}
     </>}
     {message && <p role="status" className="ex-success"><Check size={16}/>{message}</p>}
-    {unresolved && <div role="alert" className="ex-error"><p>A previous submission could not be confirmed. It may already be recorded. Ask your office to check this work before entering it again. Closing or relaunching cannot confirm whether it reached the server.</p><button type="button" onClick={()=>resolvePrevious(true)}>Office confirmed it was recorded</button><button type="button" onClick={()=>resolvePrevious(false)}>Office confirmed it was not recorded</button></div>}
+    {!pending && <p role="alert" className="ex-error">{storageError}</p>}
+    {pending?.current && <div role="alert" className="ex-error">
+      <p><strong>A previous submission could not be confirmed for this job.</strong></p>
+      <p>{isManager ? 'Check the recorded expenses for this job before entering it again.'
+        : 'Ask the owner or office to check this job before entering the expense again.'}</p>
+      <p>Your choice clears this reminder on this device. It does not verify or change the expense.</p>
+      <button type="button" onClick={()=>acknowledge('recorded')}>{isManager ? 'I found the expense' : 'I was told it was recorded'}</button>
+      <button type="button" onClick={()=>acknowledge('missing')}>{isManager ? 'I checked and it’s missing' : 'I was told it’s missing'}</button>
+    </div>}
+    {pending?.legacy && !pending.current && <div role="alert" className="ex-error">
+      <p><strong>Older expense reminder — job unknown</strong></p>
+      <p>This device cannot tell which job the expense belongs to. {isManager
+        ? 'Check the original job’s expenses before entering it again.'
+        : 'Ask the owner or office to check the original job before entering it again.'}</p>
+      <p>Dismissing this reminder does not verify any expense.</p>
+      <button type="button" disabled={busy} onClick={()=>acknowledge('legacy')}>{isManager
+        ? 'I checked the original job' : 'I checked with the owner or office'}</button>
+    </div>}
     {retry && saving && <p role="status">Saving expense…</p>}
     {retry && !saving && <p role="alert">The save was not confirmed. Retry this same expense without changing its fields. Do not create another entry; it may already be recorded.</p>}
     {!unresolved && isManager && !opened && <button type="button" className={planning ? "min-h-11 !rounded-xl !border-blue-200 !text-sm !font-semibold !text-blue-700" : "ex-primary"} onClick={()=>{setOpened(true);setMessage('');}}><Plus size={17}/> Add expense</button>}

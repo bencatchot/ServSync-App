@@ -1,5 +1,10 @@
 # ServSync Master Plan Changelog
 
+## 2026-12-12 — Interrupted expense saves in the protected workspace
+
+- Keep an independent reminder for each work record. Follow verified planning and estimate links in the workspace. Older reminders identify the job as unknown.
+- Managers check recorded expenses. Assigned technicians ask the owner or office. Manual acknowledgment only clears the local reminder.
+
 ## 2026-12-12 — Simpler New Job in the protected workspace
 
 - Choose or add a customer, confirm an optional property, enter a job title and optionally describe the work. Three generic suggestions fill the editable title only.

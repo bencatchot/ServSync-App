@@ -116,7 +116,7 @@ for(const failure of ['before','after']) {
     await expect(page.getByText(/Recorded expenses|Recorded direct costs|View receipt|Estimate less recorded costs/)).toHaveCount(0);
     expect(await page.evaluate(()=>Object.values(localStorage))).toHaveLength(1);
     expect(await page.evaluate(()=>Object.values(localStorage)[0])).toMatch(/^[0-9a-f-]{36}$/);
-    await page.getByRole('button',{name:failure==='after'?'Office confirmed it was recorded':'Office confirmed it was not recorded',exact:true}).click();
+    await page.getByRole('button',{name:failure==='after'?'I was told it was recorded':'I was told it’s missing',exact:true}).click();
     await expect(page.getByLabel('Amount ($)',{exact:true})).toBeVisible();
   });
 }
@@ -166,3 +166,50 @@ for(const failure of ['before','after']) {
     await expect(page.getByText(/Recorded expenses|Recorded direct costs|View receipt|Estimate less recorded costs/)).toHaveCount(0);
   });
 }
+
+for (const role of ['owner', 'tech']) {
+  test(`${role} keeps two pending jobs separate and acknowledges only the selected job`, async ({page}) => {
+    const open = (job: string) => page.goto(`/tests/expenses/receipt-recovery.html?role=${role}&failure=after&job=${job}`);
+    const button = (name: string) => page.getByRole('button', {name, exact: true});
+    const amount = page.getByLabel('Amount ($)', {exact: true});
+    const warning = page.getByText(/A previous submission could not be confirmed/);
+    const interrupt = async (job: string) => {
+      await open(job);
+      if (role === 'owner') await button('Add expense').click();
+      await amount.fill('9.87');
+      await button('Record expense').click();
+      await expect(button('Retry same expense')).toBeVisible();
+    };
+    await interrupt('A');
+    await interrupt('B');
+    await open('A');
+    await expect(warning).toBeVisible();
+    await expect(page.getByText(role === 'owner' ? /Check the recorded expenses/ : /Ask the owner or office/)).toBeVisible();
+    await expect(page.getByText(/does not verify or change/)).toBeVisible();
+    await button(role === 'owner' ? 'I found the expense' : 'I was told it was recorded').click();
+    await expect(page.locator('#gateway-writes')).toHaveText('[]');
+    await open('B');
+    await expect(warning).toBeVisible();
+    await expect(amount).toHaveCount(0);
+    await open('A');
+    await expect(role === 'owner' ? button('Add expense') : amount).toBeVisible();
+  });
+}
+
+test('a legacy reminder cannot claim a job or erase a scoped request',async({page})=>{
+  const fixture='/tests/expenses/receipt-recovery.html?role=owner&failure=before&job=';
+  await page.goto(fixture+'A');
+  await page.evaluate(()=>localStorage.setItem('servsync.expense.pending:fictional-retry-test',crypto.randomUUID()));
+  await page.reload();
+  await expect(page.getByText(/job unknown/)).toBeVisible();
+  await expect(page.getByText(/A previous submission could not be confirmed/)).toHaveCount(0);
+  await page.getByRole('button',{name:'Add expense'}).click();
+  await page.getByLabel('Amount ($)',{exact:true}).fill('10.52');
+  await page.getByRole('button',{name:'Record expense',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Retry same expense'})).toBeVisible();
+  await page.goto(fixture+'B');
+  await page.getByRole('button',{name:'I checked the original job'}).click();
+  await expect(page.getByText(/job unknown/)).toHaveCount(0);
+  await page.goto(fixture+'A');
+  await expect(page.getByText(/A previous submission could not be confirmed/)).toBeVisible();
+});

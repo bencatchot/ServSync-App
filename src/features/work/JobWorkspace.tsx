@@ -24,7 +24,7 @@ import { isComposerDraftJob } from '../jobs/jobRecordSelectors';
 import { expenseAnchor, nextScheduleRow, workRecords, workStep } from './workRecords';
 
 export type WorkLocation = { owner: string; selected: string; search: string; attention: boolean;
-  editor?: { title: string; invoiceId?: string; draftId?: string };
+  editor?: { title: string; recoveryAliases?: string[]; invoiceId?: string; draftId?: string };
 };
 type Props = {
   client: SupabaseClient;
@@ -296,7 +296,7 @@ export function JobWorkspace(p: Props) {
           )}
           {job && (
             <button className={secondary} onClick={() => {
-              navigate({ ...location, editor: { title: row.title } });
+              navigate({ ...location, editor: { title: row.title, recoveryAliases: row.aliases } });
               p.openJob(job);
             }}>
               Job details
@@ -335,6 +335,7 @@ export function JobWorkspace(p: Props) {
                       onClick={() => {
                         navigate({ ...location, editor: {
                           title: row.title,
+                          recoveryAliases: row.aliases,
                           invoiceId: invoice ? doc.id : undefined,
                           draftId: invoice && scope?.kind === 'draft' ? scope.id : undefined,
                         } });
@@ -356,6 +357,7 @@ export function JobWorkspace(p: Props) {
           key={scope.kind + scope.id}
           client={client}
           scope={scope}
+          recoveryAliases={row.aliases}
           recoveryKey={p.userId + ':' + contractor.id}
           initiallyOpen
         />
