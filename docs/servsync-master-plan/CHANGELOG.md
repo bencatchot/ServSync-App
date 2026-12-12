@@ -1,5 +1,9 @@
 # ServSync Master Plan Changelog
 
+## 2026-12-12 — Selected property on reopened planning jobs
+
+- Overview reads the saved property again after reopening a plan or returning from the editor. It omits unavailable details and ignores late replies from a previous job.
+
 ## 2026-12-12 — Next step after Create job in the protected workspace
 
 - Open the saved plan directly from its returned ID, focus its heading and show the permitted property. Offer pricing or work without an estimate alongside private expense entry.

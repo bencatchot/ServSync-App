@@ -11,15 +11,17 @@ import type {
   JobWorkItem,
 } from '../../types';
 import { formatMoney } from '../../utils/format';
-import { listContractorWorkDrafts } from '../drafts/durableDraftLaunchApi';
+import { getContractorWorkDraft, listContractorWorkDrafts } from '../drafts/durableDraftLaunchApi';
 import {
+  durableDraftFromRpc,
   durableDraftListRowsToPresentation,
   type DurableDraftListPresentation,
   type DurableDraftSubject,
 } from '../drafts/durableDraftMappings';
 import type { DurableDraftOpenTarget } from '../drafts/durableDraftComposerIntegration';
 import type { DurableDraftCompatibilityCapabilities } from '../drafts/durableDraftLaunchTypes';
-import { contractorInvoiceServiceAddress } from '../invoices/invoicePdfAddress';
+import { normalizeLocalCustomerSummaries } from '../customers/localCustomerDirectory';
+import { contractorInvoiceServiceAddress, type ServiceAddressConnection } from '../invoices/invoicePdfAddress';
 import { DurableExpenseDrawer } from '../expenses/DurableExpenseDrawer';
 import { isComposerDraftJob } from '../jobs/jobRecordSelectors';
 import { expenseAnchor, nextScheduleRow, workRecords, workStep } from './workRecords';
@@ -233,7 +235,6 @@ export function JobWorkspace(p: Props) {
     );
   }
   const { job, estimates, invoices, draft, legacy } = row;
-  const property = created && draft ? savedPropertyLabel(created.subject, p) : '';
   const planning = draft?.status === 'active' && !draft.intendedOutput && capabilities.canPersistDraft
     && (capabilities.canLaunchEstimate || capabilities.canLaunchJob);
   const estimate = estimates[0];
@@ -257,7 +258,10 @@ export function JobWorkspace(p: Props) {
           {row.title || 'Untitled work'}
         </h2>
         <p className="break-words text-sm text-slate-600">{describe(row)}</p>
-        {property && <p className="break-words text-sm text-slate-600" data-testid="job-overview-property">{property}</p>}
+        {readDrafts && draft?.status === 'active' && (
+          <OverviewProperty key={draft.draftId} client={client} draftId={draft.draftId}
+            contractorId={contractor.id} initial={created?.subject} locals={p.locals} connections={p.connections} />
+        )}
         {row.unlinked && scope?.kind !== 'draft' && (
           <p>
             {estimate
@@ -407,19 +411,57 @@ export function JobWorkspace(p: Props) {
 }
 
 type DocumentContext = Pick<Props, 'contractor' | 'connections' | 'locals' | 'logo'>;
+
+type PropertyProps = Pick<Props, 'client' | 'locals' | 'connections'> & {
+  contractorId: string;
+  draftId: string;
+  initial?: DurableDraftSubject;
+};
+
+// A new plan already has the exact subject. On every later mount use the
+// authorized draft read, never the list's saved display text or a default home.
+function OverviewProperty({ client, contractorId, draftId, initial, locals, connections }: PropertyProps) {
+  const [label, setLabel] = useState('');
+  useEffect(() => {
+    if (initial) return;
+    let live = true;
+    setLabel('');
+    async function load() {
+      const { draft } = await getContractorWorkDraft(client, draftId);
+      if (!live || draft.contractor_id !== contractorId || draft.status !== 'active') return '';
+      const { subject } = durableDraftFromRpc(draft);
+      if (subject.type === 'local_contact') {
+        if (!subject.localContactId || !subject.localHomeId) return '';
+        const { data, error } = await client.rpc('servsync_list_local_customer_summaries');
+        return error ? '' : savedPropertyLabel(subject, contractorId, normalizeLocalCustomerSummaries(data, contractorId), []);
+      }
+      if (!subject.homeownerUserId || !subject.homeId) return '';
+      const { data, error } = await client.rpc('servsync_contractor_connected_homeowners')
+        .eq('homeowner_user_id', subject.homeownerUserId).eq('status', 'active')
+        .select('homeowner_user_id,status,permissions,homes').maybeSingle();
+      return error || !data ? '' : savedPropertyLabel(subject, contractorId, [], [data]);
+    }
+    void load().catch(() => '').then(value => { if (live) setLabel(value); });
+    return () => { live = false; };
+  }, [client, contractorId, draftId, initial, connections, locals]);
+  const property = initial ? savedPropertyLabel(initial, contractorId, locals, connections) : label;
+  return property ? <p className="break-words text-sm text-slate-600" data-testid="job-overview-property">{property}</p> : null;
+}
+
 // Resolve only the saved property against the current authorized context.
-function savedPropertyLabel(subject: DurableDraftSubject, p: DocumentContext) {
+function savedPropertyLabel(subject: DurableDraftSubject, contractorId: string,
+  locals: ContractorLocalContact[], connections: ServiceAddressConnection[]) {
   const connected = subject.type === 'connected_homeowner';
   const ids = {
-    contractor_id: p.contractor.id,
+    contractor_id: contractorId,
     homeowner_user_id: connected ? subject.homeownerUserId : null,
     home_id: connected ? subject.homeId : null,
     local_contact_id: connected ? null : subject.localContactId,
     local_home_id: connected ? null : subject.localHomeId,
   };
   const display = contractorInvoiceServiceAddress(ids,
-    p.connections.find(c => c.status === 'active' && c.homeowner_user_id === ids.homeowner_user_id),
-    p.locals.find(c => c.id === ids.local_contact_id && c.contractor_id === p.contractor.id));
+    connections.find(c => c.status === 'active' && c.homeowner_user_id === ids.homeowner_user_id),
+    locals.find(c => c.id === ids.local_contact_id && c.contractor_id === contractorId));
   return [display.serviceLabel, display.serviceAddress.split('\n')[0]].filter(Boolean).join(' · ');
 }
 

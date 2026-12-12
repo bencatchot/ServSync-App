@@ -82,6 +82,8 @@ test('Overview displays the saved schedule and previews only existing PDFs witho
   const planning = title!.replace('legacy','planning');
   await list.getByRole('button').filter({hasText:planning}).click();
   await expect(overview).toContainText('Job expenses');
+  const propertyLabel = overview.getByTestId('job-overview-property');
+  await expect(propertyLabel).toContainText('Fictional workshop');
   await expect(overview).not.toContainText('Preview estimate');
   await expect(button('Create estimate')).toBeVisible();
   await expect(button('Work without an estimate')).toBeVisible();
@@ -95,7 +97,46 @@ test('Overview displays the saved schedule and previews only existing PDFs witho
     page.once('dialog', dialog => dialog.accept());
     await button('Job overview').click();
     await expect(overview).toContainText(planning);
+    await expect(propertyLabel).toContainText('Fictional workshop');
   }
+  // Simulate a connected property without changing a real connection or its permissions.
+  // Keep the original authenticated planning read and replace only the browser response.
+  const homeowner = '00000000-0000-4000-8000-000000000501';
+  const rental = '00000000-0000-4000-8000-000000000502';
+  const home = { id: rental, nickname: 'Private rental', address_line1: 'Private lane' };
+  const other = { id: 'other', nickname: 'Wrong home', address_line1: 'Wrong lane' };
+  const active = { homeowner_user_id: homeowner, status: 'active',
+    permissions: { share_home_overview: true, share_address: true } };
+  const draftRoute = '**/rest/v1/rpc/servsync_get_work_draft';
+  const sharingRoute = '**/rest/v1/rpc/servsync_contractor_connected_homeowners?*';
+  for (const [connection, expected] of [
+    [{ ...active, homes: [other, { ...home, share_address: false }] }, 'Private rental'],
+    [{ ...active, status: 'revoked', homes: [home] }, ''],
+    [{ ...active, homes: [other] }, ''],
+    [{ ...active, permissions: {}, homes: [home] }, ''],
+  ] as const) {
+    await button('All jobs').click();
+    await page.route(draftRoute, async route => {
+      const response = await route.fetch();
+      const envelope = await response.json();
+      Object.assign(envelope.draft, { subject_type: 'connected_homeowner', homeowner_user_id: homeowner,
+        home_id: rental, local_home_id: null, local_contact_id: null, property_display_snapshot: 'Stale snapshot' });
+      await route.fulfill({ response, json: envelope });
+    }, { times: 1 });
+    await page.route(sharingRoute, route => route.fulfill({ json: connection }), { times: 1 });
+    const sharing = page.waitForResponse(sharingRoute);
+    await list.getByRole('button').filter({hasText:planning}).click();
+    const response = await sharing;
+    expect(new URL(response.url()).searchParams.get('homeowner_user_id')).toBe('eq.' + homeowner);
+    await response.finished();
+    await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+    if (expected) await expect(propertyLabel).toHaveText(expected);
+    else await expect(propertyLabel).toHaveCount(0);
+    await expect(overview).not.toContainText(/Wrong home|Wrong lane|Private lane|Stale snapshot/);
+  }
+  await button('All jobs').click();
+  await list.getByRole('button').filter({hasText:planning}).click();
+  await expect(propertyLabel).toContainText('Fictional workshop');
   await button('Edit job details').click();
   const line = page.getByLabel('Draft line item 1 description');
   await line.fill('Fictional unsaved planning edit');
