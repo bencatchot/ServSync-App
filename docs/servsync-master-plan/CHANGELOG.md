@@ -1,5 +1,10 @@
 # ServSync Master Plan Changelog
 
+## 2026-12-13 — Owner web planning pilot (protected Preview)
+
+- Added a separate [owner web workflow pilot](../release/owner-work-preview.md) on the deployed web baseline. Keep regular Work as the default. The additional owner entry supports job planning, customer document previews and saving editable estimate and invoice drafts.
+- This interim build leaves payments in existing Financials. It has no expense dependencies, SQL changes or new delivery actions. The expense project remains separate.
+
 ## 2026-12-13 — One public login for returning users (Preview)
 
 - The public header, footer and signed-out Trust & Safety page link directly to the shared sign-in form. Mobile visitors can log in without opening the menu. Only password recovery asks for the account type to keep the existing role-specific return links.

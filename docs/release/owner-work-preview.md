@@ -1,0 +1,21 @@
+# Owner web workflow pilot
+
+This protected Sandbox build is an interim alternative to the expense-enabled workspace in draft PR #610. It starts from deployed web source 9f2a92cfc59f65922b8a9ead49d0b43dd084ecbe. Keep the live support, sign-in, signup, consent, safety and deletion behavior. No migration, access adjustment, mobile update or provider activation is part of this pilot.
+
+## Boundaries
+
+Regular Work remains the default. Preview eligibility requires the specific Preview branch, exact Sandbox backend, enrolled fictional contractor, matching owner ID and owner team role, and existing durable draft entitlement for that contractor. A missing context or failed lookup leaves the normal dashboard. This selects a user interface only. Existing authorized company users may still see the saved records through ordinary Work and Financials.
+
+From Work choose Job workspace preview, then New Job. Choose the customer and exact property. Create job saves one planning draft. Scope & Pricing previews customer documents without dispatch. A normal Save can retain a plan. A payment schedule or other document-only settings require choosing an estimate or invoice draft. Explicit confirmation consumes the plan, preserving the existing linked output ID. Reopen through the job or regular Work and Financials. Previously accepted estimates use their existing schedules. Record offline payments through existing Financials only. No new issue, delivery, expense or receipt path is provided. Existing regular Work and Financials actions are unchanged.
+
+## Release and fallback
+
+- Validate the exact live commit, current entitlement and role, and the protected pilot and fallback with the same fictional records. Check a second eligible company and non-owner accounts. An anonymous request must reach deployment protection.
+- For a separately approved web release, prepare a reviewed build with a single approved contractor and the exact intended web backend. Keep existing feature and draft entitlement checks. The Sandbox build cannot be promoted to activate a live pilot. Do not enable existing global gates or grant missing access as part of this change.
+- Prepare the corresponding empty enrollment build before activation. Have users save pending work. Serve that build and reload clients to withdraw. Verify the same planning draft, estimate, invoice IDs and payment history through regular Work and Financials. Restore the exact prior web build if the broader interface regresses. No database reversal or data copying. In-memory edits require saving before reload.
+
+## Separate expense work before expansion
+
+Keep the ledger stack separate. In a disposable database, enforce contractor enrollment on every expense RPC, including planning, job and estimate submission, assignments, paging, void and receipt read. Require exact active company membership and scoped authority as well as pilot status. Separate disabled, enrolled and read-only withdrawal so managers retain existing records while stale clients cannot submit. Test unenrolled owners against their own work, another company, office, admin, assigned and revoked techs, homeowners and platform operators. Replay a lost response and verify one entry across conversion.
+
+Void removes a cost from totals and denies receipt reads while retaining bytes. Existing restrictive references can block deletion of an owner via the profile cascade. Define an operator-reviewed closure procedure before collecting receipts. Distinguish an employee leaving from last-owner closure, authorized succession and documented holds. Test removal of eligible private receipt bytes, dependent rows and identifying metadata in dependency order under an approved policy. Verify accounting records retained for legitimate shared use are minimal. Test interruption and repeat execution without data loss. Verify authorized and denied retrieval, expired holds and closure reconciliation after restoring a pre-closure local backup. Receipt bytes live in PostgreSQL, so bucket recovery alone is insufficient. Before a real rollout require evidence of hosted database recovery points, restore coverage and log redaction. No such policy, role, schema or hosted service change is included here.

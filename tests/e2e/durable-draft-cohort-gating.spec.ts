@@ -469,6 +469,23 @@ test.describe('durable Draft cohort rendered loading and race behavior', () => {
     await expect(page.getByTestId('surface')).toHaveText('legacy-jobs');
   });
 
+  test('losing the client drops access to durable work without another request', async ({ page }) => {
+    await installRenderedHarness(page);
+    await expect(page.getByTestId('surface')).toHaveText('loading-jobs');
+    await expect.poll(() => page.evaluate(() => window.__durableCohortHarness.control.requests.length)).toBe(1);
+    await page.evaluate(contractorId => window.__durableCohortHarness.resolve(0, [
+      { contractor_id: contractorId, can_use_durable_drafts: true },
+    ]), CONTRACTOR_A);
+    await expect(page.getByTestId('surface')).toHaveText('durable-work');
+    await page.evaluate(() => {
+      const harness = window.__durableCohortHarness;
+      harness.control.client = null;
+      harness.render();
+    });
+    await expect(page.getByTestId('surface')).toHaveText('legacy-jobs');
+    expect(await page.evaluate(() => window.__durableCohortHarness.control.requests.length)).toBe(1);
+  });
+
   test('starts a distinct request when the Supabase client changes', async ({ page }) => {
     await installRenderedHarness(page);
     await expect.poll(() => page.evaluate(() => window.__durableCohortHarness.control.requests.length)).toBe(1);
@@ -622,7 +639,6 @@ test.describe('durable Draft cohort App integration boundaries', () => {
     expect(app).toContain('const durableDraftCohortSafeHold = durableDraftCohortLoading || durableDraftCohortUnavailable;');
     expect(app).toContain('const durableDraftLegacyFallbackReady = !durableDraftCohortSafeHold;');
     expect(app).toContain("contractorWorkView === 'overview' && durableDraftLegacyFallbackReady && !sharedDraftComposerEnabled");
-    expect(app).toContain('if (!sharedDraftComposerEnabled || !supabase)');
     expect(app).toContain('if (entitlementDefinitivelyUnavailable) setDurableDraftOpenTarget(null);');
     expect(app).toContain('launchEnabled={sharedDraftComposerEnabled && !SERVSYNC_DEMO_PRESENTATION_MODE}');
   });

@@ -76,7 +76,8 @@ export function OverviewCard({ icon, label, value, helper, onClick }: {
   );
 }
 
-export function Card({ title, icon, children, action }: { title: string; icon: ReactNode; children: ReactNode; action?: ReactNode }) {
+export function Card({ title, icon, children, action, bare }: { bare?: boolean; title: string; icon: ReactNode; children: ReactNode; action?: ReactNode }) {
+  if (bare) return <>{children}</>;
   return (
     <section className="min-w-0 rounded-xl border border-[#E1E3E7] bg-white p-4 shadow-sm">
       <div className="mb-3 flex min-w-0 items-center gap-2">

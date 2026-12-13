@@ -751,7 +751,11 @@ test.describe('Slice 2C-B durable Draft Composer integration', () => {
     expect(estimateCard).toContain('Download PDF');
     expect(estimateCard).toContain('Save as template');
     expect(estimateCard).toContain('Edit draft');
-    expect(estimateCard).toContain('data-testid="contractor-send-estimate"');
+    expect(estimateCard).toContain('<EstimateLifecycleActions');
+    expect(estimateCard).toContain('onSend={() => void sendEstimateToHomeowner(estimate)}');
+    const actions = sourceFile('src/features/work/EstimateLifecycleActions.tsx');
+    expect(actions).toContain('data-testid="contractor-send-estimate"');
+    expect(actions).toContain('onClick={onSend}');
   });
 
   test('contains only the gated C1 launch path with no role-name policy or automatic output navigation', () => {
