@@ -6,7 +6,6 @@ import {
   ArrowUpRight,
   CalendarDays,
   Check,
-  ChevronDown,
   ClipboardCheck,
   FileText,
   FolderOpen,
@@ -21,7 +20,7 @@ import {
   Wrench,
   X,
 } from "lucide-react";
-import { appHashRoute } from "../../appLinks";
+import { appHashRoute, publicLoginHref } from "../../appLinks";
 import { ProductScreenshot } from "./ProductScreenshot";
 import "./LandingPage.css";
 
@@ -207,7 +206,6 @@ export default function LandingPage() {
   const [audience, setAudience] = useState<Audience>("contractor");
   const [step, setStep] = useState(0);
   const menuButton = useRef<HTMLButtonElement>(null);
-  const signInMenu = useRef<HTMLDetailsElement>(null);
   const currentStep = journey[step];
   const StepIcon = currentStep.icon;
 
@@ -219,16 +217,6 @@ export default function LandingPage() {
       requestAnimationFrame(() =>
         document.getElementById(section)?.scrollIntoView(),
       );
-  }, []);
-
-  useEffect(() => {
-    const closeSignInOutside = (event: PointerEvent) => {
-      if (event.target instanceof Node && !signInMenu.current?.contains(event.target) && signInMenu.current) {
-        signInMenu.current.open = false;
-      }
-    };
-    document.addEventListener("pointerdown", closeSignInOutside);
-    return () => document.removeEventListener("pointerdown", closeSignInOutside);
   }, []);
 
   const closeMenu = (event: KeyboardEvent) => {
@@ -301,34 +289,7 @@ export default function LandingPage() {
             <SectionLink id="questions">FAQs</SectionLink>
           </nav>
           <div className="ss-header-actions">
-            <details
-              ref={signInMenu}
-              className="ss-signin-menu"
-              onBlur={(event) => {
-                // Safari can blur summary with no focus target before an anchor's
-                // click. Keep links visible until their native navigation finishes.
-                if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget))
-                  event.currentTarget.open = false;
-              }}
-              onKeyDown={(event) => {
-                if (event.key === "Escape") {
-                  event.currentTarget.open = false;
-                  event.currentTarget.querySelector("summary")?.focus();
-                }
-              }}
-            >
-              <summary>
-                Sign in <ChevronDown size={14} aria-hidden="true" />
-              </summary>
-              <div>
-                <a href={appHashRoute("homeowner")}>
-                  Homeowner <Home size={16} aria-hidden="true" />
-                </a>
-                <a href={appHashRoute("contractor")}>
-                  Contractor <Wrench size={16} aria-hidden="true" />
-                </a>
-              </div>
-            </details>
+            <a className="ss-signin" href={publicLoginHref}>Log in</a>
             <SectionLink
               id="get-started"
               className="ss-button ss-button-small ss-button-navy"
@@ -372,12 +333,6 @@ export default function LandingPage() {
             <SectionLink id="questions" onNavigate={() => setMenuOpen(false)}>
               FAQs
             </SectionLink>
-            <a href={appHashRoute("homeowner")}>
-              Homeowner sign in <ArrowUpRight size={16} />
-            </a>
-            <a href={appHashRoute("contractor")}>
-              Contractor sign in <ArrowUpRight size={16} />
-            </a>
           </nav>
         )}
       </header>
@@ -406,9 +361,9 @@ export default function LandingPage() {
               tools to manage their jobs.
             </p>
             <div className="ss-hero-buttons">
-              <SignupLink role="homeowner">I’m a homeowner</SignupLink>
+              <SignupLink role="homeowner">Homeowner signup</SignupLink>
               <SignupLink role="contractor" secondary>
-                I’m a contractor
+                Contractor signup
               </SignupLink>
             </div>
             <p className="ss-beta-note">
@@ -832,9 +787,9 @@ export default function LandingPage() {
               </p>
               <div>
                 <div className="ss-closing-buttons">
-                  <SignupLink role="homeowner">I’m a homeowner</SignupLink>
+                  <SignupLink role="homeowner">Homeowner signup</SignupLink>
                   <SignupLink role="contractor" secondary>
-                    I’m a contractor
+                    Contractor signup
                   </SignupLink>
                 </div>
                 <p className="ss-closing-note">
@@ -855,11 +810,8 @@ export default function LandingPage() {
             </div>
             <div>
               <p className="ss-footer-label">YOUR SERVSYNC</p>
-              <a href={appHashRoute("homeowner")}>
-                Homeowner sign in <ArrowUpRight size={14} />
-              </a>
-              <a href={appHashRoute("contractor")}>
-                Contractor sign in <ArrowUpRight size={14} />
+              <a href={publicLoginHref}>
+                Log in <ArrowUpRight size={14} aria-hidden="true" />
               </a>
             </div>
             <div>

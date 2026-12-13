@@ -1,5 +1,11 @@
 # ServSync Master Plan Changelog
 
+## 2026-12-13 — One public login for returning users (Preview)
+
+- The public header, footer and signed-out Trust & Safety page link directly to the shared sign-in form. Mobile visitors can log in without opening the menu. Only password recovery asks for the account type to keep the existing role-specific return links.
+- The homepage now labels the distinct Homeowner signup and Contractor signup links. Existing profile routing, sign-in and signup services, invitations and role-specific links remain intact.
+- Checked Chromium and WebKit navigation on the protected Preview, including both signup routes. Local checks cover browser history, keyboard navigation, recovery controls and text zoom. No live authentication submissions or Production changes.
+
 ## 2026-11-20 — iPhone invoice Add Line
 
 The standalone invoice editor and shared Invoice Draft now finish an editing tap on Add Line before iOS can dismiss the keyboard and lose the click. The new row receives Description focus. Saving still requires an explicit action.
