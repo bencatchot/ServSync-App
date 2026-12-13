@@ -35,6 +35,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent, ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { Analytics } from '@vercel/analytics/react';
+import { useProfileLookup } from './features/landing/useProfileLookup';
 import { AuthHeading, SignupGuidance } from './features/landing/AuthHeading';
 import LandingPage from './features/landing/LandingPage';
 import {
@@ -6821,9 +6822,10 @@ function mobileButtonClass(kind: 'primary' | 'secondary' | 'danger' = 'primary')
 function AppContent() {
   const [{ route, query }, setRouteState] = useState(currentRoute);
   const [session, setSession] = useState<Session | null>(null);
-  const [profile, setProfile] = useState<Profile | null>(null);
+  const publicLogin = route === 'home' && query.get('mode') === 'signin';
+  const { profile: storedProfile, setProfile, authMessage, loadProfile, lookup } = useProfileLookup();
+  const profile = publicLogin && storedProfile?.id !== session?.user.id ? null : storedProfile;
   const [loading, setLoading] = useState(true);
-  const [authMessage, setAuthMessage] = useState('');
   const [passwordRecoveryActive, setPasswordRecoveryActive] = useState(false);
   const claimToken = route === 'homeowner' ? query.get('claim') || '' : '';
   const contractorInviteCode = route === 'homeowner' ? query.get('invite') || '' : '';
@@ -6834,27 +6836,6 @@ function AppContent() {
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
-
-  const loadProfile = async (activeSession: Session | null) => {
-    if (!supabase || !activeSession?.user) {
-      setProfile(null);
-      return;
-    }
-
-    const { data, error } = await supabase
-      .from('profiles')
-      .select('*')
-      .eq('id', activeSession.user.id)
-      .maybeSingle();
-
-    if (error) {
-      setAuthMessage(userFacingError(error, 'ServSync could not load your account. Please try signing in again.'));
-      setProfile(null);
-      return;
-    }
-
-    setProfile((data as Profile | null) || null);
-  };
 
   useEffect(() => {
     if (!supabase) {
@@ -6876,14 +6857,14 @@ function AppContent() {
         setPasswordRecoveryActive(true);
       }
       setSession(nextSession);
-      void loadProfile(nextSession);
+      void loadProfile(nextSession, true);
     });
 
     return () => {
       mounted = false;
       authListener.subscription.unsubscribe();
     };
-  }, []);
+  }, [loadProfile]);
 
   const signOut = async () => {
     await supabase?.auth.signOut();
@@ -6946,8 +6927,6 @@ function AppContent() {
   }
 
   if (!session) {
-    const publicLogin = route === 'home' && query.get('mode') === 'signin';
-
     if (route === 'home' && !publicLogin) return <LandingPage />;
     return (
       <PublicShell route={route} profile={profile} onSignOut={signOut}>
@@ -6982,7 +6961,10 @@ function AppContent() {
             referralCode={publicLogin ? '' : query.get('ref') || ''}
             initialMode={route === 'admin' ? 'signin' : query.get('mode') === 'signup' ? 'signup' : 'signin'}
             adminSigninOnly={route === 'admin'}
-            onAuthed={() => void loadProfile(session)}
+            onAuthed={() => {
+              // The shared login's session listener already started the lookup.
+              if (!publicLogin) void loadProfile(session);
+            }}
           />
         )}
       </PublicShell>
@@ -6990,6 +6972,24 @@ function AppContent() {
   }
 
   if (!profile) {
+    const phase = lookup?.userId === session.user.id ? lookup.phase : 'loading';
+    if (publicLogin && phase !== 'missing') {
+      return (
+        <PublicShell route={route} profile={null} onSignOut={signOut}>
+          <div className="mx-auto max-w-xl rounded-3xl bg-white p-6 text-[#02132D]">
+            {phase === 'loading' ? <p role="status">Loading your account…</p> : (
+              <>
+                <p role="alert">We couldn’t load your account. Try again or sign out.</p>
+                <div className="mt-4 flex flex-wrap gap-3">
+                  <button type="button" className={buttonClass('primary')} onClick={() => void loadProfile(session)}>Try again</button>
+                  <button type="button" className={buttonClass('secondary')} onClick={() => void signOut()}>Sign out</button>
+                </div>
+              </>
+            )}
+          </div>
+        </PublicShell>
+      );
+    }
     return (
       <PublicShell route={route} profile={profile} onSignOut={signOut}>
         <MissingProfile
