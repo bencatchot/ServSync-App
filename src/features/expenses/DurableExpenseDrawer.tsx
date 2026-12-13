@@ -1,15 +1,17 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { LockKeyhole } from 'lucide-react';
+import { LockKeyhole, Plus } from 'lucide-react';
 import { ExpensePanel } from './ExpensePanel';
 import { expenseRpc, type ExpenseTech } from './durableGateway';
 import type { ExpenseGateway, LedgerView, Scope } from './ledger';
-import { submissionRecovery } from './submissionRecovery';
+import { submissionRecovery, type SubmissionRecovery } from './submissionRecovery';
 import './review.css';
 
 type OpenState = LedgerView | {kind:'loading'} | {kind:'error'};
-function OpenExpenseDrawer({client,scope,close,recoveryKey}:{client:SupabaseClient;scope:Scope;close:()=>void;recoveryKey:string}) {
-  const recovery=useMemo(()=>submissionRecovery(recoveryKey,localStorage),[recoveryKey]);
+type DrawerProps = {client:SupabaseClient;scope:Scope;recoveryKey:string;recoveryAliases?:readonly string[];startAdding?:boolean};
+function OpenExpenseDrawer({client,scope,close,recoveryKey,recoveryAliases,startAdding}:DrawerProps & {close?:()=>void}) {
+  const links = recoveryAliases?.join('|') ?? '';
+  const [recovery,setRecovery]=useState<SubmissionRecovery>();
   const remote=useMemo(()=>expenseRpc(client,{kind:scope.kind,id:scope.id}),[client,scope.kind,scope.id]);
   const [view,setView]=useState<OpenState>({kind:'loading'});
   const [confirmedSave,setConfirmedSave]=useState(false);
@@ -20,12 +22,18 @@ function OpenExpenseDrawer({client,scope,close,recoveryKey}:{client:SupabaseClie
   const [assignmentsOpen,setAssignmentsOpen]=useState(false);
   useEffect(()=>{
     let live=true;
-    void remote.read().then(v=>{
+    void remote.read().then(async v=>{
       if(!live) return;
+      if (v.kind !== 'unavailable') {
+        const pending = await submissionRecovery(recoveryKey, localStorage, {kind:scope.kind,id:scope.id},
+          v.kind === 'manage' ? links.split('|') : []);
+        if (!live) return;
+        setRecovery(pending);
+      }
       setView(v);setMore(v.kind==='manage'&&v.entries.length===25);
     }).catch(()=>{if(live) setView({kind:'error'});});
     return ()=>{live=false;};
-  },[remote]);
+  },[remote,recoveryKey,links,scope.kind,scope.id]);
   async function sync() {
     try {
       const v=await remote.read();
@@ -52,7 +60,7 @@ function OpenExpenseDrawer({client,scope,close,recoveryKey}:{client:SupabaseClie
       setTechs(await remote.techs());
     } catch {setAssignmentError(true);} finally {setSavingTech(false);}
   }
-  if(view.kind==='loading'||view.kind==='error') return <aside className="ex-card"><p role="status">{view.kind==='loading'?'Loading private expenses…':confirmedSave?'Expense recorded. The list could not reload. Retry loading to see it.':'Private expenses aren’t available right now.'}</p>{view.kind==='error' && <button type="button" onClick={()=>void sync()}>Retry loading</button>}<button type="button" onClick={close}>Close</button></aside>;
+  if(view.kind==='loading'||view.kind==='error') return <aside className="ex-card"><p role="status">{view.kind==='loading'?'Loading private expenses…':confirmedSave?'Expense recorded. The list could not reload. Retry loading to see it.':'Private expenses aren’t available right now.'}</p>{view.kind==='error' && <button type="button" onClick={()=>void sync()}>Retry loading</button>}{close && <button type="button" onClick={close}>Close</button>}</aside>;
   const ledger:LedgerView=view.kind==='manage'&&more ? {...view,loadMore}:view;
   const gateway:ExpenseGateway={
     read:()=>ledger,receipt:(_scope,id)=>remote.receipt(id),
@@ -60,9 +68,9 @@ function OpenExpenseDrawer({client,scope,close,recoveryKey}:{client:SupabaseClie
     void:async(_scope,id)=>{await remote.void(id);await sync();}
   };
   return <div className="space-y-3">
-    <ExpensePanel gateway={gateway} scope={scope} recovery={recovery}/>
+    <ExpensePanel gateway={gateway} scope={scope} recovery={recovery} startAdding={startAdding}/>
     <div className="ex-actions">
-      <button type="button" onClick={close}>Close expenses</button>
+      {close && <button type="button" onClick={close}>Close expenses</button>}
       {scope.kind==='job' && view.kind==='manage' && !assignmentsOpen && <button type="button" onClick={()=>void openAssignments()}>Field-tech assignment (optional)</button>}
     </div>
     {scope.kind==='job' && view.kind==='manage' && assignmentsOpen && <fieldset className="ex-card">
@@ -76,9 +84,29 @@ function OpenExpenseDrawer({client,scope,close,recoveryKey}:{client:SupabaseClie
   </div>;
 }
 
-export function DurableExpenseDrawer({client,scope,recoveryKey}:{client:SupabaseClient;scope:Scope;recoveryKey:string}) {
-  const [open,setOpen]=useState(false);
+export function DurableExpenseDrawer({client,scope,recoveryKey,recoveryAliases,initiallyOpen=false}:DrawerProps & {initiallyOpen?:boolean}) {
+  const [open,setOpen]=useState(initiallyOpen);
+  const trigger=useRef<HTMLButtonElement>(null);
   return <div className="ex-embedded">
-    {open ? <OpenExpenseDrawer client={client} scope={scope} recoveryKey={recoveryKey} close={()=>setOpen(false)}/> : <button type="button" onClick={()=>setOpen(true)}><LockKeyhole size={16}/> Private expenses</button>}
+    {open ? <OpenExpenseDrawer key={[recoveryKey,scope.kind,scope.id,recoveryAliases?.join('|')].join('/')} recoveryAliases={recoveryAliases} client={client} scope={scope} recoveryKey={recoveryKey} close={initiallyOpen && scope.kind==='draft' ? undefined : ()=>{setOpen(false);requestAnimationFrame(()=>trigger.current?.focus());}}/> : <button ref={trigger} type="button" onClick={()=>setOpen(true)}><LockKeyhole size={16}/> Private expenses</button>}
   </div>;
+}
+
+// A modal keeps the pricing editor mounted and its scroll position intact.
+export function PricingExpenseAction(props: DrawerProps) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  return <>
+    <button ref={trigger} type="button" aria-haspopup="dialog" aria-description="Private job expense. Never added to customer prices."
+      className="inline-flex min-h-11 items-center justify-center gap-1 rounded-lg bg-[#223D67] px-1 text-sm font-semibold text-white shadow-sm hover:bg-slate-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 sm:px-3"
+      onClick={() => { setOpen(true); dialog.current?.showModal(); }}>
+      <Plus size={16} aria-hidden="true"/> Add expense
+      <LockKeyhole size={14} aria-hidden="true" className="ml-1 hidden sm:block"/>
+    </button>
+    <dialog aria-label="Private expenses" ref={dialog} onClose={() => { setOpen(false); trigger.current?.focus({preventScroll:true}); }}
+      className="ex-embedded m-auto max-h-[85dvh] w-[min(95vw,36rem)] overflow-y-auto overscroll-contain rounded-2xl bg-white p-3 backdrop:bg-slate-950/40">
+      {open && <OpenExpenseDrawer {...props} startAdding close={() => dialog.current?.close()} />}
+    </dialog>
+  </>;
 }

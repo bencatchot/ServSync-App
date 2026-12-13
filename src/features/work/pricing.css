@@ -1,0 +1,30 @@
+/* Only the inline work document. Keep action sheets and other editors independent. */
+.pricing-canvas :is(input:not([type="checkbox"]), select, textarea):not(dialog *) {
+  border-color: #75869e;
+  background-color: #fff;
+}
+.pricing-canvas select:not(dialog *) {
+  height: 44px;
+}
+.pricing-canvas input:not([type="checkbox"]):not(dialog *) {
+  min-height: 44px;
+}
+.pricing-canvas :is(input, textarea)::placeholder {
+  color: #586b85;
+}
+.pricing-canvas :is(input, select, textarea):focus:not(dialog *) {
+  outline: 2px solid #005fd6;
+  outline-offset: 1px;
+}
+.pricing-canvas :is(input, select, textarea)[aria-invalid="true"]:not(dialog *) {
+  border-color: #b91c1c;
+  background: #fff7f7;
+  outline-color: #b91c1c;
+}
+.pricing-editor details:not([open]) {
+  background-color: #f1f5f9;
+  border-color: #cbd5e1;
+}
+.pricing-editor [data-testid="draft-compact-line"] label > span:first-child {
+  color: #223d67;
+}

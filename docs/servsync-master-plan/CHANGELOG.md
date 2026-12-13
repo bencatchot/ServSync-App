@@ -1,5 +1,81 @@
 # ServSync Master Plan Changelog
 
+## 2026-12-13 — Reversible contractor workspace Preview
+
+- Added a build-time enrollment for the fictional Sandbox contractor alongside the existing draft and role checks. Other contractors continue to use regular Work. The fallback retains private financial history, including planning drafts and direct invoices.
+- Regular contractor estimate PDF actions and customer record search now use the saved service property and its current sharing permissions. The first property and the customer header are no longer substitutes.
+
+## 2026-12-13 — Private receipt responses in Sandbox
+
+- Applied the guarded receipt-only follow-up in Sandbox as `20261213211512` after the private ledger and planning migrations. Successful receipt retrieval now returns `Cache-Control: private, no-store`. The summary RPC and role checks are unchanged.
+- The exact SQL and its separately guarded rollback are under `docs/migration-review`. These files are outside rollout automation. The headers identify the original review copies. Approval covered only the forward migration in Sandbox.
+
+## 2026-12-13 — Job workspace compatibility Preview
+
+- Integrated the opt-in Job workspace and private expense drafts with the deployed web source at 9f2a92cf. Retained the shared login guard and the current safety, consent, policy, support and account-deletion work.
+- The existing branch and Sandbox checks still control this Preview. Regular Work remains the default. No rollout, hosted migration, payment provider or delivery configuration change is included.
+
+## 2026-12-13 — One public login for returning users (Preview)
+
+- The public header, footer and signed-out Trust & Safety page link directly to the shared sign-in form. Mobile visitors can log in without opening the menu. Only password recovery asks for the account type to keep the existing role-specific return links.
+- The homepage now labels the distinct Homeowner signup and Contractor signup links. Existing profile routing, sign-in and signup services, invitations and role-specific links remain intact.
+- Checked Chromium and WebKit navigation on the protected Preview, including both signup routes. Local checks cover browser history, keyboard navigation, recovery controls and text zoom. No live authentication submissions or Production changes.
+## 2026-12-13 — Keep the selected property on Job Overview after saving a document
+
+- Resolve the saved job, estimate or invoice against current property sharing. Show only permitted details and ignore late results after switching work.
+
+## 2026-12-13 — Move Add expense beside Price Book and Use template
+
+- The protected Scope & Pricing editor groups its private expense shortcut with the line item tools. Closing the expense dialog returns focus to the shortcut.
+
+## 2026-12-13 — Clarify pricing and preview corrections in the protected job workspace
+
+- Separate line items from optional settings and mark required fields. A new untouched blank row stays out of the document until the first edit.
+- Preview and review now identify the line and field to correct, reveal hidden controls and move focus there. Estimates can include pending prices alongside a priced line. Invoices require every price. Enter 0 for included work.
+
+## 2026-12-12 — Restore inline pricing and review delivery in the protected job workspace
+
+- Edit job details, scope and line items directly. Use existing pricing, template, labor and schedule tools in the same editor. Customer notes and terms stay separate from private expenses and notes.
+- Preview either PDF without creating a document. Send as estimate and Send as invoice open a review with the available delivery method and a separate final confirmation.
+- Basic work can still be saved as a plan. Document-only settings require explicitly saving an unsent estimate or invoice draft. Delivery checks the freshly saved document against the review. Recovery never automatically resends.
+
+## 2026-12-12 — Edit Scope & Pricing in the protected job workspace
+
+- Create job opens the saved plan as an editable document. Change the header through Edit details, add priced items manually or from the Price Book or templates, and record private expenses without leaving the plan.
+- Preview a customer estimate or invoice before choosing what to prepare. Preparation uses the existing durable launch and creates an unsent draft. Delivery is a separate action.
+- Show approved amounts, payments and scheduled billing separately. Flag differences from approved work and avoid another whole-estimate invoice when billing has started.
+
+## 2026-12-12 — Selected property on reopened planning jobs
+
+- Overview reads the saved property again after reopening a plan or returning from the editor. It omits unavailable details and ignores late replies from a previous job.
+
+## 2026-12-12 — Next step after Create job in the protected workspace
+
+- Open the saved plan directly from its returned ID, focus its heading and show the permitted property. Offer pricing or work without an estimate alongside private expense entry.
+- Choosing a path opens the existing editor at its work items. Saving, launching and sending remain separate actions. An unconfirmed creation blocks a second submission from the same form.
+
+## 2026-12-12 — Interrupted expense saves in the protected workspace
+
+- Keep an independent reminder for each work record. Follow verified planning and estimate links in the workspace. Older reminders identify the job as unknown.
+- Managers check recorded expenses. Assigned technicians ask the owner or office. Manual acknowledgment only clears the local reminder.
+
+## 2026-12-12 — Simpler New Job in the protected workspace
+
+- Choose or add a customer, confirm an optional property, enter a job title and optionally describe the work. Three generic suggestions fill the editable title only.
+- Create job saves the private plan and opens Overview with Add expense. No document, operational job or notification is created. The existing Work landing page and save rules are unchanged.
+
+## 2026-12-12 — Planning expenses in the protected job workspace
+
+- Managers can explicitly save private work and record a receipt before creating any documents or field job. The same entry follows verified launches and reciprocal estimate conversion.
+- Keep edits in Work with a return to the selected overview. Continue using saved customer PDFs and separate document actions.
+- Sandbox pilot `20261212000913` extends the existing private ledger without changing grants. See [review SQL](../migration-review/servsync-planning-expenses.sql) and [isolated regression checks](../../tests/sql/planning-expenses-validation.sql). No release.
+
+## 2026-12-11 — Job workspace (protected Sandbox Preview)
+
+- Add an optional Work entry over the private expense pilot. New Job saves an existing durable planning draft. Explicit creation retains its launch provenance, with no placeholder inspection.
+- Keep scheduled billing and document preview distinct. Show the authorized saved estimate and invoices, and use the private ledger for recorded costs. Job-level costs require an estimate or operational job.
+- Keep current navigation as default. No environment, database, permissions, release, or customer delivery changes.
+
 ## 2026-12-11 — Private expenses Phase 1 (Sandbox Preview)
 
 - Continue draft PR #606: Financials → Expenses, mobile More → Financials, and existing estimate/Job Details shortcuts use the existing private Sandbox ledger. Owner/admin/office manage; explicitly assigned active techs submit only.

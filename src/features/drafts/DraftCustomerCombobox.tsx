@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { type ReactNode, type Ref, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Check, Search, X } from 'lucide-react';
 import { draftCustomerOptionLabel, type DraftCustomerOption } from './draftCustomerOptions';
 
@@ -27,6 +27,10 @@ type DraftCustomerComboboxProps = {
   value: string;
   testId: string;
   disabled?: boolean;
+  required?: boolean;
+  inputRef?: Ref<HTMLInputElement>;
+  labelAction?: ReactNode;
+  error?: string;
   onChange: (option: DraftCustomerOption | null) => void;
 };
 
@@ -35,6 +39,7 @@ export function DraftCustomerCombobox({
   value,
   testId,
   disabled = false,
+  required, inputRef, labelAction, error,
   onChange,
 }: DraftCustomerComboboxProps) {
   const inputId = useId();
@@ -44,7 +49,7 @@ export function DraftCustomerCombobox({
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const selectedOption = options.find(option => option.key === value) ?? null;
-  const selectedLabel = selectedOption ? draftCustomerOptionLabel(selectedOption) : '';
+  const selectedLabel = selectedOption ? (required ? selectedOption.label : draftCustomerOptionLabel(selectedOption)) : '';
   const filteredOptions = useMemo(() => filterDraftCustomerOptions(options, query), [options, query]);
   const visibleOptions = useMemo(() => {
     const limitedOptions = filteredOptions.slice(0, DRAFT_CUSTOMER_VISIBLE_RESULT_LIMIT);
@@ -82,13 +87,21 @@ export function DraftCustomerCombobox({
         if (!rootRef.current?.contains(event.relatedTarget as Node | null)) close();
       }}
     >
-      <label htmlFor={inputId} className="mb-1 block text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
-        Customer
-      </label>
+      <div className="flex flex-wrap items-center justify-between gap-x-2">
+        <label htmlFor={inputId} className={'mb-1 block text-xs font-semibold uppercase tracking-[0.12em] text-slate-500' + (required ? " after:text-blue-700 after:content-['_*']" : '')}>
+          Customer
+        </label>
+        {labelAction}
+      </div>
+      {error && <p role="alert" id={inputId + '-error'} className="mb-1 text-sm font-medium text-red-700">{error}</p>}
       <div className="relative">
         <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
         <input
           id={inputId}
+          ref={inputRef}
+          required={required}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? inputId + '-error' : undefined}
           data-testid={testId}
           role="combobox"
           aria-autocomplete="list"
@@ -97,7 +110,7 @@ export function DraftCustomerCombobox({
           aria-activedescendant={open && visibleOptions[activeIndex] ? `${listboxId}-${visibleOptions[activeIndex].key}` : undefined}
           autoComplete="off"
           disabled={disabled}
-          className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-10 text-base text-slate-950 placeholder:text-slate-400 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500 md:text-sm"
+          className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-10 aria-invalid:border-red-500 text-base text-slate-950 placeholder:text-slate-400 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500 md:text-sm"
           placeholder={selectedOption ? 'Search for another customer...' : 'Search customers...'}
           value={open ? query : selectedLabel}
           onFocus={openList}

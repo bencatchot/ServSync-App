@@ -1,6 +1,14 @@
+import { useAccountDeletionOperatorAvailable } from './features/privacy/useAccountDeletionOperatorAvailable';
+import { AccountDeletionOperator } from './features/privacy/AccountDeletionOperator';
+import { DeletionAvailabilityNotice } from './features/privacy/DeletionAvailabilityNotice';
+import { SERVSYNC_POLICY_PAGES as LEGAL_PAGES, SERVSYNC_POLICY_OPERATOR, SERVSYNC_SUPPORT_EMAIL, policyEffectiveDate } from './features/privacy/servsyncLaunchPolicy';
+import { PolicySignupAcknowledgment } from './features/privacy/PolicySignupAcknowledgment';
+import { estimateActivityEvents, invoiceActivityEvents } from './features/work/documentActivity';
+import { PricingExpenseAction } from './features/expenses/DurableExpenseDrawer';
+import { JobWorkspace, JobEditorHeader, SavedDocumentTools, SavedInvoiceTools, type WorkLocation } from './features/work/JobWorkspace';
 import { InvoicePropertyField } from './features/invoices/InvoicePropertyField';
 import type { InvoicePdfContext } from './utils/pdfDocuments';
-import { contractorInvoiceServiceAddress, homeownerInvoiceServiceAddress } from './features/invoices/invoicePdfAddress';
+import { contractorEstimateAddress, contractorInvoiceServiceAddress, homeownerInvoiceServiceAddress } from './features/invoices/invoicePdfAddress';
 import { InvoiceLineItems } from './features/invoices/InvoiceLineItems';
 import { ProjectReference } from './features/discover/ProjectReference';
 import { appendPublicProject, loadPublicProject, type PublicProjectReference } from './features/discover/projectInquiry';
@@ -11,6 +19,10 @@ import { useContractorPracticeAccess } from './features/navigation/useContractor
 import { ContractorPracticeWorkspace } from './features/onboarding/ContractorPracticeWorkspace';
 import { contractorRequestQueueRecords, sortContractorRequestRecords } from './features/requests/contractorQueue';
 import { PublicPostConsent } from './features/discover/PublicPostConsent';
+import { ConnectedDiscoverSafetyAdmin, DiscoverPostSafety } from './features/discover/DiscoverSafetyConnections';
+import { attachOwnDiscoverModeration, resolveDiscoverPhotos, uploadDiscoverReviewPhotos } from './features/discover/discoverSafetyApi';
+import { useDiscoverBlocklist } from './features/discover/useDiscoverBlocklist';
+import { InspectionAiConsent } from './features/findings/InspectionAiConsent';
 import { matchesContractorLocation, matchesContractorTrade } from './features/discover/discoverSearch';
 import { ContractorDiscovery } from './features/discover/ContractorDiscovery';
 import { PublicContractorProfilePage } from './features/discover/PublicContractorProfilePage';
@@ -26,6 +38,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent, ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { Analytics } from '@vercel/analytics/react';
+import { useProfileLookup } from './features/landing/useProfileLookup';
+import { AuthHeading, SignupGuidance } from './features/landing/AuthHeading';
 import LandingPage from './features/landing/LandingPage';
 import {
   AlertTriangle,
@@ -86,6 +100,7 @@ import { isExactMissingEstimateSendRpcError } from './features/estimates/estimat
 import {
   APP_ROUTE_NAMES,
   appHashRoute,
+  publicLoginHref,
   appRouteUrl,
   contractorProfileUrl,
   contractorTeamInviteUrl,
@@ -319,6 +334,7 @@ import { ContractorJobSupplement } from './features/jobs/ContractorJobSupplement
 import { createPrivateExpenseRenderer, privateExpensesEnabled, canManagePrivateExpenses } from './features/expenses/mountPrivateExpenses';
 import { CONTRACTOR_WORK_UI_ENABLED } from './features/work/contractorWorkAvailability';
 import { ContractorNeedsAttention, ContractorWorkDashboard } from './features/work/ContractorWorkDashboard';
+import { useWorkspacePilot } from './features/work/workspacePilot';
 import { ExpenseWorkspace } from './features/expenses/ExpenseWorkspace';
 import { WorkspaceSectionTabs } from './features/navigation/WorkspaceSectionTabs';
 import { ContractorFinancialsDashboard, ContractorFinancialsNeedsAttention } from './features/financials/ContractorFinancialsDashboard';
@@ -434,6 +450,8 @@ import {
 } from './features/workflow/WorkflowActivityTimeline';
 import { WorkflowActivityTimelineWithDurableEvents } from './features/workflow/WorkflowActivityTimelineWithDurableEvents';
 import { WorkflowMessageThread } from './features/workflow/WorkflowMessageThread';
+import { RequestCommunicationPausedNotice } from './features/workflow/RequestCommunicationPause';
+import { usePausedServiceRequests } from './features/workflow/usePausedServiceRequests';
 import {
   invoiceCanVoid,
   invoiceStatusLabel,
@@ -1470,67 +1488,6 @@ type StoredFieldWorkState = {
   subTab?: InspectionSubTab;
   selectedRoom?: string | null;
   draftSnapshot?: StoredFieldWorkDraft | null;
-};
-
-const LEGAL_PAGES: Record<Extract<RouteName, 'terms' | 'privacy' | 'acceptable-use' | 'contractor-agreement'>, { title: string; sections: Array<{ title: string; body: string }> }> = {
-  terms: {
-    title: 'Terms of Service',
-    sections: [
-      { title: 'Platform use', body: 'ServSync is intended to help homeowners and contractors organize connections, requests, estimates, jobs, invoices, reports, documents, and home records. Final terms should define permitted use, account access, and platform rules.' },
-      { title: 'Accounts', body: 'Users are responsible for accurate account information, credential security, and activity under their account. Attorney review should define account suspension, closure, and access limits.' },
-      { title: 'Homeowner responsibilities', body: 'Homeowners should provide accurate information, choose what to share with contractors, review contractor documents, and use judgment before approving work or payments.' },
-      { title: 'Contractor responsibilities', body: 'Contractors are responsible for their profiles, licensing and insurance representations, estimates, invoices, reports, services, work quality, and communications with homeowners.' },
-      { title: 'Estimates, invoices, and reports', body: 'ServSync provides software tools for contractor-created records. Final terms should clarify that estimates, invoices, reports, and payment instructions are contractor-provided unless otherwise stated.' },
-      { title: 'Discover/public content', body: 'Public profile and Discover content should be accurate, helpful, and non-misleading. Contractors may not use Discover to directly solicit homeowners outside homeowner-initiated connection or request flows.' },
-      { title: 'Content uploads', body: 'Users should upload only content they own or have the right to share, and should avoid uploading unlawful, unsafe, misleading, or highly sensitive information unless needed.' },
-      { title: 'Disclaimers', body: 'ServSync is a software platform. Contractors, not ServSync, are responsible for their own work, services, licenses, insurance, estimates, invoices, and reports.' },
-      { title: 'Limitation of liability placeholder', body: 'Attorney review should provide appropriate limitation of liability, warranty disclaimer, and damages language for the ServSync business model and launch states.' },
-      { title: 'Termination', body: 'Final terms should explain when accounts, content, public profiles, or access may be suspended, restricted, archived, or removed.' },
-      { title: 'Contact/support', body: 'Users can contact ServSync support through the app. Final terms should include the official legal/contact address and dispute process.' },
-    ],
-  },
-  privacy: {
-    title: 'Privacy Policy',
-    sections: [
-      { title: 'Information collected', body: 'ServSync may collect account, profile, contact, contractor business, connection, request, estimate, invoice, report, notification, support, and usage-related information.' },
-      { title: 'Home/property information', body: 'Homeowners may store home profile details, addresses, photos, documents, Home History records, and service history. Final policy should explain the sensitivity of this information.' },
-      { title: 'Documents/photos/uploads', body: 'Uploaded content may include property-sensitive or personal information. Final policy should explain storage, access, sharing, deletion, and support access practices.' },
-      { title: 'Connections and permissions', body: 'Homeowners control sharing permissions for each contractor connection. Final policy should describe what contractors can see when sharing is enabled.' },
-      { title: 'How information is used', body: 'ServSync uses information to provide accounts, contractor discovery, service requests, reports, estimates, invoices, documents, notifications, support, and platform administration.' },
-      { title: 'How information is shared', body: 'Information may be shared with connected contractors, homeowners, service providers, support/admin users, or public viewers depending on user actions and settings.' },
-      { title: 'Public profile/Discover visibility', body: 'Contractor public profiles and Discover posts may be visible to authenticated users or public visitors depending on app settings. Final policy should define visibility clearly.' },
-      { title: 'Data retention/deletion requests', body: 'Final policy should explain how users request access, correction, export, deletion, or account closure, and what records may need to be retained.' },
-      { title: 'Security practices placeholder', body: 'ServSync should describe practical security practices without overclaiming compliance, certification, or guaranteed protection.' },
-      { title: 'Contact/support', body: 'Final policy should provide privacy contact information and any state-specific rights process that applies.' },
-    ],
-  },
-  'acceptable-use': {
-    title: 'Acceptable Use & Content Policy',
-    sections: [
-      { title: 'Allowed use', body: 'ServSync may be used to manage homeowner-contractor connections, service requests, estimates, jobs, inspections, reports, invoices, documents, maintenance records, public profiles, and helpful Discover posts.' },
-      { title: 'Prohibited content', body: 'Final policy should prohibit unlawful, deceptive, harmful, harassing, discriminatory, infringing, unsafe, or privacy-invasive content.' },
-      { title: 'Document/photo upload rules', body: 'Users should upload only documents and photos they have the right to use or share, and should be careful before sending sensitive home, identity, financial, or insurance records to a contractor, support, or another person.' },
-      { title: 'Discover posting rules', body: 'Discover posts should share recent work, maintenance tips, company news, or helpful local advice. They should not be misleading or include private homeowner information without permission.' },
-      { title: 'No direct solicitation through Discover', body: 'Contractors may not directly message, pitch, solicit, or contact homeowners through Discover unless the homeowner initiates a connection, service request, or approved communication path.' },
-      { title: 'No misleading licensing/insurance claims', body: 'Contractors should accurately represent licensing, insurance, bonding, certifications, qualifications, service areas, and business status. Listed credentials are not verified unless ServSync explicitly says so.' },
-      { title: 'No unsafe/illegal content', body: 'Content should not encourage unsafe work, illegal activity, code evasion, fraud, or improper handling of hazardous materials or regulated services.' },
-      { title: 'Takedown/moderation placeholder', body: 'ServSync may review, restrict, archive, or remove content or accounts under standards to be finalized by attorney review.' },
-    ],
-  },
-  'contractor-agreement': {
-    title: 'Contractor Platform Agreement',
-    sections: [
-      { title: 'Contractor account use', body: 'Contractors are responsible for the accuracy and security of their contractor account, team access, public profile, customer records, and uploaded content.' },
-      { title: 'Subscription/payment placeholder', body: 'Final agreement should define subscription terms, billing, cancellations, refunds, taxes, plan changes, and payment collection once billing is active.' },
-      { title: 'Responsibility for contractor work', body: 'Contractors remain solely responsible for their services, work quality, scheduling, estimates, invoices, reports, licenses, insurance, permits, warranties, and customer communications.' },
-      { title: 'Estimates/invoices/reports', body: 'ServSync provides tools to create records, but contractors are responsible for the content, accuracy, pricing, terms, and legal effect of records they send.' },
-      { title: 'Homeowner data access and confidentiality', body: 'Contractors may access homeowner/home information only as allowed by connection permissions, service requests, or homeowner-approved workflows, and should keep that information confidential.' },
-      { title: 'Discover posting rules', body: 'Contractor posts should share recent work, maintenance tips, company news, or helpful local advice. Posts must not expose private homeowner information without permission.' },
-      { title: 'Public profile rules', body: 'Public profile information should be accurate, current, and not misleading. Listed credentials should not imply ServSync verification unless a verification process exists.' },
-      { title: 'No direct solicitation', body: 'Contractors may not directly solicit, pitch, message, or contact homeowners through Discover unless the homeowner has initiated a connection, service request, or approved communication path.' },
-      { title: 'Licensing/insurance representation placeholder', body: 'Final agreement should define what contractors may say about licensing, insurance, bonding, certifications, permits, and trade qualifications.' },
-    ],
-  },
 };
 
 function legalRouteLabel(route: keyof typeof LEGAL_PAGES) {
@@ -5154,16 +5111,16 @@ function LegalLinks({ contractor = false, className = '' }: { contractor?: boole
 
 function LegalPage({ pageId }: { pageId: keyof typeof LEGAL_PAGES }) {
   const page = LEGAL_PAGES[pageId];
+  const effectiveOn = policyEffectiveDate(import.meta.env.VITE_SERVSYNC_POLICY_EFFECTIVE_ON || '2026-11-25');
   return (
     <div className="mx-auto max-w-4xl space-y-5">
-      <section className="rounded-3xl border border-amber-200 bg-amber-50 p-5 shadow-sm">
-        <p className="text-xs font-bold uppercase tracking-[0.16em] text-amber-700">Draft placeholder for attorney review</p>
-        <h1 className="mt-2 text-3xl font-bold text-slate-950">{page.title}</h1>
-        <p className="mt-2 text-sm leading-6 text-amber-900">
-          This page is a product placeholder to organize legal topics for attorney review. It is not final legal advice,
-          not an attorney-approved agreement, and should be reviewed before public launch.
-        </p>
+      <section className="rounded-3xl border border-[#1B85FB]/25 bg-white p-5 shadow-sm">
+        <h1 className="text-3xl font-bold text-slate-950">{page.title}</h1>
+        <p className="mt-2 text-sm text-slate-700">{SERVSYNC_POLICY_OPERATOR} operates ServSync.</p>
+        <p className="mt-2 text-sm text-slate-700">{effectiveOn ? <>Effective <time dateTime={effectiveOn}>{effectiveOn}</time></> : 'Effective date pending publication.'}</p>
+        <p className="mt-2 text-sm">ServSync support · <a className="underline" href={`mailto:${SERVSYNC_SUPPORT_EMAIL}`}>{SERVSYNC_SUPPORT_EMAIL}</a></p>
       </section>
+      <DeletionAvailabilityNotice />
       <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="space-y-5">
           {page.sections.map(section => (
@@ -5401,7 +5358,7 @@ function PermissionSharingExplanation() {
   );
 }
 
-function TrustSafetyPublicPage() {
+function TrustSafetyPublicPage({ signedIn = false }: { signedIn?: boolean }) {
   const sections = [
     {
       title: 'Homeowners stay in control',
@@ -5425,19 +5382,26 @@ function TrustSafetyPublicPage() {
     <div className="mx-auto max-w-4xl space-y-5">
       <section className="rounded-3xl border border-[#1B85FB]/25 bg-white p-6 shadow-sm">
         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-blue-700">Trust & Safety</p>
-        <h1 className="mt-2 text-3xl font-bold text-slate-950">Plain-language platform guidance</h1>
+        <h1 className="mt-2 text-3xl font-bold text-slate-950">ServSync Support &amp; Safety</h1>
         <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-600">
           ServSync helps homeowners and contractors organize work together, while keeping homeowner sharing and contractor access boundaries clear.
           This page is not a compliance certification, background check program, or credential verification program.
         </p>
-        <div className="mt-4 flex flex-wrap gap-2">
-          <button type="button" onClick={() => updateRoute('homeowner')} className={buttonClass('primary')}>
-            I'm a homeowner <ArrowRight size={16} />
-          </button>
-          <button type="button" onClick={() => updateRoute('contractor')} className={buttonClass('secondary')}>
-            I'm a contractor <ArrowRight size={16} />
-          </button>
-        </div>
+        <p className="mt-2 text-sm">ServSync support · <a className="underline" href="mailto:support@servsync.app">support@servsync.app</a></p>
+        {signedIn ? (
+          <div className="mt-4 flex flex-wrap gap-2">
+            <button type="button" onClick={() => updateRoute('homeowner')} className={buttonClass('primary')}>
+              I'm a homeowner <ArrowRight size={16} />
+            </button>
+            <button type="button" onClick={() => updateRoute('contractor')} className={buttonClass('secondary')}>
+              I'm a contractor <ArrowRight size={16} />
+            </button>
+          </div>
+        ) : (
+          <div className="mt-4">
+            <a href={publicLoginHref} className={buttonClass('primary')}>Log in <ArrowRight size={16} /></a>
+          </div>
+        )}
       </section>
 
       <PermissionSharingExplanation />
@@ -5452,10 +5416,11 @@ function TrustSafetyPublicPage() {
       </section>
 
       <section className="rounded-2xl border border-blue-200 bg-blue-50 p-5">
+        <DeletionAvailabilityNotice />
         <p className="font-bold text-blue-950">Privacy, data, account, or content questions</p>
         <p className="mt-2 text-sm leading-6 text-blue-900">
-          Signed-in users can use Privacy & Data Requests or Support for account data questions, export requests, deletion help, document/photo deletion help,
-          or safety/content concerns.
+          For app help, safety reports or a privacy question, contact support@servsync.app. In either signed-in portal,
+          open Privacy &amp; Data and choose Delete my account to start a deletion request. Use the email address for help with an existing request or sign-in.
         </p>
         <button type="button" onClick={() => updateRoute('privacy')} className={`${buttonClass('secondary')} mt-3 bg-white`}>
           View Privacy Policy
@@ -6448,81 +6413,6 @@ function contractorRequestQueueFor(request: ServiceRequestSummary): ContractorRe
   return 'open';
 }
 
-function estimateActivityEvents(estimate: Estimate): WorkflowActivityTimelineEvent[] {
-  if (estimate.status === 'sent') {
-    return [{
-      id: `estimate-sent-${estimate.id}`,
-      dedupeKey: `estimate_sent:${estimate.id}`,
-      label: 'Estimate sent',
-      timestamp: estimate.updated_at,
-      detail: estimate.title,
-      tone: 'blue',
-      icon: 'estimate',
-    }];
-  }
-  if (estimate.status === 'accepted') {
-    return [{
-      id: `estimate-approved-${estimate.id}`,
-      dedupeKey: `estimate_approved:${estimate.id}`,
-      label: 'Estimate approved',
-      timestamp: estimate.updated_at,
-      detail: estimate.title,
-      tone: 'emerald',
-      icon: 'estimate',
-    }];
-  }
-  if (estimate.status === 'declined') {
-    return [{
-      id: `estimate-declined-${estimate.id}`,
-      dedupeKey: `estimate_declined:${estimate.id}`,
-      label: 'Estimate declined',
-      timestamp: estimate.updated_at,
-      detail: estimate.title,
-      tone: 'amber',
-      icon: 'estimate',
-    }];
-  }
-  return [];
-}
-
-function invoiceActivityEvents(invoice: Invoice): WorkflowActivityTimelineEvent[] {
-  const events: WorkflowActivityTimelineEvent[] = [];
-  if (invoice.issued_at && ['sent', 'viewed', 'overdue', 'partially_paid', 'paid', 'void'].includes(invoice.status)) {
-    events.push({
-      id: `invoice-sent-${invoice.id}`,
-      dedupeKey: `invoice_sent:${invoice.id}`,
-      label: 'Invoice sent',
-      timestamp: invoice.issued_at,
-      detail: invoice.title || invoice.invoice_number,
-      tone: 'blue',
-      icon: 'invoice',
-    });
-  }
-  if (invoice.status === 'paid' && invoice.paid_at) {
-    events.push({
-      id: `invoice-paid-${invoice.id}`,
-      dedupeKey: `invoice_paid:${invoice.id}`,
-      label: 'Invoice marked paid',
-      timestamp: invoice.paid_at,
-      detail: invoice.title || invoice.invoice_number,
-      tone: 'emerald',
-      icon: 'invoice',
-    });
-  }
-  if (invoice.status === 'void' && invoice.voided_at) {
-    events.push({
-      id: `invoice-voided-${invoice.id}`,
-      dedupeKey: `invoice_voided:${invoice.id}`,
-      label: 'Invoice voided',
-      timestamp: invoice.voided_at,
-      detail: invoice.title || invoice.invoice_number,
-      tone: 'red',
-      icon: 'invoice',
-    });
-  }
-  return events;
-}
-
 function requestAppointmentActivityEvents(request: ServiceRequestSummary): WorkflowActivityTimelineEvent[] {
   const events: WorkflowActivityTimelineEvent[] = [];
   const proposedBatches = new Map<string, ServiceRequestAppointmentWindow>();
@@ -6860,9 +6750,10 @@ function mobileButtonClass(kind: 'primary' | 'secondary' | 'danger' = 'primary')
 function AppContent() {
   const [{ route, query }, setRouteState] = useState(currentRoute);
   const [session, setSession] = useState<Session | null>(null);
-  const [profile, setProfile] = useState<Profile | null>(null);
+  const publicLogin = route === 'home' && query.get('mode') === 'signin';
+  const { profile: storedProfile, setProfile, authMessage, loadProfile, lookup } = useProfileLookup();
+  const profile = publicLogin && storedProfile?.id !== session?.user.id ? null : storedProfile;
   const [loading, setLoading] = useState(true);
-  const [authMessage, setAuthMessage] = useState('');
   const [passwordRecoveryActive, setPasswordRecoveryActive] = useState(false);
   const claimToken = route === 'homeowner' ? query.get('claim') || '' : '';
   const contractorInviteCode = route === 'homeowner' ? query.get('invite') || '' : '';
@@ -6873,27 +6764,6 @@ function AppContent() {
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
-
-  const loadProfile = async (activeSession: Session | null) => {
-    if (!supabase || !activeSession?.user) {
-      setProfile(null);
-      return;
-    }
-
-    const { data, error } = await supabase
-      .from('profiles')
-      .select('*')
-      .eq('id', activeSession.user.id)
-      .maybeSingle();
-
-    if (error) {
-      setAuthMessage(userFacingError(error, 'ServSync could not load your account. Please try signing in again.'));
-      setProfile(null);
-      return;
-    }
-
-    setProfile((data as Profile | null) || null);
-  };
 
   useEffect(() => {
     if (!supabase) {
@@ -6915,14 +6785,14 @@ function AppContent() {
         setPasswordRecoveryActive(true);
       }
       setSession(nextSession);
-      void loadProfile(nextSession);
+      void loadProfile(nextSession, true);
     });
 
     return () => {
       mounted = false;
       authListener.subscription.unsubscribe();
     };
-  }, []);
+  }, [loadProfile]);
 
   const signOut = async () => {
     await supabase?.auth.signOut();
@@ -6985,7 +6855,7 @@ function AppContent() {
   }
 
   if (!session) {
-    if (route === 'home') return <LandingPage />;
+    if (route === 'home' && !publicLogin) return <LandingPage />;
     return (
       <PublicShell route={route} profile={profile} onSignOut={signOut}>
         {route === 'trust-safety' ? (
@@ -7012,12 +6882,17 @@ function AppContent() {
           />
         ) : (
           <AuthPage
+            key={publicLogin ? 'public-login' : 'role'}
+            publicLogin={publicLogin}
             role={route === 'admin' ? 'platform_admin' : route === 'contractor' ? 'contractor' : 'homeowner'}
-            inviteCode={query.get('invite') || ''}
-            referralCode={query.get('ref') || ''}
+            inviteCode={publicLogin ? '' : query.get('invite') || ''}
+            referralCode={publicLogin ? '' : query.get('ref') || ''}
             initialMode={route === 'admin' ? 'signin' : query.get('mode') === 'signup' ? 'signup' : 'signin'}
             adminSigninOnly={route === 'admin'}
-            onAuthed={() => void loadProfile(session)}
+            onAuthed={() => {
+              // The shared login's session listener already started the lookup.
+              if (!publicLogin) void loadProfile(session);
+            }}
           />
         )}
       </PublicShell>
@@ -7025,6 +6900,24 @@ function AppContent() {
   }
 
   if (!profile) {
+    const phase = lookup?.userId === session.user.id ? lookup.phase : 'loading';
+    if (publicLogin && phase !== 'missing') {
+      return (
+        <PublicShell route={route} profile={null} onSignOut={signOut}>
+          <div className="mx-auto max-w-xl rounded-3xl bg-white p-6 text-[#02132D]">
+            {phase === 'loading' ? <p role="status">Loading your account…</p> : (
+              <>
+                <p role="alert">We couldn’t load your account. Try again or sign out.</p>
+                <div className="mt-4 flex flex-wrap gap-3">
+                  <button type="button" className={buttonClass('primary')} onClick={() => void loadProfile(session)}>Try again</button>
+                  <button type="button" className={buttonClass('secondary')} onClick={() => void signOut()}>Sign out</button>
+                </div>
+              </>
+            )}
+          </div>
+        </PublicShell>
+      );
+    }
     return (
       <PublicShell route={route} profile={profile} onSignOut={signOut}>
         <MissingProfile
@@ -7084,7 +6977,7 @@ function AppContent() {
   if (route === 'trust-safety') {
     return (
       <PublicShell route={route} profile={profile} onSignOut={signOut}>
-        <TrustSafetyPublicPage />
+        <TrustSafetyPublicPage signedIn />
       </PublicShell>
     );
   }
@@ -7164,7 +7057,7 @@ function TopBar({
           </div>
         </button>
         <nav className="hidden items-center gap-2 md:flex">
-          {!profile && (
+          {!profile && route !== 'home' && route !== 'trust-safety' && (
             <>
               <NavButton active={route === 'homeowner'} onClick={() => updateRoute('homeowner')}>Homeowner</NavButton>
               <NavButton active={route === 'contractor'} onClick={() => updateRoute('contractor')}>Contractor</NavButton>
@@ -7182,7 +7075,7 @@ function TopBar({
                 Logout
               </button>
             </>
-          ) : (
+          ) : route === 'home' || route === 'trust-safety' ? null : (
             <button type="button" onClick={() => updateRoute('contractor')} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#0078FF] px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-[#005FD6]">
               Sign in
             </button>
@@ -7619,7 +7512,8 @@ function PasswordResetUpdatePage({
 }
 
 function AuthPage({
-  role,
+  publicLogin = false,
+  role: entryRole,
   inviteCode,
   referralCode,
   initialMode,
@@ -7630,6 +7524,7 @@ function AuthPage({
   inviteCode: string;
   referralCode: string;
   initialMode: 'signin' | 'signup';
+  publicLogin?: boolean;
   adminSigninOnly?: boolean;
   onAuthed: () => void;
 }) {
@@ -7641,6 +7536,11 @@ function AuthPage({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [signupConfirmation, setSignupConfirmation] = useState<{ email: string; nextStepHint?: string } | null>(null);
+  const [resetPortal, setResetPortal] = useState<'homeowner' | 'contractor' | ''>('');
+  // Recovery keeps the existing portal-specific return link. Sign-in itself uses the saved profile.
+  const sharedReset = publicLogin && mode === 'reset';
+  const role = sharedReset && resetPortal ? resetPortal : entryRole;
+  const needsResetPortal = sharedReset && !resetPortal;
   const signupRole: Exclude<UserRole, 'platform_admin'> = role === 'contractor' ? 'contractor' : 'homeowner';
 
   const submit = async () => {
@@ -7650,6 +7550,10 @@ function AuthPage({
     setSignupConfirmation(null);
     try {
       if (mode === 'reset') {
+        if (needsResetPortal) {
+          setMessage('Choose your account type for the password reset link.');
+          return;
+        }
         await supabase.auth.resetPasswordForEmail(email, {
           redirectTo: passwordResetRedirectTo(role),
         });
@@ -7666,7 +7570,7 @@ function AuthPage({
         throw new Error('ServSync admin accounts are created manually. Sign in with an existing admin account.');
       }
       if (!acceptedLegal) {
-        throw new Error('Please agree to the Terms of Service and Privacy Policy before creating an account.');
+        throw new Error('Review the terms and privacy notice, then select the acknowledgment before creating an account.');
       }
 
       const { data, error } = await supabase.auth.signUp({
@@ -7712,41 +7616,11 @@ function AuthPage({
     if (!busy && email && (mode === 'reset' || password)) void submit();
   };
 
-  const signupGuidance = role === 'contractor'
-    ? [
-      'Try a sample estimate or start with your own work.',
-      'Add your business name for customer documents; polish your profile later.',
-      'Save a Draft, review the customer preview, and send only when you choose.',
-    ]
-    : [
-      'Add your home profile and key property details.',
-      'Upload documents or photos you want stored with your home record.',
-      'Find contractors, request service, review estimates, and view invoices.',
-    ];
-
   return (
     <div className="mx-auto max-w-xl">
       <div className="rounded-3xl border border-[#E1E3E7] bg-white p-6 shadow-sm">
         <div className="mb-6">
-          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#0078FF]">{ROLE_LABEL[role]}</p>
-          <h1 className="mt-2 text-3xl font-bold text-[#02132D]">
-            {mode === 'reset'
-              ? 'Reset your password'
-              : mode === 'signin'
-              ? 'Sign in'
-              : role === 'contractor'
-                ? 'Create free contractor account'
-                : 'Create homeowner account'}
-          </h1>
-          <p className="mt-2 text-sm leading-6 text-[#223D67]">
-            {mode === 'reset'
-              ? 'Enter the email address for your ServSync account and we’ll send instructions to reset your password.'
-              : role === 'contractor'
-              ? 'Manage service jobs, inspections, estimates, invoices, reports, and homeowner-initiated requests.'
-              : role === 'platform_admin'
-                ? 'Sign in with an existing ServSync admin account. Admin profiles are created manually.'
-              : 'Organize your home, connect with local contractors, request service, and keep records together.'}
-          </p>
+          <AuthHeading mode={mode} publicLogin={publicLogin} role={role} roleLabel={ROLE_LABEL[role]} />
           {mode === 'signup' && role === 'contractor' && <p className="mt-3 rounded-xl bg-emerald-50 p-3 text-sm font-semibold text-emerald-800">Currently free during beta. No credit card required. Any future paid plans will be explained before you choose one.</p>}
           {inviteCode && (
             <p className="mt-2 rounded-xl border border-[#E1E3E7] bg-[#F7F9FC] px-3 py-2 text-sm font-medium text-[#223D67]">
@@ -7758,14 +7632,7 @@ function AuthPage({
               Referral code detected. ServSync will record who referred you after signup.
             </p>
           )}
-          {mode === 'signup' && (
-            <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50 p-3">
-              <p className="text-xs font-bold uppercase tracking-[0.14em] text-blue-700">After signup</p>
-              <ul className="mt-2 space-y-1 text-sm leading-5 text-blue-950">
-                {signupGuidance.map(item => <li key={item}>- {item}</li>)}
-              </ul>
-            </div>
-          )}
+          {mode === 'signup' && <SignupGuidance role={role} />}
         </div>
         <form
           className="space-y-4"
@@ -7774,6 +7641,15 @@ function AuthPage({
             if (!busy && email && (mode === 'reset' || password)) void submit();
           }}
         >
+          {sharedReset && (
+            <Field label="Account type for the reset link">
+              <select required className={inputClass()} value={resetPortal} onChange={event => setResetPortal(event.target.value as typeof resetPortal)}>
+                <option value="">Choose account type</option>
+                <option value="homeowner">Homeowner</option>
+                <option value="contractor">Contractor</option>
+              </select>
+            </Field>
+          )}
           {mode === 'signup' && (
             <Field label="Full name">
               <input className={inputClass()} value={fullName} onChange={event => setFullName(event.target.value)} onKeyDown={submitOnEnter} />
@@ -7791,27 +7667,9 @@ function AuthPage({
             <p className="text-xs text-slate-400">Use a strong password. Short or weak passwords may be rejected.</p>
           )}
           {mode === 'signup' && (
-            <label className="flex gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-600">
-              <input
-                type="checkbox"
-                checked={acceptedLegal}
-                onChange={event => setAcceptedLegal(event.target.checked)}
-                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600"
-              />
-              <span>
-                I agree to the{' '}
-                <button type="button" onClick={() => updateRoute('terms')} className="font-semibold text-blue-700 hover:text-blue-800">
-                  Terms of Service
-                </button>
-                {' '}and{' '}
-                <button type="button" onClick={() => updateRoute('privacy')} className="font-semibold text-blue-700 hover:text-blue-800">
-                  Privacy Policy
-                </button>
-                .
-              </span>
-            </label>
+            <div className="space-y-2"><DeletionAvailabilityNotice /><PolicySignupAcknowledgment role={signupRole} accepted={acceptedLegal} onChange={setAcceptedLegal} onOpen={updateRoute} /></div>
           )}
-          <button type="submit" disabled={busy || !email || (mode !== 'reset' && !password) || (mode === 'signup' && !acceptedLegal)} className={buttonClass('primary')}>
+          <button type="submit" disabled={busy || !email || needsResetPortal || (mode !== 'reset' && !password) || (mode === 'signup' && !acceptedLegal)} className={buttonClass('primary')}>
             <KeyRound size={16} />
             {busy
               ? 'Working...'
@@ -7839,8 +7697,13 @@ function AuthPage({
             Forgot password?
           </button>
         )}
-        <LegalLinks contractor={role === 'contractor'} className="mt-4 text-slate-400" />
-        {!adminSigninOnly && (
+        <LegalLinks contractor={publicLogin || role === 'contractor'} className="mt-4 text-slate-400" />
+        {publicLogin && mode === 'signin' && (
+          <a href={appHashRoute('home', { section: 'get-started' })} className="mt-6 block border-t border-[#E1E3E7] pt-4 text-sm font-semibold text-[#0078FF]">
+            Need an account? Choose an account type
+          </a>
+        )}
+        {!adminSigninOnly && !publicLogin && (
           <div className="mt-6 border-t border-[#E1E3E7] pt-4">
             <button
               type="button"
@@ -7857,7 +7720,7 @@ function AuthPage({
             </button>
           </div>
         )}
-        {adminSigninOnly && mode === 'reset' && (
+        {(adminSigninOnly || publicLogin) && mode === 'reset' && (
           <div className="mt-6 border-t border-[#E1E3E7] pt-4">
             <button
               type="button"
@@ -8164,7 +8027,7 @@ function ContractorReferralInvitePage({
       }
 
       if (!acceptedLegal) {
-        throw new Error('Please agree to the Terms of Service and Privacy Policy before creating an account.');
+        throw new Error('Review the terms and privacy notice, then select the acknowledgment before creating an account.');
       }
 
       const { data, error: signupError } = await supabase.auth.signUp({
@@ -8335,24 +8198,7 @@ function ContractorReferralInvitePage({
           <input className={inputClass()} type="password" value={password} onChange={event => setPassword(event.target.value)} onKeyDown={submitOnEnter} />
         </Field>
         {mode === 'signup' && (
-          <label className="flex gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-600">
-            <input
-              type="checkbox"
-              checked={acceptedLegal}
-              onChange={event => setAcceptedLegal(event.target.checked)}
-              className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600"
-            />
-            <span>
-              I agree to the{' '}
-              <button type="button" onClick={() => window.open(appRouteUrl('terms'), '_blank', 'noopener,noreferrer')} className="font-semibold text-blue-700 hover:text-blue-800">
-                Terms of Service
-              </button>
-              {' '}and{' '}
-              <button type="button" onClick={() => window.open(appRouteUrl('privacy'), '_blank', 'noopener,noreferrer')} className="font-semibold text-blue-700 hover:text-blue-800">
-                Privacy Policy
-              </button>.
-            </span>
-          </label>
+          <div className="space-y-2"><DeletionAvailabilityNotice /><PolicySignupAcknowledgment role={"homeowner"} accepted={acceptedLegal} onChange={setAcceptedLegal} onOpen={route => window.open(appRouteUrl(route), '_blank', 'noopener,noreferrer')} /></div>
         )}
         <button type="submit" disabled={authBusy || !email || !password || (mode === 'signup' && !acceptedLegal)} className={buttonClass('primary')}>
           <KeyRound size={16} />
@@ -8668,7 +8514,7 @@ function LocalCustomerClaimPage({
         return;
       }
       if (!acceptedLegal) {
-        throw new Error('Please agree to the Terms of Service and Privacy Policy before creating an account.');
+        throw new Error('Review the terms and privacy notice, then select the acknowledgment before creating an account.');
       }
       const { data, error } = await supabase.auth.signUp({
         email,
@@ -8892,32 +8738,7 @@ function LocalCustomerClaimPage({
                   <input className={inputClass()} type="password" value={password} onChange={event => setPassword(event.target.value)} onKeyDown={submitOnEnter} />
                 </Field>
                 {mode === 'signup' && (
-                  <label className="flex gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-600">
-                    <input
-                      type="checkbox"
-                      checked={acceptedLegal}
-                      onChange={event => setAcceptedLegal(event.target.checked)}
-                      className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600"
-                    />
-                    <span>
-                      I agree to the{' '}
-                      <button
-                        type="button"
-                        onClick={() => window.open(appRouteUrl('terms'), '_blank', 'noopener,noreferrer')}
-                        className="font-semibold text-blue-700 hover:text-blue-800"
-                      >
-                        Terms of Service
-                      </button>
-                      {' '}and{' '}
-                      <button
-                        type="button"
-                        onClick={() => window.open(appRouteUrl('privacy'), '_blank', 'noopener,noreferrer')}
-                        className="font-semibold text-blue-700 hover:text-blue-800"
-                      >
-                        Privacy Policy
-                      </button>.
-                    </span>
-                  </label>
+                  <div className="space-y-2"><DeletionAvailabilityNotice /><PolicySignupAcknowledgment role={"homeowner"} accepted={acceptedLegal} onChange={setAcceptedLegal} onOpen={route => window.open(appRouteUrl(route), '_blank', 'noopener,noreferrer')} /></div>
                 )}
                 <button type="submit" disabled={authBusy || !email || !password || (mode === 'signup' && !acceptedLegal)} className={buttonClass('primary')}>
                   <KeyRound size={16} />
@@ -9223,11 +9044,13 @@ function HomeownerDashboard({ profile, onSignOut }: { profile: Profile; onSignOu
   const [connections, setConnections] = useState<HomeownerConnection[]>([]);
   const [homeownerPropertyProposalsByConnectionId, setHomeownerPropertyProposalsByConnectionId] = useState<Record<string, ConnectedPropertyProposal[]>>({});
   const [serviceRequests, setServiceRequests] = useState<ServiceRequestSummary[]>([]);
+  const pausedRequests = usePausedServiceRequests(supabase, profile.id, serviceRequests);
   const [estimates, setEstimates] = useState<Estimate[]>([]);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [serviceAgreementOffers, setServiceAgreementOffers] = useState<ServiceAgreementOffer[]>([]);
   const [serviceAgreements, setServiceAgreements] = useState<ServiceAgreement[]>([]);
   const [directoryContractors, setDirectoryContractors] = useState<ContractorProfile[]>([]);
+  const discoverBlocklist = useDiscoverBlocklist(profile.id);
   const [directoryUnavailable, setDirectoryUnavailable] = useState(false);
   const [expandedConnectionId, setExpandedConnectionId] = useState<string | null>(null);
   const [requestingConnectionId, setRequestingConnectionId] = useState<string | null>(null);
@@ -10828,7 +10651,7 @@ function HomeownerDashboard({ profile, onSignOut }: { profile: Profile; onSignOu
           p_search_lng: null,
         });
         if (error) throw error;
-        if (!cancelled) setRequestDiscoverPosts((data || []) as DiscoverFeedItem[]);
+        const posts = await resolveDiscoverPhotos((data || []) as DiscoverFeedItem[]); if (!cancelled) setRequestDiscoverPosts(posts);
       } catch {
         if (!cancelled) setRequestDiscoverPosts([]);
       } finally {
@@ -12115,14 +11938,14 @@ function HomeownerDashboard({ profile, onSignOut }: { profile: Profile; onSignOu
       homeownerActionGuard.end(actionKey);
     }
   };
-
   const updateHomeownerServiceRequest = async (request: ServiceRequestSummary, action: 'reply' | 'close') => {
     if (!supabase) return;
     setNotice('');
     setError('');
     setUpdatingServiceRequestId(request.id);
     try {
-      const body = action === 'close'
+      const communicationIsPaused = pausedRequests.has(request.id);
+      const body = communicationIsPaused ? '' : action === 'close'
         ? homeownerReplyDrafts[request.id] || 'Homeowner closed this request.'
         : homeownerReplyDrafts[request.id] || '';
       if (action === 'reply' && !body.trim()) {
@@ -12137,7 +11960,7 @@ function HomeownerDashboard({ profile, onSignOut }: { profile: Profile; onSignOu
       });
       if (updateError) throw updateError;
 
-      const files = replyFiles[request.id] ?? [];
+      const files = communicationIsPaused ? [] : replyFiles[request.id] ?? [];
       if (files.length > 0 && updateData?.message_id) {
         await uploadMediaFiles(files, request.id, updateData.message_id as string);
       }
@@ -12152,7 +11975,6 @@ function HomeownerDashboard({ profile, onSignOut }: { profile: Profile; onSignOu
       setUpdatingServiceRequestId(null);
     }
   };
-
   const respondToQuote = async (request: ServiceRequestSummary, action: 'accept' | 'decline') => {
     if (!supabase) return;
     setNotice('');
@@ -12416,7 +12238,7 @@ function HomeownerDashboard({ profile, onSignOut }: { profile: Profile; onSignOu
           return;
         }
         params.p_proposed_at = proposedDate.toISOString();
-        params.p_notes = cleanHumanWrittenText(notes ?? '');
+        params.p_notes = pausedRequests.has(request.id) ? '' : cleanHumanWrittenText(notes ?? '');
       }
       const { error: apptError } = await supabase.rpc('servsync_homeowner_respond_to_appointment', params);
       if (apptError) throw apptError;
@@ -12460,7 +12282,7 @@ function HomeownerDashboard({ profile, onSignOut }: { profile: Profile; onSignOu
           })
         : await supabase.rpc('servsync_decline_service_request_appointment_window', {
             p_window_id: window.id,
-            p_note: cleanHumanWrittenText(appointmentWindowDeclineNotes[window.id] ?? ''),
+            p_note: pausedRequests.has(window.request_id) ? '' : cleanHumanWrittenText(appointmentWindowDeclineNotes[window.id] ?? ''),
           });
       if (appointmentWindowError) throw appointmentWindowError;
       if (action === 'accept') {
@@ -12492,7 +12314,6 @@ function HomeownerDashboard({ profile, onSignOut }: { profile: Profile; onSignOu
       setRespondingAppointmentWindowId(null);
     }
   };
-
   const rescheduleAsHomeowner = async (request: ServiceRequestSummary) => {
     if (!supabase) return;
     const draft = homeownerRescheduleDrafts[request.id];
@@ -12513,7 +12334,7 @@ function HomeownerDashboard({ profile, onSignOut }: { profile: Profile; onSignOu
       const { error: apptError } = await supabase.rpc('servsync_homeowner_propose_appointment', {
         p_request_id: request.id,
         p_proposed_at: proposedDate.toISOString(),
-        p_notes: cleanHumanWrittenText(draft.notes ?? ''),
+        p_notes: pausedRequests.has(request.id) ? '' : cleanHumanWrittenText(draft.notes ?? ''),
       });
       if (apptError) throw apptError;
       setNotice('Reschedule request sent to contractor.');
@@ -12551,9 +12372,10 @@ function HomeownerDashboard({ profile, onSignOut }: { profile: Profile; onSignOu
   const contractorProfileById = new Map(directoryContractors.map(c => [c.id, c]));
   const connectionByContractorId = new Map(connections.map(connection => [connection.contractor_id, connection]));
   const activeConnections = connections.filter(connection => connection.status === 'active');
+  const newContactDirectory = discoverBlocklist.blocked ? directoryContractors.filter(value => !discoverBlocklist.blocked?.has(value.id)) : [], newContactConnections = discoverBlocklist.blocked ? activeConnections.filter(value => !discoverBlocklist.blocked?.has(value.contractor_id)) : [];
   const homeownerFindTradeOptions = Array.from(new Map([
     ...SERVICE_REQUEST_CATEGORIES.filter(category => category !== 'Other'),
-    ...directoryContractors.flatMap(contractor => contractor.service_categories),
+    ...newContactDirectory.flatMap(contractor => contractor.service_categories),
   ].map(category => {
     const display = category.trim().replace(/\s+/g, ' ');
     return [display.toLowerCase(), display] as const;
@@ -12561,7 +12383,7 @@ function HomeownerDashboard({ profile, onSignOut }: { profile: Profile; onSignOu
     .sort((a, b) => a.localeCompare(b));
   const homeownerFindContractorMatchesLocation = (contractor: ContractorProfile) => matchesContractorLocation(contractor, homeownerFindContractorZip);
   const homeownerFindContractorMatchesTrade = (contractor: ContractorProfile) => matchesContractorTrade(contractor, homeownerFindContractorTrade);
-  const homeownerFindContractorResults = directoryContractors
+  const homeownerFindContractorResults = newContactDirectory
     .filter(contractor => homeownerFindContractorMatchesLocation(contractor) && homeownerFindContractorMatchesTrade(contractor))
     .sort((a, b) => a.business_name.localeCompare(b.business_name))
     .slice(0, 8);
@@ -12593,7 +12415,7 @@ function HomeownerDashboard({ profile, onSignOut }: { profile: Profile; onSignOu
     setHomeownerRequestSearch('');
     scrollToHomeownerSection(homeownerRequestListSectionRef);
   };
-  const connectedContractorsForRequest = activeConnections.filter(connection => {
+  const connectedContractorsForRequest = newContactConnections.filter(connection => {
     if (!serviceRequestDraft.category) return true;
     const contractor = contractorProfileById.get(connection.contractor_id);
     if (!contractor) return false;
@@ -13064,7 +12886,7 @@ function HomeownerDashboard({ profile, onSignOut }: { profile: Profile; onSignOu
   const connectionMatchesRequestCategory = (connection: HomeownerConnection, category = serviceRequestDraft.category) => {
     return contractorCategoriesMatchRequest(serviceCategoriesForConnection(connection), category);
   };
-  const connectedContractorsForWizard = activeConnections.filter(connection => (
+  const connectedContractorsForWizard = newContactConnections.filter(connection => (
     contractorMatchesRequestLocation(contractorProfileById.get(connection.contractor_id), connection)
     && contractorMatchesRequestAttributeFilters(contractorProfileById.get(connection.contractor_id), connection.contractor_id)
   )).sort((a, b) => {
@@ -13074,7 +12896,7 @@ function HomeownerDashboard({ profile, onSignOut }: { profile: Profile; onSignOu
     return a.business_name.localeCompare(b.business_name);
   });
   const connectedContractorIds = new Set(activeConnections.map(connection => connection.contractor_id));
-  const discoverContractorCandidates = directoryContractors.filter(contractor => (
+  const discoverContractorCandidates = newContactDirectory.filter(contractor => (
     requestContractorFilter === 'all'
     && !connectedContractorIds.has(contractor.id)
     && contractorMatchesRequestLocation(contractor)
@@ -18786,6 +18608,7 @@ function HomeownerDashboard({ profile, onSignOut }: { profile: Profile; onSignOu
                                         </div>
 
                                         <p className="mt-3 text-base font-semibold text-slate-950">{post.title}</p>
+                                        <DiscoverPostSafety post={post} afterBlock={blockedId => { setRequestDiscoverPosts(items => items.filter(item => item.contractor_id !== blockedId)); setRequestContractorInsight(null); setServiceRequestDraft(draft => ({ ...draft, connection_id: draft.connection_id === connection?.connection_id ? '' : draft.connection_id })); setNotice('Account blocked. New requests to this account are unavailable.'); }} />
                                         {post.description && (
                                           <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-slate-600">{post.description}</p>
                                         )}
@@ -18995,6 +18818,7 @@ function HomeownerDashboard({ profile, onSignOut }: { profile: Profile; onSignOu
               const canLeaveReview = request.status === 'closed' && Boolean(request.review_eligible);
               const isExpanded = expandedRequestIds.has(request.id);
               const isUpdating = updatingServiceRequestId === request.id;
+              const communicationPaused = pausedRequests.has(request.id);
               const lastMessage = request.messages[request.messages.length - 1];
               const propertyLabel = serviceRequestPropertyLabel(request);
               const displayBadge = homeownerRequestDisplayBadge(request);
@@ -19097,7 +18921,7 @@ function HomeownerDashboard({ profile, onSignOut }: { profile: Profile; onSignOu
                                       </Field>
                                       <Field label="Reason (optional)">
                                         <input className={inputClass()} placeholder="Why you need to reschedule..."
-                                          value={homeownerRescheduleDrafts[request.id]?.notes ?? ''}
+                                          disabled={communicationPaused} value={homeownerRescheduleDrafts[request.id]?.notes ?? ''}
                                           onChange={e => setHomeownerRescheduleDrafts(c => ({ ...c, [request.id]: { ...(c[request.id] || { open: true, proposedAt: '' }), notes: e.target.value } }))}
                                         />
                                       </Field>
@@ -19135,7 +18959,7 @@ function HomeownerDashboard({ profile, onSignOut }: { profile: Profile; onSignOu
                                         </Field>
                                         <Field label="Notes (optional)">
                                           <input className={inputClass()} placeholder="Why you need a different time, etc."
-                                            value={counterProposeDrafts[request.id]?.notes ?? ''}
+                                            disabled={communicationPaused} value={counterProposeDrafts[request.id]?.notes ?? ''}
                                             onChange={e => setCounterProposeDrafts(c => ({ ...c, [request.id]: { ...(c[request.id] || { open: true, proposedAt: '' }), notes: e.target.value } }))}
                                           />
                                         </Field>
@@ -19179,13 +19003,13 @@ function HomeownerDashboard({ profile, onSignOut }: { profile: Profile; onSignOu
                             perspective="homeowner"
                             hasConfirmedAppointment={request.appointment?.status === 'confirmed'}
                             respondingWindowId={respondingAppointmentWindowId}
-                            declineNotes={appointmentWindowDeclineNotes}
+                            declineNotes={appointmentWindowDeclineNotes} notesPaused={communicationPaused}
                             onDeclineNoteChange={(windowId, note) => setAppointmentWindowDeclineNotes(current => ({ ...current, [windowId]: note }))}
                             onAcceptWindow={window => void respondToAppointmentWindow(window, 'accept')}
                             onDeclineWindow={window => void respondToAppointmentWindow(window, 'decline')}
                           />
                           <div className="space-y-3">
-                            <Field label="Reply">
+                            {communicationPaused ? <RequestCommunicationPausedNotice /> : <><Field label="Reply">
                               <textarea className={inputClass()} rows={3}
                                 {...writingAssistProps}
                                 value={homeownerReplyDrafts[request.id] || ''}
@@ -19220,8 +19044,8 @@ function HomeownerDashboard({ profile, onSignOut }: { profile: Profile; onSignOu
                                 </ul>
                               )}
                             </div>
-                            <div className={mobileActionRowClass()}>
-                              <button type="button" onClick={() => void updateHomeownerServiceRequest(request, 'reply')} disabled={isUpdating} className={mobileButtonClass('primary')}>
+                            </>}<div className={mobileActionRowClass()}>
+                              <button type="button" onClick={() => void updateHomeownerServiceRequest(request, 'reply')} disabled={isUpdating || communicationPaused} className={mobileButtonClass('primary')}>
                                 {isUpdating ? 'Sending...' : 'Send reply'}
                               </button>
                               <button type="button" onClick={() => void updateHomeownerServiceRequest(request, 'close')} disabled={isUpdating} className={mobileButtonClass('secondary')}>
@@ -20483,7 +20307,7 @@ function HomeownerDashboard({ profile, onSignOut }: { profile: Profile; onSignOu
                 Discover is limited during the private beta. Contractor coverage, rankings, response times, and lead volume are not promised.
               </p>
             </div>
-            <ContractorDiscovery contractors={directoryContractors} homeownerId={profile.id} unavailable={directoryUnavailable} onRetry={() => void loadHomeowner()} />
+            <ContractorDiscovery contractors={newContactDirectory} homeownerId={profile.id} unavailable={directoryUnavailable || !discoverBlocklist.blocked} onRetry={() => { discoverBlocklist.retry(); void loadHomeowner(); }} />
             <details className="rounded-xl border border-slate-200 p-4"><summary className="cursor-pointer text-sm font-semibold">Other local business listings</summary><p className="my-2 text-sm text-slate-600">Informational listings. Unclaimed businesses cannot receive requests through ServSync.</p><DiscoverContractorProspects /></details>
             <h2 className="text-lg font-bold">Local work and tips</h2>
             <DiscoverFeed
@@ -20491,7 +20315,7 @@ function HomeownerDashboard({ profile, onSignOut }: { profile: Profile; onSignOu
               userId={profile.id}
               contractorId={null}
               connections={connections}
-              contractorSlugs={Object.fromEntries(directoryContractors.map(contractor => [contractor.id, contractor.slug]))}
+              contractorSlugs={Object.fromEntries(newContactDirectory.map(contractor => [contractor.id, contractor.slug]))}
               onRequestConnection={contractor => openContextualConnectionRequest(contractor)}
               onRequestService={(contractorId, category) => {
                 const connection = connections.find(item => item.contractor_id === contractorId && item.status === 'active');
@@ -20783,6 +20607,7 @@ function ContractorDashboard({
   const [connections, setConnections] = useState<ContractorConnectedHomeowner[]>([]);
   const [connectionRequests, setConnectionRequests] = useState<ContractorConnectionRequest[]>([]);
   const [serviceRequests, setServiceRequests] = useState<ServiceRequestSummary[]>([]);
+  const pausedRequests = usePausedServiceRequests(supabase, profile.id, serviceRequests);
   const [estimates, setEstimates] = useState<Estimate[]>([]);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [estimateTemplates, setEstimateTemplates] = useState<EstimateTemplate[]>([]);
@@ -21066,6 +20891,7 @@ function ContractorDashboard({
     durableDraftOutputFocusCoordinator.current = null;
   }, []);
   const [draftJobDraft, setDraftJobDraft] = useState<DraftJobComposerDraft>(() => createBlankDraftJobComposerDraft());
+  const [workLocation, setWorkLocation] = useState<WorkLocation | null>(null);
   const [durableDraftOpenTarget, setDurableDraftOpenTarget] = useState<DurableDraftOpenTarget | null>(null);
   const [durableDraftCapabilities, setDurableDraftCapabilities] = useState<DurableDraftCompatibilityCapabilities>({
     contractorId: null,
@@ -21133,6 +20959,7 @@ function ContractorDashboard({
     validContractorContext: profile.role === 'contractor' && Boolean(contractor?.id),
     demoPresentationActive: SERVSYNC_DEMO_PRESENTATION_MODE,
   });
+  const pilot = useWorkspacePilot(contractor?.id, profile.id, sharedDraftComposerEnabled, configuredSupabaseUrl);
   const [savingDraftJob, setSavingDraftJob] = useState(false);
   const [creatingJobFromDraft, setCreatingJobFromDraft] = useState(false);
   const creatingJobFromDraftRef = useRef(false);
@@ -21292,7 +21119,7 @@ function ContractorDashboard({
   const [singleNoteItem, setSingleNoteItem] = useState('');
   const [walkthroughText, setWalkthroughText] = useState('');
   const [walkthroughSuggestions, setWalkthroughSuggestions] = useState<WalkthroughSuggestion[]>([]);
-  const [aiNoteText, setAiNoteText] = useState('');
+  const [aiNoteDraft, setAiNoteDraft] = useState<{ scope: string; notes: string } | null>(null);
   const [aiProcessing, setAiProcessing] = useState(false);
   const [customItemInput, setCustomItemInput] = useState('');
   const [customRoomInput, setCustomRoomInput] = useState('');
@@ -22601,7 +22428,6 @@ function ContractorDashboard({
       setUpdatingRequestId(null);
     }
   };
-
   const uploadContractorMediaFiles = async (files: File[], requestId: string, messageId: string | null) => {
     if (!supabase || files.length === 0) return;
     for (const file of files) {
@@ -22630,7 +22456,8 @@ function ContractorDashboard({
     setError('');
     setUpdatingServiceRequestId(request.id);
     try {
-      const typedBody = action === 'respond'
+      const communicationIsPaused = pausedRequests.has(request.id);
+      const typedBody = communicationIsPaused ? '' : action === 'respond'
         ? contractorResponseDrafts[request.id] || ''
         : action === 'decline'
           ? contractorResponseDrafts[request.id] || 'Contractor declined this request.'
@@ -22656,11 +22483,11 @@ function ContractorDashboard({
         p_new_status: nextStatus,
         p_quote_amount_cents: attachQuote ? dollarsToCents(quoteDraft.amount) : null,
         p_quote_scope: attachQuote ? cleanHumanWrittenText(quoteDraft.scope || '') : null,
-        p_closing_summary: nextStatus === 'closed' ? cleanHumanWrittenText(closingSummaryDrafts[request.id] ?? '') : null,
+        p_closing_summary: nextStatus === 'closed' && !communicationIsPaused ? cleanHumanWrittenText(closingSummaryDrafts[request.id] ?? '') : null,
       });
       if (updateError) throw updateError;
 
-      const cFiles = contractorResponseFiles[request.id] ?? [];
+      const cFiles = communicationIsPaused ? [] : contractorResponseFiles[request.id] ?? [];
       if (cFiles.length > 0 && updateData?.message_id) {
         await uploadContractorMediaFiles(cFiles, request.id, updateData.message_id as string);
       }
@@ -22679,7 +22506,6 @@ function ContractorDashboard({
       setUpdatingServiceRequestId(null);
     }
   };
-
   const upsertContractorHomeMapDraftRoom = async (
     draft: ContractorHomeMapDraft,
     room: ContractorHomeMapDraftRoom | null,
@@ -22919,7 +22745,7 @@ function ContractorDashboard({
     setError('');
     setProposingAppointmentWindowsRequestId(request.id);
     try {
-      const note = cleanHumanWrittenText(draft.note ?? '');
+      const note = pausedRequests.has(request.id) ? '' : cleanHumanWrittenText(draft.note ?? '');
       const { error: proposalError } = await supabase.rpc('servsync_propose_service_request_appointment_windows', {
         p_request_id: request.id,
         p_windows: draft.windows.map(window => ({
@@ -22961,7 +22787,6 @@ function ContractorDashboard({
       setProposingAppointmentId(null);
     }
   };
-
   const rescheduleAsContractor = async (request: ServiceRequestSummary) => {
     if (!supabase) return;
     const draft = contractorRescheduleDrafts[request.id] ?? createBlankContractorAppointmentWindowDraft(true);
@@ -22976,7 +22801,7 @@ function ContractorDashboard({
     setError('');
     setContractorReschedulingId(request.id);
     try {
-      const reason = cleanHumanWrittenText(draft.note ?? '');
+      const reason = pausedRequests.has(request.id) ? '' : cleanHumanWrittenText(draft.note ?? '');
       const { error: apptError } = await supabase.rpc('servsync_reschedule_service_request_appointment', {
         p_request_id: request.id,
         p_windows: draft.windows.map(window => ({
@@ -22996,7 +22821,6 @@ function ContractorDashboard({
       setContractorReschedulingId(null);
     }
   };
-
   const cancelAppointmentAsContractor = async (request: ServiceRequestSummary) => {
     if (!supabase) return;
     const draft = contractorCancelAppointmentDrafts[request.id] ?? { open: true, reason: '' };
@@ -23006,7 +22830,7 @@ function ContractorDashboard({
     try {
       const { error: apptError } = await supabase.rpc('servsync_cancel_service_request_appointment', {
         p_request_id: request.id,
-        p_reason: cleanHumanWrittenText(draft.reason ?? ''),
+        p_reason: pausedRequests.has(request.id) ? '' : cleanHumanWrittenText(draft.reason ?? ''),
       });
       if (apptError) throw apptError;
       setNotice('Appointment canceled. The service request remains open unless you close or decline it separately.');
@@ -23018,7 +22842,6 @@ function ContractorDashboard({
       setContractorCancellingAppointmentId(null);
     }
   };
-
   const respondToHomeownerAppointment = async (
     request: ServiceRequestSummary,
     action: 'confirm' | 'decline' | 'counter',
@@ -23046,7 +22869,7 @@ function ContractorDashboard({
           return;
         }
         params.p_proposed_at = proposedDate.toISOString();
-        params.p_notes = cleanHumanWrittenText(notes ?? '');
+        params.p_notes = pausedRequests.has(request.id) ? '' : cleanHumanWrittenText(notes ?? '');
       }
       const { error: apptError } = await supabase.rpc('servsync_contractor_respond_to_appointment', params);
       if (apptError) throw apptError;
@@ -23295,6 +23118,7 @@ function ContractorDashboard({
     setEditingInvoiceId(null);
     setInvoiceDraft(createBlankInvoiceDraft());
     setInvoiceTemplateStartNotice('');
+    if (workspace && editingInvoiceId) { returnToWorkspace(); return; }
     if (linkedJob) {
       openInspection(linkedJob, { subTab: isSimpleServiceJob(linkedJob) && inspectionCanSaveProgress(linkedJob) ? 'inspect' : undefined });
       return;
@@ -23467,6 +23291,7 @@ function ContractorDashboard({
       setEstimateTemplateStartNotice('');
       setEstimateHelperNotice('');
       setEstimateHelperExpanded(false);
+      if (workspace && currentEditingEstimateId) { returnToWorkspace('estimate:'+savedEstimate.id); await loadContractor(); return; }
       focusSavedEstimateRecord(savedEstimate);
       await loadContractor();
       focusSavedEstimateRecord(savedEstimate);
@@ -23593,6 +23418,7 @@ function ContractorDashboard({
         setInvoiceDraft(createBlankInvoiceDraft());
         setInvoiceTemplateStartNotice('');
         setEstimateGuidedBuilderActive(false);
+        if (workspace && editingInvoiceId) { returnToWorkspace('invoice:'+savedInvoice.id); await loadContractor(); return savedInvoice; }
         focusSavedInvoiceRecord(savedInvoice);
       }
       await loadContractor();
@@ -23763,14 +23589,16 @@ function ContractorDashboard({
     }
   };
 
-  const openInvoiceRecord = (invoice: Invoice) => {
+  const openInvoiceRecord = (invoice: Invoice, inWorkspace = false) => {
     setFocusedEstimateRecordId(null);
     setFocusedInvoiceRecordId(invoice.id);
     setInvoiceTemplateStartNotice('');
     const connection = invoice.homeowner_user_id ? connections.find(item => item.homeowner_user_id === invoice.homeowner_user_id) : null;
     const local = invoice.local_contact_id ? localCustomerContext.find(item => item.id === invoice.local_contact_id) : null;
-    setFinancialsCustomerFilterSubjectId(connection?.connection_id ?? (local ? `local:${local.id}` : financialsCustomerFilterSubjectId));
-    setContractorTab('financials');
+    const subject = connection?.connection_id ?? (local ? `local:${local.id}` : null);
+    if (inWorkspace) setWorkCustomerFilterSubjectId(subject);
+    else setFinancialsCustomerFilterSubjectId(subject ?? financialsCustomerFilterSubjectId);
+    setContractorTab(inWorkspace ? 'work' : 'financials');
     setInspectionView('list');
     setHomeownerWorkspaceEstimateView(invoice.status === 'draft' ? 'draft' : 'sent');
     if (invoiceRecordOpensEditable(invoice.status, financialActionVisibility)) {
@@ -23780,7 +23608,8 @@ function ContractorDashboard({
       setInvoiceComposerOpen(true);
       setEstimateComposerOpen(false);
       setEstimateGuidedBuilderActive(false);
-      setContractorFinancialsView('new_invoices');
+      if (inWorkspace) setContractorWorkView('new_estimates');
+      else setContractorFinancialsView('new_invoices');
       return;
     }
     setEditingInvoiceId(null);
@@ -23795,7 +23624,7 @@ function ContractorDashboard({
     setInvoiceTemplateStartNotice('');
     const connection = estimate.homeowner_user_id ? connections.find(item => item.homeowner_user_id === estimate.homeowner_user_id) : null;
     const local = estimate.local_contact_id ? localCustomerContext.find(item => item.id === estimate.local_contact_id) : null;
-    setWorkCustomerFilterSubjectId(connection?.connection_id ?? (local ? `local:${local.id}` : workCustomerFilterSubjectId));
+    setWorkCustomerFilterSubjectId(connection?.connection_id ?? (local ? `local:${local.id}` : workspace ? null : workCustomerFilterSubjectId));
     setContractorTab('work');
     setInspectionView('list');
     setHomeownerWorkspaceEstimateView(
@@ -23863,10 +23692,11 @@ function ContractorDashboard({
     return true;
   };
 
-  const beginInvoiceDraftFromEstimate = async (estimate: Estimate) => {
+  const beginInvoiceDraftFromEstimate = async (estimate: Estimate, stayInWorkspace = false) => {
     setNotice('');
     setError('');
     const existingInvoice = invoices.find(invoice => invoice.estimate_id === estimate.id && invoice.status !== 'void');
+    if (stayInWorkspace && (existingInvoice || estimate.payment_schedule_items?.length)) return;
     if (existingInvoice) {
       openInvoiceRecord(existingInvoice);
       setNotice(existingInvoice.status === 'draft' ? 'Opened the draft invoice for this estimate.' : 'Opened the invoice linked to this estimate.');
@@ -23898,6 +23728,11 @@ function ContractorDashboard({
       const result = (data || {}) as { invoice_id?: string; created?: boolean; status?: Invoice['status'] };
       if (!result.invoice_id) throw new Error('Invoice was created, but no invoice id was returned.');
       const invoice = await loadInvoiceById(result.invoice_id);
+      if (stayInWorkspace) {
+        if (invoice.estimate_id !== estimate.id || invoice.contractor_id !== estimate.contractor_id) throw new Error('Invoice link could not be verified.');
+        await loadContractor();
+        return;
+      }
       if (result.created === false) openInvoiceRecord(invoice);
       else focusSavedInvoiceRecord(invoice);
       setNotice(result.created === false
@@ -23912,7 +23747,7 @@ function ContractorDashboard({
     }
   };
 
-  const createInvoiceFromEstimateScheduleItem = async (estimate: Estimate, scheduleItemId: string) => {
+  const createInvoiceFromEstimateScheduleItem = async (estimate: Estimate, scheduleItemId: string, stayInWorkspace = false) => {
     if (!supabase) return;
     if (!canManageFinancialActions) {
       setError('Your current access does not allow creating Invoices.');
@@ -23934,6 +23769,11 @@ function ContractorDashboard({
       const result = (data || {}) as { invoice_id?: string; created?: boolean; schedule_item_id?: string };
       if (!result.invoice_id) throw new Error('Schedule invoice was created, but no invoice id was returned.');
       const invoice = await loadInvoiceById(result.invoice_id);
+      if (stayInWorkspace) {
+        if (invoice.contractor_id !== estimate.contractor_id || invoice.estimate_id !== estimate.id) throw new Error('Invoice link could not be verified.');
+        await loadContractor();
+        return;
+      }
       if (result.created === false) openInvoiceRecord(invoice);
       else focusSavedInvoiceRecord(invoice);
       setNotice(result.created === false
@@ -23944,6 +23784,7 @@ function ContractorDashboard({
       await loadContractor();
     } catch (err) {
       setError(readableError(err, 'Unable to create a draft invoice from this payment schedule row.'));
+      if (stayInWorkspace) return;
       const refreshedEstimate = estimates.find(item => item.id === estimate.id) ?? estimate;
       setFocusedEstimateRecordId(refreshedEstimate.id);
       setContractorWorkView('open_estimates');
@@ -24493,7 +24334,7 @@ function ContractorDashboard({
     }
   };
 
-  const createJobFromAcceptedEstimate = async (estimate: Estimate) => {
+  const createJobFromAcceptedEstimate = async (estimate: Estimate, fromWorkspace = false) => {
     if (!supabase) return;
     setNotice('');
     setError('');
@@ -24535,6 +24376,11 @@ function ContractorDashboard({
       if (jobError) throw jobError;
 
       const job = jobData as Inspection;
+      if (fromWorkspace) {
+        if (job.contractor_id !== estimate.contractor_id || job.estimate_id !== estimate.id) throw new Error('Job link could not be verified.');
+        await loadContractor();
+        return;
+      }
       setInspections(prev => [job, ...prev.filter(item => item.id !== job.id)]);
       setEstimates(prev => prev.map(item => item.id === estimate.id ? { ...item, inspection_id: job.id } : item));
 
@@ -25536,163 +25382,162 @@ function ContractorDashboard({
       />
     );
   };
+  const renderEstimatePaymentScheduleEditor = (schedule = estimatePaymentScheduleDraft, update = setEstimatePaymentScheduleDraft, total = estimateScheduleTotalCents) => {
+    const setEstimatePaymentScheduleMode = (mode: EstimatePaymentScheduleMode) => {
+      if (mode === 'default') {
+        update(createDefaultEstimatePaymentScheduleDraft({ explicit: true }));
+        return;
+      }
+      if (mode === 'deposit_final') {
+        update(createDepositFinalEstimatePaymentScheduleDraft());
+        return;
+      }
+      update({
+        mode: 'custom',
+        explicit: true,
+        rows: [
+          createEstimatePaymentScheduleDraftRow({
+            invoice_type: 'progress',
+            label: 'Progress payment',
+            amount_type: 'percentage',
+            amount_value: '100',
+            due_trigger: 'Due when scheduled milestone is complete',
+            sort_order: 0,
+          }),
+        ],
+      });
+    };
 
-  const setEstimatePaymentScheduleMode = (mode: EstimatePaymentScheduleMode) => {
-    if (mode === 'default') {
-      setEstimatePaymentScheduleDraft(createDefaultEstimatePaymentScheduleDraft({ explicit: true }));
-      return;
-    }
-    if (mode === 'deposit_final') {
-      setEstimatePaymentScheduleDraft(createDepositFinalEstimatePaymentScheduleDraft());
-      return;
-    }
-    setEstimatePaymentScheduleDraft({
-      mode: 'custom',
-      explicit: true,
-      rows: [
-        createEstimatePaymentScheduleDraftRow({
-          invoice_type: 'progress',
-          label: 'Progress payment',
-          amount_type: 'percentage',
-          amount_value: '100',
-          due_trigger: 'Due when scheduled milestone is complete',
-          sort_order: 0,
-        }),
-      ],
-    });
-  };
+    const updateEstimatePaymentScheduleRow = (rowId: string, updates: Partial<EstimatePaymentScheduleDraftRow>) => {
+      update(draft => ({
+        ...draft,
+        explicit: true,
+        rows: draft.rows.map(row => row.id === rowId ? { ...row, ...updates } : row),
+      }));
+    };
 
-  const updateEstimatePaymentScheduleRow = (rowId: string, updates: Partial<EstimatePaymentScheduleDraftRow>) => {
-    setEstimatePaymentScheduleDraft(draft => ({
-      ...draft,
-      explicit: true,
-      rows: draft.rows.map(row => row.id === rowId ? { ...row, ...updates } : row),
-    }));
-  };
+    const updateEstimatePaymentScheduleRowType = (rowId: string, invoiceType: EstimatePaymentScheduleInvoiceType) => {
+      const defaults = ESTIMATE_PAYMENT_SCHEDULE_TYPE_DEFAULTS[invoiceType];
+      updateEstimatePaymentScheduleRow(rowId, {
+        invoice_type: invoiceType,
+        label: defaults.label,
+        due_trigger: defaults.dueTrigger,
+      });
+    };
 
-  const updateEstimatePaymentScheduleRowType = (rowId: string, invoiceType: EstimatePaymentScheduleInvoiceType) => {
-    const defaults = ESTIMATE_PAYMENT_SCHEDULE_TYPE_DEFAULTS[invoiceType];
-    updateEstimatePaymentScheduleRow(rowId, {
-      invoice_type: invoiceType,
-      label: defaults.label,
-      due_trigger: defaults.dueTrigger,
-    });
-  };
+    const addCustomEstimatePaymentScheduleRow = () => {
+      update(draft => ({
+        mode: 'custom',
+        explicit: true,
+        rows: [
+          ...draft.rows,
+          createEstimatePaymentScheduleDraftRow({
+            invoice_type: 'progress',
+            label: `Progress payment ${draft.rows.length + 1}`,
+            amount_type: 'fixed',
+            due_trigger: 'Due at milestone',
+            sort_order: draft.rows.length,
+          }),
+        ],
+      }));
+    };
 
-  const addCustomEstimatePaymentScheduleRow = () => {
-    setEstimatePaymentScheduleDraft(draft => ({
-      mode: 'custom',
-      explicit: true,
-      rows: [
-        ...draft.rows,
-        createEstimatePaymentScheduleDraftRow({
-          invoice_type: 'progress',
-          label: `Progress payment ${draft.rows.length + 1}`,
-          amount_type: 'fixed',
-          due_trigger: 'Due at milestone',
-          sort_order: draft.rows.length,
-        }),
-      ],
-    }));
-  };
+    const removeCustomEstimatePaymentScheduleRow = (rowId: string) => {
+      update(draft => ({
+        ...draft,
+        explicit: true,
+        rows: draft.rows.filter(row => row.id !== rowId).map((row, index) => ({ ...row, sort_order: index })),
+      }));
+    };
 
-  const removeCustomEstimatePaymentScheduleRow = (rowId: string) => {
-    setEstimatePaymentScheduleDraft(draft => ({
-      ...draft,
-      explicit: true,
-      rows: draft.rows.filter(row => row.id !== rowId).map((row, index) => ({ ...row, sort_order: index })),
-    }));
-  };
-
-  const renderEstimatePaymentScheduleAmountInput = (row: EstimatePaymentScheduleDraftRow, disabled = false) => (
-    <div className="grid gap-2 sm:grid-cols-[9rem_1fr]">
-      <select
-        aria-label={`${row.label || row.invoice_type} amount type`}
-        className={inputClass()}
-        value={row.amount_type}
-        disabled={disabled}
-        onChange={event => updateEstimatePaymentScheduleRow(row.id, { amount_type: event.target.value as EstimatePaymentScheduleAmountType, amount_value: '' })}
-      >
-        <option value="fixed">{ESTIMATE_PAYMENT_SCHEDULE_AMOUNT_TYPE_LABELS.fixed}</option>
-        <option value="percentage">{ESTIMATE_PAYMENT_SCHEDULE_AMOUNT_TYPE_LABELS.percentage}</option>
-      </select>
-      <input
-        aria-label={`${row.label || row.invoice_type} amount`}
-        className={inputClass()}
-        type="number"
-        min="0"
-        step={row.amount_type === 'percentage' ? '0.01' : '0.01'}
-        value={row.amount_value}
-        disabled={disabled}
-        onChange={event => updateEstimatePaymentScheduleRow(row.id, { amount_value: event.target.value })}
-        placeholder={row.amount_type === 'percentage' ? '0' : '0.00'}
-      />
-    </div>
-  );
-
-  const renderEstimatePaymentScheduleRow = (row: EstimatePaymentScheduleDraftRow, options: { removable?: boolean; amountLocked?: boolean } = {}) => {
-    const calculatedCents = estimatePaymentScheduleCalculatedCents(row, estimateScheduleTotalCents);
-    return (
-      <div key={row.id} className="rounded-xl border border-slate-200 bg-white p-3" data-testid="estimate-payment-schedule-row">
-        <div className="grid gap-3 lg:grid-cols-[9rem_1fr_1fr]">
-          <Field label="Type">
-            <select
-              aria-label="Payment schedule invoice type"
-              className={inputClass()}
-              value={row.invoice_type}
-              disabled={estimatePaymentScheduleDraft.mode === 'deposit_final'}
-              onChange={event => updateEstimatePaymentScheduleRowType(row.id, event.target.value as EstimatePaymentScheduleInvoiceType)}
-            >
-              <option value="total">Total</option>
-              <option value="deposit">Deposit</option>
-              <option value="progress">Progress</option>
-              <option value="final">Final</option>
-            </select>
-          </Field>
-          <Field label="Label / milestone">
-            <input
-              aria-label="Payment schedule label"
-              className={inputClass()}
-              value={row.label}
-              onChange={event => updateEstimatePaymentScheduleRow(row.id, { label: event.target.value })}
-              placeholder={ESTIMATE_PAYMENT_SCHEDULE_INVOICE_TYPE_LABELS[row.invoice_type]}
-            />
-          </Field>
-          <Field label="Amount">
-            {renderEstimatePaymentScheduleAmountInput(row, options.amountLocked)}
-          </Field>
-        </div>
-        <div className="mt-3 grid gap-3 md:grid-cols-[1fr_12rem] md:items-end">
-          <Field label="Due trigger">
-            <input
-              aria-label="Payment schedule due trigger"
-              className={inputClass()}
-              value={row.due_trigger}
-              onChange={event => updateEstimatePaymentScheduleRow(row.id, { due_trigger: event.target.value })}
-              placeholder="Due on completion"
-            />
-          </Field>
-          <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Preview</p>
-            <p className="mt-1 text-sm font-bold text-slate-950">{formatMoney(calculatedCents)}</p>
-          </div>
-        </div>
-        {options.removable && (
-          <button type="button" onClick={() => removeCustomEstimatePaymentScheduleRow(row.id)} className="mt-3 text-xs font-semibold text-red-600 hover:text-red-700">
-            Remove payment
-          </button>
-        )}
+    const renderEstimatePaymentScheduleAmountInput = (row: EstimatePaymentScheduleDraftRow, disabled = false) => (
+      <div className="grid gap-2 sm:grid-cols-[9rem_1fr]">
+        <select
+          aria-label={`${row.label || row.invoice_type} amount type`}
+          className={inputClass()}
+          value={row.amount_type}
+          disabled={disabled}
+          onChange={event => updateEstimatePaymentScheduleRow(row.id, { amount_type: event.target.value as EstimatePaymentScheduleAmountType, amount_value: '' })}
+        >
+          <option value="fixed">{ESTIMATE_PAYMENT_SCHEDULE_AMOUNT_TYPE_LABELS.fixed}</option>
+          <option value="percentage">{ESTIMATE_PAYMENT_SCHEDULE_AMOUNT_TYPE_LABELS.percentage}</option>
+        </select>
+        <input
+          aria-label={`${row.label || row.invoice_type} amount`}
+          className={inputClass()}
+          type="number"
+          min="0"
+          step={row.amount_type === 'percentage' ? '0.01' : '0.01'}
+          value={row.amount_value}
+          disabled={disabled}
+          onChange={event => updateEstimatePaymentScheduleRow(row.id, { amount_value: event.target.value })}
+          placeholder={row.amount_type === 'percentage' ? '0' : '0.00'}
+        />
       </div>
     );
-  };
 
-  const renderEstimatePaymentScheduleEditor = () => {
-    const rows = estimatePaymentScheduleRowsWithTotals(estimatePaymentScheduleDraft, estimateScheduleTotalCents);
-    const warning = estimatePaymentScheduleDraftWarning(estimatePaymentScheduleDraft, estimateScheduleTotalCents);
+    const renderEstimatePaymentScheduleRow = (row: EstimatePaymentScheduleDraftRow, options: { removable?: boolean; amountLocked?: boolean } = {}) => {
+      const calculatedCents = estimatePaymentScheduleCalculatedCents(row, total);
+      return (
+        <div key={row.id} className="rounded-xl border border-slate-200 bg-white p-3" data-testid="estimate-payment-schedule-row">
+          <div className="grid gap-3 lg:grid-cols-[9rem_1fr_1fr]">
+            <Field label="Type">
+              <select
+                aria-label="Payment schedule invoice type"
+                className={inputClass()}
+                value={row.invoice_type}
+                disabled={schedule.mode === 'deposit_final'}
+                onChange={event => updateEstimatePaymentScheduleRowType(row.id, event.target.value as EstimatePaymentScheduleInvoiceType)}
+              >
+                <option value="total">Total</option>
+                <option value="deposit">Deposit</option>
+                <option value="progress">Progress</option>
+                <option value="final">Final</option>
+              </select>
+            </Field>
+            <Field label="Label / milestone">
+              <input
+                aria-label="Payment schedule label"
+                className={inputClass()}
+                value={row.label}
+                onChange={event => updateEstimatePaymentScheduleRow(row.id, { label: event.target.value })}
+                placeholder={ESTIMATE_PAYMENT_SCHEDULE_INVOICE_TYPE_LABELS[row.invoice_type]}
+              />
+            </Field>
+            <Field label="Amount">
+              {renderEstimatePaymentScheduleAmountInput(row, options.amountLocked)}
+            </Field>
+          </div>
+          <div className="mt-3 grid gap-3 md:grid-cols-[1fr_12rem] md:items-end">
+            <Field label="Due trigger">
+              <input
+                aria-label="Payment schedule due trigger"
+                className={inputClass()}
+                value={row.due_trigger}
+                onChange={event => updateEstimatePaymentScheduleRow(row.id, { due_trigger: event.target.value })}
+                placeholder="Due on completion"
+              />
+            </Field>
+            <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Preview</p>
+              <p className="mt-1 text-sm font-bold text-slate-950">{formatMoney(calculatedCents)}</p>
+            </div>
+          </div>
+          {options.removable && (
+            <button type="button" onClick={() => removeCustomEstimatePaymentScheduleRow(row.id)} className="mt-3 text-xs font-semibold text-red-600 hover:text-red-700">
+              Remove payment
+            </button>
+          )}
+        </div>
+      );
+    };
+
+    const rows = estimatePaymentScheduleRowsWithTotals(schedule, total);
+    const warning = estimatePaymentScheduleDraftWarning(schedule, total);
     const scheduleTotalCents = rows.reduce((sum, row) => sum + row.calculated_amount_cents, 0);
-    const defaultActive = estimatePaymentScheduleDraft.mode === 'default';
-    const depositFinalRows = estimatePaymentScheduleDraft.mode === 'deposit_final'
-      ? estimatePaymentScheduleRowsForDraft(estimatePaymentScheduleDraft, estimateScheduleTotalCents)
+    const defaultActive = schedule.mode === 'default';
+    const depositFinalRows = schedule.mode === 'deposit_final'
+      ? estimatePaymentScheduleRowsForDraft(schedule, total)
       : [];
     return (
       <div className="rounded-xl border border-slate-200 bg-slate-50 p-3" data-testid="estimate-payment-schedule-section">
@@ -25705,7 +25550,7 @@ function ContractorDashboard({
           </div>
           <div className="rounded-lg bg-white px-3 py-2 text-right text-xs shadow-sm">
             <p className="font-semibold uppercase tracking-wide text-slate-500">Estimate total</p>
-            <p className="mt-0.5 text-sm font-bold text-slate-950">{formatMoney(estimateScheduleTotalCents)}</p>
+            <p className="mt-0.5 text-sm font-bold text-slate-950">{formatMoney(total)}</p>
           </div>
         </div>
 
@@ -25720,7 +25565,7 @@ function ContractorDashboard({
               type="button"
               onClick={() => setEstimatePaymentScheduleMode(mode)}
               className={`rounded-xl border px-3 py-2 text-left text-sm font-bold transition ${
-                estimatePaymentScheduleDraft.mode === mode
+                schedule.mode === mode
                   ? 'border-blue-500 bg-blue-50 text-blue-950'
                   : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:bg-blue-50'
               }`}
@@ -25736,16 +25581,16 @@ function ContractorDashboard({
           </p>
         )}
 
-        {estimatePaymentScheduleDraft.mode === 'deposit_final' && depositFinalRows.length === 2 && (
+        {schedule.mode === 'deposit_final' && depositFinalRows.length === 2 && (
           <div className="mt-3 space-y-3">
             {renderEstimatePaymentScheduleRow(depositFinalRows[0])}
             {renderEstimatePaymentScheduleRow(depositFinalRows[1], { amountLocked: true })}
           </div>
         )}
 
-        {estimatePaymentScheduleDraft.mode === 'custom' && (
+        {schedule.mode === 'custom' && (
           <div className="mt-3 space-y-3">
-            {estimatePaymentScheduleDraft.rows.map(row => renderEstimatePaymentScheduleRow(row, { removable: estimatePaymentScheduleDraft.rows.length > 1 }))}
+            {schedule.rows.map(row => renderEstimatePaymentScheduleRow(row, { removable: schedule.rows.length > 1 }))}
             <button type="button" onClick={addCustomEstimatePaymentScheduleRow} className={buttonClass('secondary')}>
               <Plus size={14} />
               Add payment
@@ -30512,8 +30357,30 @@ function ContractorDashboard({
   const canUseInvoiceDraftPriceBook = priceBookAccess.canView && effectiveDurableDraftCapabilities.canLaunchInvoice;
   const currentContractorTeamMember = teamAccess?.members.find(member => member.user_id === profile.id && member.status === 'active') ?? null;
   const currentContractorTeamRole = contractorDraft.owner_user_id === profile.id ? 'owner' : currentContractorTeamMember?.role ?? null;
-  const canViewPrivateExpenses = privateExpensesEnabled(configuredSupabaseUrl) && canManagePrivateExpenses(currentContractorTeamRole);
-  const renderPrivateExpenses = createPrivateExpenseRenderer(supabase, contractor?.id, profile.id, currentContractorTeamRole, configuredSupabaseUrl);
+  const ledgerEnabled = privateExpensesEnabled(configuredSupabaseUrl) && (import.meta.env.VITE_JOB_WORKSPACE_PREVIEW !== true || pilot !== 'off');
+  const canViewPrivateExpenses = ledgerEnabled && canManagePrivateExpenses(currentContractorTeamRole);
+  const documentContext = contractor && {contractor,connections,locals:localCustomerContext,logo:contractorLogoUrl(contractor.logo_url)};
+  const workspaceEstimate = workLocation && estimates.find(e=>e.id===editingEstimateId && e.contractor_id===contractor?.id);
+  const workOwner = [profile.id,contractor?.id,currentContractorTeamRole].join(':');
+  const canReadPlanningCosts = pilot !== 'off' && effectiveDurableDraftCapabilities.canReadDrafts
+    && effectiveDurableDraftCapabilities.contractorId === contractor?.id;
+  const previewAllowed = pilot === 'workspace' && ledgerEnabled && (canViewPrivateExpenses || currentContractorTeamRole === 'field_tech');
+  const workspace = previewAllowed && workLocation?.owner === workOwner ? workLocation : null;
+  const returnToWorkspace = (selected = workspace?.selected ?? '') => {
+    if (!workspace) return;
+    setWorkLocation({...workspace,selected,editor:undefined});
+    setContractorTab('work');
+    setInspectionView('list');
+    setContractorWorkViewAndScroll('overview');
+  };
+  const adoptWorkspaceOutput = (output: DurableDraftLoadedOutput) => {
+    if (output.type === 'estimate') setEstimates(prev => [output.record,...prev.filter(e => e.id !== output.id)]);
+    if (output.type === 'invoice') setInvoices(prev => [output.record,...prev.filter(i => i.id !== output.id)]);
+    if (output.type === 'job') setInspections(prev => [output.record,...prev.filter(j => j.id !== output.id)]);
+    setDurableDraftOpenTarget(null);
+    returnToWorkspace(output.type + ':' + output.id);
+  };
+  const renderPrivateExpenses = createPrivateExpenseRenderer(ledgerEnabled ? supabase : null, contractor?.id, profile.id, currentContractorTeamRole, configuredSupabaseUrl, workspace?.editor?.recoveryAliases);
   const canManageMarketing = CONTRACTOR_MARKETING_UI_ENABLED && (
     currentContractorTeamRole === 'owner'
     || currentContractorTeamRole === 'admin'
@@ -31070,14 +30937,14 @@ function ContractorDashboard({
       draft={localContactDraft}
       saving={savingLocalCustomer}
       workspaceReady={Boolean(contractorDraft.id)}
-      description="Save this contractor-only customer, then continue the same Draft with them selected."
+      description={workspace ? 'Save this customer to select them for your job.' : 'Save this contractor-only customer, then continue the same Draft with them selected.'}
       saveLabel="Save and use customer"
       stateOptions={US_STATE_OPTIONS}
       onChange={draft => setLocalContactDraft({ ...draft, phone: formatPhoneInputValue(draft.phone) })}
       onCancel={onCancel}
       onSave={() => void createLocalContact({
         autoStartFieldWork: false,
-        successNotice: 'Customer saved and selected. Continue this Draft when you are ready.',
+        successNotice: workspace ? '' : 'Customer saved and selected. Continue this Draft when you are ready.',
         onCreated: ({ contact, home }) => {
           const customer = buildDraftCustomerOptions({ contractorId: contractorDraft.id, connectedCustomers: [], localCustomers: [{
             contractorId: contact.contractor_id, customerId: contact.id, label: contact.display_name || 'Customer', claimed: false, invitationPending: false,
@@ -31637,6 +31504,7 @@ function ContractorDashboard({
       icon: <ClipboardCheck size={18} />,
       active: contractorTab === 'work',
       onSelect: () => {
+        setWorkLocation(null);
         setContractorTab('work');
         setContractorWorkViewAndScroll('overview');
         setInspectionView('list');
@@ -31687,6 +31555,7 @@ function ContractorDashboard({
       ]}
       activeTab={contractorTab}
       onChange={tab => {
+        setWorkLocation(null);
         if (tab === 'work') {
           setContractorTab('work');
           setContractorWorkViewAndScroll('overview');
@@ -32836,6 +32705,7 @@ function ContractorDashboard({
             const renderContractorRequestCard = (request: ServiceRequestSummary, isClosedCard: boolean) => {
               const isExpanded = contractorExpandedRequestIds.has(request.id);
               const isUpdating = updatingServiceRequestId === request.id;
+              const communicationPaused = pausedRequests.has(request.id);
               const lastMessage = request.messages[request.messages.length - 1];
               const needsFollowUp = contractorRequestNeedsFollowUp(request);
               const hasAppointment = Boolean(request.appointment);
@@ -33147,7 +33017,7 @@ function ContractorDashboard({
                               <Field label="Note for homeowner (optional)">
                                 <input
                                   className={inputClass()}
-                                  value={appointmentWindowDraft.note}
+                                  disabled={communicationPaused} value={appointmentWindowDraft.note}
                                   placeholder="Access notes, what to expect, or preferred contact details."
                                   data-testid="contractor-appointment-window-note"
                                   onChange={event => setContractorAppointmentWindowDrafts(current => {
@@ -33229,7 +33099,7 @@ function ContractorDashboard({
                                       <input
                                         className={inputClass()}
                                         placeholder="What to expect, access needed, etc."
-                                        value={contractorCounterProposeDrafts[request.id]?.notes ?? ''}
+                                        disabled={communicationPaused} value={contractorCounterProposeDrafts[request.id]?.notes ?? ''}
                                         onChange={event => setContractorCounterProposeDrafts(current => ({ ...current, [request.id]: { ...(current[request.id] || { open: true, proposedAt: '' }), notes: event.target.value } }))}
                                       />
                                     </Field>
@@ -33368,7 +33238,7 @@ function ContractorDashboard({
                                       <input
                                         className={inputClass()}
                                         placeholder="Why you need to reschedule..."
-                                        value={contractorRescheduleDraft.note}
+                                        disabled={communicationPaused} value={contractorRescheduleDraft.note}
                                         data-testid="contractor-reschedule-window-note"
                                         onChange={event => setContractorRescheduleDrafts(current => {
                                           const draft = current[request.id] ?? createBlankContractorAppointmentWindowDraft(true);
@@ -33470,7 +33340,7 @@ function ContractorDashboard({
                                       <Field label="Reason for homeowner (optional)">
                                         <input
                                           className={inputClass()}
-                                          value={contractorCancelAppointmentDraft.reason}
+                                          disabled={communicationPaused} value={contractorCancelAppointmentDraft.reason}
                                           placeholder="Share a short reason or next step."
                                           data-testid="contractor-cancel-appointment-reason"
                                           onChange={event => setContractorCancelAppointmentDrafts(current => ({
@@ -33508,7 +33378,7 @@ function ContractorDashboard({
                             </div>
                           )}
 
-                          <Field label="Response">
+                          {communicationPaused ? <RequestCommunicationPausedNotice /> : <><Field label="Response">
                             <textarea
                               className={inputClass()}
                               rows={3}
@@ -33586,9 +33456,9 @@ function ContractorDashboard({
                             </div>
                           )}
 
-                          {closingExpandedId === request.id && (
+                          </>}{closingExpandedId === request.id && (
                             <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
-                              <Field label="Closing summary (what was done)">
+                              {!communicationPaused && <Field label="Closing summary (what was done)">
                                 <textarea
                                   className={inputClass()}
                                   rows={3}
@@ -33597,7 +33467,7 @@ function ContractorDashboard({
                                   onChange={event => setClosingSummaryDrafts(current => ({ ...current, [request.id]: event.target.value }))}
                                   placeholder="Describe the work completed, parts used, next steps, etc."
                                 />
-                              </Field>
+                              </Field>}
                               <div className={mobileActionRowClass()}>
                                 <button
                                   type="button"
@@ -33623,7 +33493,7 @@ function ContractorDashboard({
                             <button
                               type="button"
                               onClick={() => void updateContractorServiceRequest(request, 'respond')}
-                              disabled={isUpdating}
+                              disabled={isUpdating || communicationPaused}
                               className={mobileButtonClass('primary')}
                             >
                               {isUpdating ? 'Sending...' : 'Send response'}
@@ -37034,7 +36904,7 @@ function ContractorDashboard({
                                                   onClick={() => void previewEstimatePdf(estimate, {
                                                     contractorName: contractor?.business_name || contractorDraft.business_name || 'Contractor',
                                                     customerName: headerName,
-                                                    customerAddress: headerAddress || headerCity,
+                                                    customerAddress: contractorEstimateAddress(estimate, conn, localCustomer),
                                                     contractorLogoUrl: contractorLogoUrl(contractor?.logo_url || contractorDraft.logo_url),
                                                   }).catch(err => setError(readableError(err, 'Unable to preview estimate PDF.')))}
                                                   className={buttonClass('secondary')}
@@ -37047,7 +36917,7 @@ function ContractorDashboard({
                                                   onClick={() => void downloadEstimatePdf(estimate, {
                                                     contractorName: contractor?.business_name || contractorDraft.business_name || 'Contractor',
                                                     customerName: headerName,
-                                                    customerAddress: headerAddress || headerCity,
+                                                    customerAddress: contractorEstimateAddress(estimate, conn, localCustomer),
                                                     contractorLogoUrl: contractorLogoUrl(contractor?.logo_url || contractorDraft.logo_url),
                                                   }).catch(err => setError(readableError(err, 'Unable to download estimate PDF.')))}
                                                   className={buttonClass('secondary')}
@@ -37409,10 +37279,16 @@ function ContractorDashboard({
 
       {(contractorTab === 'work' || (contractorTab === 'financials' && (canManageFinancialActions || Boolean(focusedInvoiceRecordId))) || (contractorTab === 'connections' && inspectionView === 'detail' && activeInspection)) && (
         <div className="space-y-5">
+          {workspace && (inspectionView === 'detail' || (inspectionView === 'list' && contractorWorkView !== 'overview')) &&
+            <JobEditorHeader title={workspace.editor?.title} busy={savingInvoice || savingEstimate || savingInspection} back={()=>{
+              setEstimateComposerOpen(false); setInvoiceComposerOpen(false); setEditingEstimateId(null); setEditingInvoiceId(null);
+              returnToWorkspace();
+            }}/>}
           {/* ── LIST VIEW ── */}
           {inspectionView === 'list' && (
             <>
               {(() => {
+                if (workspace) return null;
                 const financialsWorkspace = contractorTab === 'financials';
                 const activeHeaderTab = financialsWorkspace
                   ? financialsHeaderTabForView(contractorFinancialsView)
@@ -37444,8 +37320,22 @@ function ContractorDashboard({
                 );
               })()}
 
+              {contractorTab === 'work' && contractorWorkView === 'overview' && previewAllowed && !workspace &&
+                <button type="button" className={buttonClass('secondary')} onClick={()=>setWorkLocation({owner:workOwner,selected:'',search:'',attention:false})}>Job workspace preview</button>}
               {contractorTab === 'work' && contractorWorkView === 'overview' && (
-                durableDraftCohortSafeHold ? (
+                workspace && supabase && contractor ? <JobWorkspace key={workOwner} client={supabase} contractor={contractor}
+                  userId={profile.id} manager={canViewPrivateExpenses} billing={canViewPrivateExpenses && canManageFinancialActions}
+                  capabilities={effectiveDurableDraftCapabilities} jobs={inspections} estimates={estimates} invoices={invoices}
+                  items={jobWorkItemsByJobId} logo={contractorLogoUrl(contractor.logo_url)} connections={connections} locals={localCustomerContext}
+                  location={workspace} navigate={setWorkLocation} start={()=>startCleanDraftJobComposer()}
+                  resume={target=>{setDurableDraftOpenTarget(target);setInspectionView('draft_job');setContractorWorkView('new_jobs');}}
+                  openJob={job=>openInspection(job)} convert={estimate=>createJobFromAcceptedEstimate(estimate,true)}
+                  editEstimate={openEstimateRecord} editInvoice={invoice=>openInvoiceRecord(invoice,true)}
+                  busy={Boolean(creatingInvoiceSourceId || convertingEstimateId)} canCreateInvoice={!createInvoiceCapability.disabled}
+                  billEstimate={estimate=>beginInvoiceDraftFromEstimate(estimate,true)} reload={loadContractor} sendEstimate={sendEstimateToHomeowner} sendInvoice={sendInvoiceToHomeowner}
+                  sending={Boolean(sendingEstimateId || updatingInvoiceId)} estimateSend={createEstimateCapability} invoiceSend={sendInvoiceCapability}
+                  createInvoice={(estimate,id)=>createInvoiceFromEstimateScheduleItem(estimate,id,true)}/>
+                : durableDraftCohortSafeHold ? (
                   <section
                     className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
                     data-testid={durableDraftCohortUnavailable ? 'durable-draft-cohort-unavailable' : 'durable-draft-cohort-loading'}
@@ -37498,8 +37388,7 @@ function ContractorDashboard({
                 />
               )}
 
-              {contractorTab === 'financials' && contractorFinancialsView === 'expenses' && canViewPrivateExpenses && contractor && <ExpenseWorkspace contractorId={contractor.id} estimates={estimates} jobs={inspections} renderExpenses={renderPrivateExpenses} />}
-
+              {contractorTab === 'financials' && contractorFinancialsView === 'expenses' && canViewPrivateExpenses && contractor && <ExpenseWorkspace key={workOwner} planningClient={canReadPlanningCosts ? supabase : null} contractorId={contractor.id} estimates={estimates} jobs={inspections} renderExpenses={renderPrivateExpenses} />}
               {contractorTab === 'work' && contractorWorkView === 'drafts' && sharedDraftComposerEnabled && supabase ? (
                 <section data-testid="contractor-jobs-drafts-destination" className="space-y-4 rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -37770,7 +37659,8 @@ function ContractorDashboard({
                 ) : (
                 <Card title={authorizedInvoiceComposerOpen ? (editingInvoiceId ? 'Edit invoice' : 'Invoice draft') : contractorTab === 'work' ? (editingEstimateId ? 'Edit estimate' : 'New estimate') : 'New invoice'} icon={<Receipt size={18} />}>
                   <div className="space-y-4">
-                    {!authorizedInvoiceComposerOpen && (
+                    {workspace && !selectedJobsCustomerName && <Notice tone="info" text="This saved customer is unavailable. Return to the job overview." />}
+                    {!workspace && !authorizedInvoiceComposerOpen && (
                       <>
                         <div className={`${estimateComposerOpen ? 'hidden md:flex' : 'flex'} flex-col gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 sm:flex-row sm:items-start sm:justify-between`}>
                           <div>
@@ -37966,7 +37856,7 @@ function ContractorDashboard({
                             {renderEstimateDraftStateNotice()}
                           </div>
                           <div className="flex flex-wrap items-center gap-2">
-                            {estimateStartMode !== 'choose' && (
+                            {!workspace && estimateStartMode !== 'choose' && (
                               <button
                                 type="button"
                                 onClick={() => {
@@ -37984,11 +37874,12 @@ function ContractorDashboard({
                               onClick={() => {
                                 setEstimateComposerOpen(false);
                                 setEditingEstimateId(null);
+                                if (workspace) returnToWorkspace();
                                 setEstimateLineSourcePanel(null);
                               }}
                               className="text-xs font-semibold text-blue-700 hover:text-blue-900"
                             >
-                              Discard draft
+                              {workspace ? 'Cancel' : 'Discard draft'}
                             </button>
                           </div>
                         </div>
@@ -38090,13 +37981,16 @@ function ContractorDashboard({
                         <div className="mt-4">
                           {renderEstimatePaymentScheduleEditor()}
                         </div>
+                        {workspace && canViewPrivateExpenses && workspaceEstimate && documentContext && <SavedDocumentTools doc={workspaceEstimate} context={documentContext}>
+                          {renderPrivateExpenses('estimate',workspaceEstimate.id,workspaceEstimate.contractor_id)}
+                        </SavedDocumentTools>}
                         <div className="mt-4 flex flex-wrap gap-2">
                           <button type="button" onClick={() => void saveEstimateDraft(selectedJobsSubject)} disabled={savingEstimate} className={buttonClass('primary')}>
                             <Receipt size={15} />
                             {savingEstimate ? 'Saving...' : editingEstimateId ? 'Update draft' : `Save ${estimateDocumentLabel({ title: estimateDraft.title, scope: estimateDraft.scope, notes: estimateDraft.notes }).toLowerCase()} draft`}
                           </button>
-                          <button type="button" onClick={() => { setEstimateComposerOpen(false); setEditingEstimateId(null); setEstimateLineSourcePanel(null); setEstimatePaymentScheduleDraft(createDefaultEstimatePaymentScheduleDraft()); }} disabled={savingEstimate} className={buttonClass('secondary')}>
-                            Discard draft
+                          <button type="button" onClick={() => { setEstimateComposerOpen(false); setEditingEstimateId(null); setEstimateLineSourcePanel(null); setEstimatePaymentScheduleDraft(createDefaultEstimatePaymentScheduleDraft()); if (workspace) returnToWorkspace(); }} disabled={savingEstimate} className={buttonClass('secondary')}>
+                            {workspace ? 'Cancel' : 'Discard draft'}
                           </button>
                         </div>
                           </>
@@ -38271,6 +38165,9 @@ function ContractorDashboard({
                           </Field>
                         </div>
 
+                        {workspace && documentContext && canViewPrivateExpenses && <SavedInvoiceTools context={documentContext}
+                          workspace={workspace} invoices={invoices} editingInvoiceId={editingInvoiceId} invoiceDraft={invoiceDraft}
+                          operationalInspections={operationalInspections} estimates={estimates} renderPrivateExpenses={renderPrivateExpenses} />}
                         {!invoiceDraftCanSendToHomeowner && (
                           <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
                             Save this invoice as a draft now. Connect this customer before sending it through the customer portal.
@@ -38295,6 +38192,7 @@ function ContractorDashboard({
                                 setInvoiceComposerOpen(false);
                                 setEditingInvoiceId(null);
                                 setInvoiceDraft(createBlankInvoiceDraft());
+                                if (workspace) { returnToWorkspace(); return; }
                                 const linkedJob = savedInvoice.job_id ? inspections.find(item => item.id === savedInvoice.job_id) ?? null : null;
                                 if (linkedJob) {
                                   openInspection(linkedJob, { subTab: isSimpleServiceJob(linkedJob) && inspectionCanSaveProgress(linkedJob) ? 'inspect' : undefined });
@@ -38317,6 +38215,7 @@ function ContractorDashboard({
                                 ? 'Send to homeowner'
                                 : 'Connect homeowner to send'}
                           </button>
+                          {!workspace && <>
                           {invoiceDraft.job_id && (
                             <button type="button" onClick={() => void reopenJobFromInvoice(invoiceDraft.job_id)} disabled={savingInvoice} className={buttonClass('secondary')}>
                               <RotateCcw size={15} />
@@ -38338,6 +38237,7 @@ function ContractorDashboard({
                             <Trash2 size={15} />
                             Delete
                           </button>
+                          </>}
                           <button type="button" onClick={closeActiveInvoiceEditor} disabled={savingInvoice} className={buttonClass('secondary')}>
                             Cancel
                           </button>
@@ -38375,25 +38275,23 @@ function ContractorDashboard({
                     const estimateCustomerSearchText = (estimate: Estimate) => {
                       const connection = estimate.homeowner_user_id ? connections.find(c => c.homeowner_user_id === estimate.homeowner_user_id) : null;
                       const local = estimate.local_contact_id ? localCustomerContext.find(c => c.id === estimate.local_contact_id) : null;
+                      const service = contractorInvoiceServiceAddress(estimate, connection, local);
                       return [
                         connection?.display_name,
-                        connection?.home?.address_line1,
-                        connection?.home?.nickname,
                         local?.display_name,
-                        local?.homes?.[0]?.address_line1,
-                        local?.homes?.[0]?.nickname,
+                        service.serviceAddress,
+                        service.serviceLabel,
                       ].filter(Boolean).join(' ');
                     };
                     const invoiceCustomerSearchText = (invoice: Invoice) => {
                       const connection = invoice.homeowner_user_id ? connections.find(c => c.homeowner_user_id === invoice.homeowner_user_id) : null;
                       const local = invoice.local_contact_id ? localCustomerContext.find(c => c.id === invoice.local_contact_id) : null;
+                      const service = contractorInvoiceServiceAddress(invoice, connection, local);
                       return [
                         connection?.display_name,
-                        connection?.home?.address_line1,
-                        connection?.home?.nickname,
                         local?.display_name,
-                        local?.homes?.[0]?.address_line1,
-                        local?.homes?.[0]?.nickname,
+                        service.serviceAddress,
+                        service.serviceLabel,
                       ].filter(Boolean).join(' ');
                     };
                     const estimateMatchesSearch = (estimate: Estimate) => {
@@ -38994,7 +38892,7 @@ function ContractorDashboard({
                           const connection = estimate.homeowner_user_id ? connections.find(c => c.homeowner_user_id === estimate.homeowner_user_id) : null;
                           const local = estimate.local_contact_id ? localCustomerContext.find(c => c.id === estimate.local_contact_id) : null;
                           const customerName = connection?.display_name || local?.display_name || 'Customer';
-                          const customerAddress = connection?.home?.address_line1 || local?.homes?.[0]?.address_line1 || '';
+                          const customerAddress = contractorEstimateAddress(estimate, connection, local);
                           const hasLinkedJob = estimateHasLinkedJob(estimate);
                           const linkedInvoice = invoices.find(invoice => invoice.estimate_id === estimate.id && invoice.status !== 'void') ?? null;
                           const scheduleRows = sortedEstimatePaymentScheduleRows(estimate);
@@ -40600,7 +40498,7 @@ function ContractorDashboard({
                 </div>
               </Card>
             ) : (
-            <Card title={sharedDraftComposerEnabled ? 'Start New Draft' : 'Start New Job'} icon={<Plus size={18} />}>
+            <div className={workspace && durableDraftOpenTarget?.kind === 'new' ? 'mx-auto max-w-xl' : 'contents'}><Card bare={Boolean(workspace && durableDraftOpenTarget?.kind === 'durable')} title={workspace ? durableDraftOpenTarget?.kind === 'new' ? 'New Job' : 'Scope & Pricing' : sharedDraftComposerEnabled ? 'Start New Draft' : 'Start New Job'} icon={<Plus size={18} />}>
               {sharedDraftComposerEnabled && supabase ? (
                 <DurableDraftWorkspace
                     previewBusinessName={contractor?.business_name || ''} previewBusinessLogoUrl={contractorLogoUrl(contractor?.logo_url)}
@@ -40633,6 +40531,7 @@ function ContractorDashboard({
                   onStartNew={startCleanDraftJobComposer}
                   onOpenTarget={setDurableDraftOpenTarget}
                   onBack={() => {
+                    if (workspace && durableDraftOpenTarget?.kind === 'durable') setWorkLocation({...workspace,selected:'draft:'+durableDraftOpenTarget.draftId});
                     setDurableDraftOpenTarget(null);
                     setInspectionView('list');
                     setContractorWorkViewAndScroll('overview');
@@ -40640,7 +40539,11 @@ function ContractorDashboard({
                   launchEnabled={sharedDraftComposerEnabled && !SERVSYNC_DEMO_PRESENTATION_MODE}
                   onRefreshCapabilities={refreshEffectiveDurableDraftCapabilities}
                   onLoadOutput={loadDurableDraftOutput}
-                  onAdoptOutput={adoptDurableDraftOutput}
+                  documentTools={{reload: loadContractor, renderSchedule: renderEstimatePaymentScheduleEditor, estimateSend: !createEstimateCapability.disabled, invoiceSend: !sendInvoiceCapability.disabled, billing: canManageFinancialActions, locals: localCustomerContext, connections}}
+                  renderPlanningExpenses={workspace && canViewPrivateExpenses && contractor ? id =>
+                    <PricingExpenseAction key={id} client={supabase!} scope={{ kind:'draft', id }} recoveryKey={profile.id + ':' + contractor.id} /> : undefined}
+                  onJobCreated={workspace && canViewPrivateExpenses ? ({draft}) => setDurableDraftOpenTarget({kind:'durable', draftId:draft.draftId}) : undefined}
+                  onAdoptOutput={workspace ? adoptWorkspaceOutput : adoptDurableDraftOutput}
                 />
               ) : (
                 <>
@@ -40673,7 +40576,7 @@ function ContractorDashboard({
                   )}
                 </>
               )}
-            </Card>
+            </Card></div>
             )
           )}
 
@@ -41209,6 +41112,13 @@ function ContractorDashboard({
               : null;
             const linkedCalendarOccurrenceForJob = linkedCalendarEventJobLinkForJob?.occurrence_starts_at ?? linkedStandaloneCalendarEventForJob?.starts_at ?? null;
             const scheduledAtForJob = linkedVisitEventForJob?.scheduled_at ?? linkedCalendarOccurrenceForJob ?? null;
+            const renderBackToWork = () => !workspace && (
+              <button type="button" className="text-xs font-medium text-slate-500 hover:text-slate-700" onClick={() => {
+                setInspectionView('list');
+                setContractorWorkView(inspectionIsOpenJob(activeInspection) ? 'open_jobs' : 'closed_jobs');
+                setContractorTab('work');
+              }}>← Back to Work</button>
+            );
             const renderJobSupplement = () => <ContractorJobSupplement job={activeInspection} client={supabase} contractorId={contractor?.id} role={currentContractorTeamRole} renderExpenses={renderPrivateExpenses} />;
             const renderJobCardHeader = () => (
               <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -41470,17 +41380,7 @@ function ContractorDashboard({
               };
               return (
                 <div className="space-y-4" data-testid={canManageJobOperations ? 'contractor-job-operational-detail' : 'contractor-job-readonly-detail'}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setInspectionView('list');
-                      setContractorWorkView(inspectionIsOpenJob(activeInspection) ? 'open_jobs' : 'closed_jobs');
-                      setContractorTab('work');
-                    }}
-                    className="text-xs font-medium text-slate-500 hover:text-slate-700"
-                  >
-                    ← Back to Work
-                  </button>
+                  {renderBackToWork()}
 
                   {renderJobCardHeader()}
                   {renderJobSupplement()}
@@ -41759,17 +41659,7 @@ function ContractorDashboard({
             }
             return (
               <div className="space-y-4" data-testid={canManageJobOperations ? 'contractor-job-operational-detail' : 'contractor-job-readonly-detail'}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setInspectionView('list');
-                    setContractorWorkView(inspectionIsOpenJob(activeInspection) ? 'open_jobs' : 'closed_jobs');
-                    setContractorTab('work');
-                  }}
-                  className="text-xs font-medium text-slate-500 hover:text-slate-700"
-                >
-                  ← Back to Work
-                </button>
+                {renderBackToWork()}
 
                 {renderJobCardHeader()}
                   {renderJobSupplement()}
@@ -42276,6 +42166,8 @@ function ContractorDashboard({
 
                 {/* ── INSPECT SUB-TAB ── */}
                 {inspectionSubTab === 'inspect' && (() => {
+                  const inspectionAiScope = JSON.stringify([profile.id, activeInspection.id]);
+                  const aiNoteText = aiNoteDraft?.scope === inspectionAiScope ? aiNoteDraft.notes : '';
                   const activeWorkRoom = findRoomByIdentity(activeRooms, selectedChecklistRoom) ?? activeRooms[0] ?? null;
                   const activeWorkRoomKey = activeWorkRoom ? roomIdentityKey(activeWorkRoom) : null;
                   if (!canManageJobOperations) {
@@ -42658,15 +42550,15 @@ function ContractorDashboard({
                                       className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs outline-none focus:border-blue-500 resize-none bg-white"
                                       {...writingAssistProps}
                                       placeholder="Describe what you observed during the job…"
-                                      value={aiNoteText} onChange={e => setAiNoteText(e.target.value)} />
-                                    <button type="button" disabled={!aiNoteText.trim() || aiProcessing}
-                                      onClick={async () => {
-                                        if (!supabase || !aiNoteText.trim()) return;
+                                      value={aiNoteText} onChange={e => setAiNoteDraft({ scope: inspectionAiScope, notes: e.target.value })} />
+                                    <InspectionAiConsent key={inspectionAiScope}
+                                      request={{ notes: aiNoteText, rooms: activeRooms.map(r => ({ room: roomDisplayLabel(r), items: r.items })) }}
+                                      busy={aiProcessing} enabled={Boolean(supabase)}
+                                      onApprove={async request => {
+                                        if (!supabase) return;
                                         setAiProcessing(true);
                                         try {
-                                          const { data, error: fnErr } = await supabase.functions.invoke('inspection-ai', {
-                                            body: { notes: aiNoteText, rooms: activeRooms.map(r => ({ room: roomDisplayLabel(r), items: r.items })) },
-                                          });
+                                          const { data, error: fnErr } = await supabase.functions.invoke('inspection-ai', { body: request });
                                           if (fnErr) throw fnErr;
                                           const roomNames = activeRooms.map(r => roomDisplayLabel(r));
                                           const selectedRoomLabel = findRoomByIdentity(activeRooms, selectedChecklistRoom)
@@ -42708,10 +42600,7 @@ function ContractorDashboard({
                                           setAiProcessing(false);
                                         }
                                       }}
-                                      className="w-full bg-blue-600 text-white rounded-lg px-3 py-2 text-xs font-semibold hover:bg-blue-700 transition-colors disabled:opacity-50">
-                                      {aiProcessing ? 'Getting AI suggestions…' : 'Get AI suggestions'}
-                                    </button>
-                                    <p className="text-[11px] text-slate-400 leading-relaxed">Requires the job assistant service.</p>
+                                    />
                                   </>
                                 )}
                               </div>
@@ -43855,7 +43744,8 @@ function PlatformAdminDashboard({ profile, onSignOut }: { profile: Profile; onSi
   const [activeConnectionOutreachId, setActiveConnectionOutreachId] = useState<string | null>(null);
   const [inviteLeadOutreachDrafts, setInviteLeadOutreachDrafts] = useState<Record<string, AdminInviteLeadOutreachDraft>>({});
   const [activeInviteLeadOutreachId, setActiveInviteLeadOutreachId] = useState<string | null>(null);
-  const [adminTab, setAdminTab] = useState<'overview' | 'homeowners' | 'contractors' | 'unclaimed_profiles' | 'connections' | 'invite_leads' | 'referrals' | 'reviews' | 'support' | 'reports' | 'marketing' | 'help_studio'>(() => (
+  const isClosureReviewer = useAccountDeletionOperatorAvailable(profile.id);
+  const [adminTab, setAdminTab] = useState<'overview' | 'homeowners' | 'contractors' | 'unclaimed_profiles' | 'connections' | 'invite_leads' | 'referrals' | 'reviews' | 'discover_safety' | 'support' | 'account_deletion' | 'reports' | 'marketing' | 'help_studio'>(() => (
     marketingFacebookReturnStatus(window.location.search) ? 'marketing' : 'overview'
   ));
   useEffect(() => {
@@ -44570,7 +44460,9 @@ function PlatformAdminDashboard({ profile, onSignOut }: { profile: Profile; onSi
         { id: 'invite_leads', label: 'Invite Leads', icon: <Mail size={17} />, badge: newInviteLeadCount || undefined },
         { id: 'referrals',    label: 'Referrals',   icon: <Link2 size={17} /> },
         { id: 'reviews',      label: 'Reviews',     icon: <Star size={17} />, badge: pendingReviewModerationCount || undefined },
+        { id: 'discover_safety', label: 'Discover safety', icon: <ShieldCheck size={17} /> },
         { id: 'support',      label: 'Support',     icon: <MessageSquare size={17} />, badge: openSupportCount },
+        ...(isClosureReviewer ? [{ id: 'account_deletion', label: 'Account deletion requests', icon: <HelpCircle size={17} /> }] : []),
         { id: 'reports',      label: 'Reports',     icon: <Receipt size={17} /> },
         { id: 'marketing',    label: 'Marketing',   icon: <Megaphone size={17} />, group: 'Internal Workspace' },
         { id: 'help_studio',  label: 'Help Studio', icon: <HelpCircle size={17} />, group: 'Internal Workspace' },
@@ -45668,6 +45560,7 @@ function PlatformAdminDashboard({ profile, onSignOut }: { profile: Profile; onSi
       </div>
       )}
 
+      {adminTab === 'discover_safety' && <ConnectedDiscoverSafetyAdmin />}
       {adminTab === 'reviews' && (
         <Card title="Review moderation" icon={<Star size={18} />}>
           <div className="space-y-4">
@@ -45822,6 +45715,8 @@ function PlatformAdminDashboard({ profile, onSignOut }: { profile: Profile; onSi
           savingInquiryId={savingSupportInquiryId}
         />
       )}
+
+      {adminTab === 'account_deletion' && isClosureReviewer && <AccountDeletionOperator key={profile.id} />}
 
       {adminTab === 'reports' && (
         <div className="space-y-5">
@@ -46609,7 +46504,7 @@ function ServiceRequestAppointmentWindowsCard({
   hasConfirmedAppointment,
   respondingWindowId,
   declineNotes,
-  onDeclineNoteChange,
+  onDeclineNoteChange, notesPaused,
   onAcceptWindow,
   onDeclineWindow,
 }: {
@@ -46618,7 +46513,7 @@ function ServiceRequestAppointmentWindowsCard({
   perspective: 'homeowner' | 'contractor';
   hasConfirmedAppointment?: boolean;
   respondingWindowId?: string | null;
-  declineNotes?: Record<string, string>;
+  declineNotes?: Record<string, string>; notesPaused?: boolean;
   onDeclineNoteChange?: (windowId: string, note: string) => void;
   onAcceptWindow?: (window: ServiceRequestAppointmentWindow) => void;
   onDeclineWindow?: (window: ServiceRequestAppointmentWindow) => void;
@@ -46668,7 +46563,7 @@ function ServiceRequestAppointmentWindowsCard({
                     onChange={event => onDeclineNoteChange?.(window.id, event.target.value)}
                     placeholder="If this time does not work, add a quick note."
                     data-testid="homeowner-decline-appointment-window-note"
-                    disabled={respondingWindowId === window.id}
+                    disabled={respondingWindowId === window.id || notesPaused}
                   />
                 </Field>
                 <div className={mobileActionRowClass()}>
@@ -47731,7 +47626,7 @@ export function DiscoverFeed({
     try {
       const { data, error } = await supabase.rpc('servsync_discover_saved_posts');
       if (error) throw error;
-      if (generation === savedGeneration.current) setSavedFeed((data || []) as DiscoverFeedItem[]);
+      const signedPosts = await resolveDiscoverPhotos((data || []) as DiscoverFeedItem[]); if (generation === savedGeneration.current) setSavedFeed(signedPosts);
     } catch {
       if (generation === savedGeneration.current) setSavedFeedError('Saved posts could not be loaded. Please retry.');
     } finally { if (generation === savedGeneration.current) setSavedFeedLoading(false); }
@@ -47781,7 +47676,7 @@ export function DiscoverFeed({
 	          p_search_lng: searchLng,
 	        });
       if (error) throw error;
-      if (generation === feedGeneration.current) setFeed((data || []) as DiscoverFeedItem[]);
+      const posts = await resolveDiscoverPhotos((data || []) as DiscoverFeedItem[]), reviewed = perspective === 'contractor' ? await attachOwnDiscoverModeration(posts) : posts; if (generation === feedGeneration.current) setFeed(reviewed);
     } catch {
       if (generation === feedGeneration.current) setFeedError('Contractor posts could not be loaded. Please retry.');
     } finally {
@@ -47813,40 +47708,27 @@ export function DiscoverFeed({
     }
   };
 
-  const uploadPostPhotos = async (files: File[]): Promise<string[]> => {
-    if (!supabase || files.length === 0) return [];
-    const urls: string[] = [];
-    for (const file of files) {
-      const contentType = file.type === 'image/jpg' ? 'image/jpeg' : file.type;
-      const ext = contentType === 'image/png' ? 'png' : contentType === 'image/webp' ? 'webp' : 'jpg';
-      if (!['image/jpeg', 'image/png', 'image/webp'].includes(contentType)) {
-        throw new Error('Discover photos must be JPG, PNG, or WebP. HEIC/HEIF photos may upload but will not display reliably in web browsers.');
-      }
-      const storagePath = `${userId}/posts/${crypto.randomUUID()}.${ext}`;
-      const { error: uploadError } = await supabase.storage
-        .from('discover-media')
-        .upload(storagePath, file, { contentType });
-      if (uploadError) throw uploadError;
-      const { data: urlData } = supabase.storage.from('discover-media').getPublicUrl(storagePath);
-      urls.push(urlData.publicUrl);
-    }
-    return urls;
+  const handleDiscoverBlock = (blockedId: string) => {
+    feedGeneration.current++; savedGeneration.current++;
+    setFeed(items => items.filter(item => item.contractor_id !== blockedId));
+    setSavedFeed(items => items.filter(item => item.contractor_id !== blockedId));
+    setSelectedPostId(null); setFeedLoading(false); setSavedFeedLoading(false);
+    setActionNotice('Account blocked. Their posts and new contact options are hidden from Discover.');
   };
-
   const submitPost = async () => {
-    if (!supabase) return;
+    if (!supabase || posting) return;
     if (!postDraft.title.trim()) { setPostError('Add a title before posting.'); return; }
     if (!postConsent) { setPostError('Confirm you have permission to publish this content.'); return; }
     setPosting(true);
     setPostError('');
     setPostNotice('');
     try {
-      const photoUrls = await uploadPostPhotos(postFiles);
+      const photoKeys = await uploadDiscoverReviewPhotos(userId, postFiles);
       const { error } = await supabase.rpc('servsync_create_contractor_post', {
         p_category: postDraft.category,
         p_title: postDraft.title.trim(),
         p_description: cleanHumanWrittenText(postDraft.description),
-        p_photos: photoUrls,
+        p_photos: photoKeys,
         p_city: postDraft.city.trim(),
         p_state: postDraft.state.trim(),
       });
@@ -47854,7 +47736,7 @@ export function DiscoverFeed({
       setPostDraft({ category: '', title: '', description: '', city: '', state: '' });
       setPostFiles([]);
       setPostConsent(false);
-      setPostNotice('Post published.');
+      setPostNotice('Submitted for review. Your post is not public while it is being reviewed.');
       await loadFeed();
     } catch (err) {
       setPostError(err instanceof Error ? err.message : 'Unable to create post.');
@@ -48119,7 +48001,7 @@ export function DiscoverFeed({
             Share recent work, maintenance tips, or helpful local advice. Homeowners choose whether to view your profile or request a connection.
           </p>
           <p className="mb-3 rounded-xl border border-blue-100 bg-blue-50 px-3 py-2 text-xs leading-5 text-blue-900">
-            Posts are public and should share recent work, maintenance tips, or helpful local advice. Discover does not allow contractors to directly contact homeowners.
+            Posts are reviewed before they become public. Share recent work, maintenance tips, or helpful local advice. Discover does not allow contractors to directly contact homeowners.
             Homeowners choose when to view your profile, connect, or request service.
           </p>
           {postNotice && <div className="mb-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{postNotice}</div>}
@@ -48162,7 +48044,7 @@ export function DiscoverFeed({
               className="hidden"
               onChange={e => {
                 const files = Array.from(e.target.files ?? []);
-                setPostFiles(prev => [...prev, ...files]);
+                setPostFiles(prev => [...prev, ...files].slice(0, 6));
                 e.target.value = '';
               }}
             />
@@ -48170,7 +48052,7 @@ export function DiscoverFeed({
               <Paperclip size={15} /> Add photos
             </button>
             <span className="max-w-xl text-xs leading-5 text-slate-500">
-              Discover photos are public. Use JPG, PNG, or WebP so they display correctly.
+              Photos stay private while under review. Choose up to six JPG, PNG, or WebP files, 8 MB each.
             </span>
             {postFiles.length > 0 && (
               <div className="flex flex-wrap gap-2">
@@ -48189,7 +48071,7 @@ export function DiscoverFeed({
           <PublicPostConsent files={postFiles} accepted={postConsent} onChange={setPostConsent} />
           <div className="mt-4">
             <button type="button" onClick={() => void submitPost()} disabled={posting} className={buttonClass('primary')}>
-              {posting ? 'Publishing...' : 'Create Post'}
+              {posting ? 'Submitting…' : 'Submit for review'}
             </button>
           </div>
         </div>
@@ -48307,8 +48189,9 @@ export function DiscoverFeed({
 
                 {/* Rating + actions */}
                 <div className="flex shrink-0 flex-col items-end gap-2" onClick={event => event.stopPropagation()}>
+                  {perspective === 'homeowner' && <DiscoverPostSafety post={item} afterBlock={handleDiscoverBlock} />}
                   {isOwnPost && (
-                    <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
+                    <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">[{item.moderation_status === 'approved' ? 'Approved' : item.moderation_status === 'rejected' ? 'Not approved' : item.moderation_status === 'removed' ? 'Removed' : 'In review'}] ·
                       {Number(item.view_count ?? 0).toLocaleString()} {Number(item.view_count ?? 0) === 1 ? 'view' : 'views'} · {Number(item.save_count ?? 0).toLocaleString()} {Number(item.save_count ?? 0) === 1 ? 'save' : 'saves'}
                     </span>
                   )}
@@ -48510,6 +48393,7 @@ export function DiscoverFeed({
               )}
 
               <div className="flex flex-wrap gap-2 border-t border-slate-200 pt-4">
+                {perspective === 'homeowner' && <DiscoverPostSafety post={selectedPost} afterBlock={handleDiscoverBlock} />}
                 {perspective === 'homeowner' && (
                   <button
                     type="button"

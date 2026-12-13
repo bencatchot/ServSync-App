@@ -1,8 +1,16 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { OneTimeEstimateLinkDialog } from '../estimates/LocalEstimateDeliveryPanel';
+import { OneTimeLinkDialog as OneTimeInvoiceLinkDialog } from '../invoices/LocalInvoiceDeliveryPanel';
+import { DeliveryReview, type Consent, type Review } from '../work/DeliveryReview';
+import type { DocumentTools } from '../work/PricingFields';
+import { finishPricing, type DeliveryResult } from '../work/finishPricing';
+import { readPlanningProperty } from '../work/planningProperty';
 import { beginPracticeHandoffSave, completePracticeHandoffSave, PracticeHandoffError } from '../practice/businessPractice';
 import { type ReactNode, useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { ArrowRight, FileText, Loader2, Plus } from 'lucide-react';
 import type { ContractorPriceBookItem, Estimate, EstimateTemplate, Inspection, Invoice } from '../../types';
 import { isComposerDraftJob } from '../jobs/jobRecordSelectors';
+import { NewJobStart, type JobStartIssue } from './NewJobStart';
 import { ContractorDraftComposer } from './ContractorDraftComposer';
 import {
   getContractorWorkDraft,
@@ -82,6 +90,9 @@ import {
 } from './draftCustomerOptions';
 
 type DurableDraftWorkspaceProps = {
+  documentTools?: DocumentTools;
+  renderPlanningExpenses?: (draftId: string) => ReactNode;
+  onJobCreated?: (created: { draft: DurableDraftListPresentation; subject: DurableDraftCanonicalState['draft']['subject'] }) => void;
   previewBusinessName?: string;
   previewBusinessLogoUrl?: string;
   onEstimatePreview?: () => void;
@@ -276,6 +287,7 @@ function durableDraftRowsAfterLaunchRefresh(
 }
 
 export function DurableDraftWorkspace({
+  renderPlanningExpenses, onJobCreated, documentTools,
   previewBusinessName, previewBusinessLogoUrl, onEstimatePreview,
   client,
   mode,
@@ -345,6 +357,11 @@ export function DurableDraftWorkspace({
   const openingOutputOperation = useRef<DurableDraftOutputOperation | null>(null);
   const launchOperation = useRef<DurableDraftLaunchOperation | null>(null);
   const reconcileRecoveredAttempt = useRef<(attempt: DurableDraftLaunchAttemptRecord, replacePending?: boolean) => void>(() => undefined);
+
+  const [review, setReview] = useState<Review>();
+  const consent = useRef<Consent>();
+  const [delivery, setDelivery] = useState<DeliveryResult | 'busy'>();
+  const retrySave = useRef<() => void>();
   const saveLock = useRef(false);
   const saveOperation = useRef<symbol | null>(null);
   const listGeneration = useRef(0);
@@ -528,6 +545,10 @@ export function DurableDraftWorkspace({
       setEditorLoading(false);
       return;
     }
+    consent.current = undefined;
+    setReview(undefined);
+    setDelivery(undefined);
+    retrySave.current = undefined;
     const generation = ++editorGeneration.current;
     const contractorId = capabilities.contractorId;
     const capturedTarget = target;
@@ -575,8 +596,9 @@ export function DurableDraftWorkspace({
         const nextCanonical = canonicalStateFromEnvelope(envelope);
         const canonicalDraftId = nextCanonical.draft.draftId;
         if (!canonicalDraftId) throw new Error('DRAFT_RESPONSE_INVALID');
+        const saved = durableCanonicalStateToComposer(nextCanonical);
         setCanonical(nextCanonical);
-        setForm(durableCanonicalStateToComposer(nextCanonical));
+        setForm(saved);
         setRemovedItemIds([]);
         setDirty(false);
         setSaveState('clean');
@@ -598,7 +620,8 @@ export function DurableDraftWorkspace({
     return () => {
       if (generation === editorGeneration.current) editorGeneration.current += 1;
     };
-  }, [mode, target, targetKey, capabilityLoading, capabilities.canImportLegacyDraft, capabilities.canPersistDraft, capabilities.contractorId, client, onOpenTarget]);
+  }, [mode, target, targetKey, capabilityLoading, capabilities.canImportLegacyDraft, capabilities.canPersistDraft, capabilities.contractorId,
+    capabilities.canLaunchEstimate, capabilities.canLaunchJob, launchEnabled, client, onOpenTarget]);
 
   useEffect(() => {
     const draftId = canonical?.draft.draftId;
@@ -714,6 +737,7 @@ export function DurableDraftWorkspace({
 
   const handleChange = (next: SharedDraftComposerDraft) => {
     if ((canonical?.draft.status && canonical.draft.status !== 'active') || !durableDraftLaunchAllowsEditing(launchState)) return;
+    consent.current = undefined;
     setForm(next);
     setDirty(true);
     setSaveState('dirty');
@@ -754,11 +778,13 @@ export function DurableDraftWorkspace({
     });
   };
 
-  const handleSave = async () => {
+  const startingJob = onJobCreated && target?.kind === 'new' && !target.practiceHandoff && !canonical?.draft.draftId;
+  const handleSave = async (): Promise<JobStartIssue | undefined> => {
     if (!form || !capabilities.contractorId || !capabilities.canPersistDraft || saveLock.current || launchOperation.current) return;
     const validation = validateSharedDraftComposerDraftForSave(form);
     if (validation) {
-      setFeedback({ tone: 'error', title: validation, testId: 'durable-draft-save-error' });
+      if (startingJob) return { field: 'form', message: 'Check the customer and job title before creating the job.' };
+      setFeedback({ tone: 'error', title: renderPlanningExpenses && !form.title.trim() ? 'Enter a job title.' : validation, testId: 'durable-draft-save-error' });
       setSaveState('failed');
       queueMicrotask(() => errorSummaryRef.current?.focus());
       return;
@@ -797,6 +823,10 @@ export function DurableDraftWorkspace({
       if (canonicalDraftId && capturedTarget?.kind === 'new' && capturedTarget.practiceHandoff) completePracticeHandoffSave(capturedTarget.practiceHandoff, canonicalDraftId);
       if (!isCurrent()) return;
       if (!canonicalDraftId) throw new Error('DRAFT_RESPONSE_INVALID');
+      if (startingJob) {
+        onJobCreated({ draft: canonicalListPresentation(reconciled), subject: reconciled.draft.subject });
+        return;
+      }
       setCanonical(reconciled);
       setForm(durableCanonicalStateToComposer(reconciled));
       setRemovedItemIds([]);
@@ -815,6 +845,20 @@ export function DurableDraftWorkspace({
     } catch (error) {
       if (!isCurrent()) return;
       setSaveState('failed');
+      if (startingJob) {
+        const failure = normalizeDurableDraftError(error, 'save');
+        const code = failure.applicationCode;
+        if (code === 'CUSTOMER_INVALID') return { field: 'customer', message: 'Choose an available customer.' };
+        if (code === 'PROPERTY_INVALID' || code === 'PROPERTY_NOT_SHARED')
+          return { field: 'property', message: 'Choose an available property or leave it unselected.' };
+        if (code === 'DRAFT_PERMISSION_DENIED' || code === 'DRAFT_ENTITLEMENT_REQUIRED')
+          return { field: 'form', message: 'You no longer have access to create a job.' };
+        if (code && code !== 'DRAFT_RESPONSE_INVALID')
+          return { field: 'form', message: 'The job wasn’t saved. Check the details and try again.' };
+        // The create RPC allocates the ID. Without a response we cannot safely
+        // send another create or infer success from a matching name.
+        return { field: 'form', uncertain: true, message: 'We couldn’t confirm whether this job was saved. Check All jobs before starting it again.' };
+      }
       setFeedback({ tone: 'error', title: error instanceof PracticeHandoffError ? error.message : durableDraftSafeMessage(error, 'save'), testId: 'durable-draft-save-error' });
       queueMicrotask(() => errorSummaryRef.current?.focus());
     } finally {
@@ -1042,6 +1086,15 @@ export function DurableDraftWorkspace({
         ? 'ServSync could not verify your current access. No output was created.'
         : 'ServSync could not safely prepare this Draft. No output was created.'
       : failure.message;
+    if (consent.current) {
+      if (failure.kind === 'reconcile') consent.current = undefined;
+      else if (operation.rpcStarted && (failure.kind === 'ambiguous' || failure.kind === 'unknown')) {
+        consent.current = {...consent.current, saveOnly:true, method:'save'};
+      } else {
+        consent.current = undefined;
+        setForm(value => value && ({...value, intended_output:null}));
+      }
+    }
     if (failure.kind === 'reconcile' && operation.draftId) {
       await reconcileCanonicalLifecycle(
         operation,
@@ -1089,15 +1142,15 @@ export function DurableDraftWorkspace({
     queueMicrotask(() => errorSummaryRef.current?.focus());
   };
 
-  const handleOpenLaunchConfirmation = () => {
+  const handleOpenLaunchConfirmation = (choice?: ContractorWorkDraftLaunchOutput, saveOnly = false) => {
     if (target?.kind === 'new' && target.practiceHandoff && !canonical?.draft.draftId) {
       setFeedback({ tone: 'error', title: 'Save this transferred Draft before creating an Estimate. Nothing has been sent.', testId: 'durable-draft-launch-error' });
       return;
     }
     if (!launchEnabled || capabilityLoading || saveLock.current || saveState === 'saving' || !form || !capabilities.contractorId || !capabilities.canPersistDraft) return;
-    const outputType = form.intended_output;
-    if (!outputType) return;
-    const validation = validateDraftForLaunch(form, canonical);
+    const outputType = choice ?? form.intended_output;
+    if (!outputType || (choice && !durableDraftLaunchAllowsEditing(launchState))) return;
+    const validation = validateDraftForLaunch({ ...form, intended_output: outputType }, canonical);
     if (validation) {
       setFeedback({ tone: 'error', title: validation, testId: 'durable-draft-launch-error' });
       queueMicrotask(() => errorSummaryRef.current?.focus());
@@ -1125,12 +1178,23 @@ export function DurableDraftWorkspace({
       setFeedback({ tone: 'error', title: message, testId: 'durable-draft-launch-storage-error' });
       return;
     }
+    if (choice && choice !== 'job' && canonical?.draft.draftId && documentTools) {
+      const customer = customerOptions.find(c => c.key === selectedDraftCustomerKey(form));
+      if (!customer || customer.savedFallback) {
+        setFeedback({tone:'error', title:'Choose an available customer before continuing.', testId:'durable-draft-launch-error'});
+        return;
+      }
+      const propertyId = form.subject_type === 'local' ? form.local_home_id : form.home_id;
+      setReview({kind:choice, draft:form, company:capabilities.contractorId, draftId:canonical.draft.draftId,
+        saveOnly, customer:customer.label, property:customer.properties.find(h => h.id === propertyId)?.label ?? ''});
+    } else setReview(undefined);
     dispatchLaunch({ type: 'OPEN_CONFIRMATION', outputType });
   };
 
   const handleConfirmLaunch = async () => {
     if (!launchEnabled || saveLock.current || launchOperation.current || launchState.phase !== 'confirming' || !launchState.outputType || !form || !capabilities.contractorId) return;
     if (!targetKey) return;
+    if (launchState.idempotencyKey && consent.current) consent.current = {...consent.current, saveOnly:true, method:'save'};
     const navigationSource: PostLaunchNavigationSource = launchState.idempotencyKey ? 'explicit_retry' : 'confirmed_create';
     const eligibility = createPostLaunchNavigationEligibility({
       source: navigationSource,
@@ -1158,14 +1222,15 @@ export function DurableDraftWorkspace({
       navigationEligibilityToken: eligibility.token,
     };
     launchOperation.current = operation;
-    const needsSave = !canonical?.draft.draftId || dirty;
+    // A neutral plan acquires an output only after explicit confirmation.
+    const needsSave = !canonical?.draft.draftId || dirty || canonical.draft.intendedOutput !== operation.outputType;
     dispatchLaunch({ type: 'START', outputType: operation.outputType, operationToken: operation.token, draftId: operation.draftId, needsSave });
     setFeedback(null);
     try {
       let currentCanonical = canonical;
       if (needsSave) {
         const prepared = prepareDurableDraftSave({
-          form,
+          form: { ...form, intended_output: operation.outputType },
           current: canonical,
           contractorId: operation.contractorId,
           removedDurableItemIds: removedItemIds,
@@ -1180,7 +1245,17 @@ export function DurableDraftWorkspace({
         currentCanonical = reconciled;
         operation.draftId = draftId;
         setCanonical(reconciled);
-        setForm(durableCanonicalStateToComposer(reconciled));
+        const saved = durableCanonicalStateToComposer(reconciled);
+        // Keep reviewed settings in memory for a same-key recovery. The
+        // durable form supplies item IDs and the frozen recovery target.
+        if (consent.current) {
+          saved.pricingOptions = form.pricingOptions;
+          saved.line_items.forEach((line, i) => {
+            line.model_spec = form.line_items[i]?.model_spec || '';
+            line.supply_status = form.line_items[i]?.supply_status || '';
+          });
+        }
+        setForm(saved);
         setRemovedItemIds([]);
         setDirty(false);
         setSaveState('saved');
@@ -1250,6 +1325,10 @@ export function DurableDraftWorkspace({
       )) {
         if (!launchOperationIsCurrent(operation)) return;
         if (operation.navigationEligibilityToken) cancelPostLaunchNavigation(operation.navigationEligibilityToken);
+        if (consent.current) {
+          consent.current = undefined;
+          setForm(value => value && ({...value, intended_output:null}));
+        }
         const message = durableDraftStorageUnavailableCopy(operation.outputType);
         dispatchLaunch({ type: 'FAIL', operationToken: operation.token, phase: 'storage_unavailable', message, idempotencyKey: operation.idempotencyKey, recoveryLocked: Boolean(operation.idempotencyKey) });
         setFeedback({ tone: 'error', title: message, testId: 'durable-draft-launch-storage-error' });
@@ -1405,7 +1484,7 @@ export function DurableDraftWorkspace({
   const handleBack = () => {
     if ((durableDraftLaunchIsBusy(launchState) || launchState.phase === 'ambiguous')
       && !window.confirm('This action may still complete. Leave this Draft and check its status when you return?')) return;
-    if (dirty && !window.confirm('Discard unsaved local changes and return to Work? The last saved Draft will remain available.')) return;
+    if (dirty && !window.confirm(startingJob ? 'Discard this unsaved job?' : 'Discard unsaved local changes and return to Work? The last saved Draft will remain available.')) return;
     cancelPostLaunchNavigation();
     openingOutputOperation.current = null;
     setOpeningOutputKey(null);
@@ -1506,7 +1585,28 @@ export function DurableDraftWorkspace({
       if (source === 'automatic' && intent) {
         dispatchPostLaunchNavigation({ type: 'START_ADOPTION', token: intent.token });
       }
-      onAdoptOutput(loaded, operation.token);
+      const confirmed = consent.current;
+      consent.current = undefined;
+      if (confirmed && documentTools && loaded.type !== 'job' && loaded.type === confirmed.kind &&
+        confirmed.company === contractorId && operation.draftId === confirmed.draftId) {
+        // Only an immediately confirmed, automatic adoption may deliver.
+        // Recovery can save the same draft, but never repeats a send.
+        const generation = editorGeneration.current;
+        const current = () => mounted.current && editorGeneration.current === generation
+          && context.current.contractorId === contractorId && context.current.client === client
+          && context.current.targetKey === operation.targetKey && context.current.launchEnabled;
+        const finish = async (saveOnly: boolean) => {
+          if (!current()) return;
+          retrySave.current = undefined;
+          setDelivery('busy');
+          const outcome = await finishPricing(client as SupabaseClient, loaded,
+            saveOnly ? {...confirmed, method:'save', saveOnly:true} : confirmed, documentTools, current);
+          if (!current()) return;
+          if (outcome.retrySave) retrySave.current = () => { void finish(true); };
+          setDelivery(outcome);
+        };
+        await finish(source !== 'automatic' || intent?.source !== 'confirmed_create');
+      } else onAdoptOutput(loaded, operation.token);
       if (source === 'automatic' && intent) {
         postLaunchEligibility.current = null;
         postLaunchIntent.current = null;
@@ -1635,6 +1735,25 @@ export function DurableDraftWorkspace({
     );
   }
 
+  if (consent.current && durableDraftLaunchIsBusy(launchState) && launchOperation.current) {
+    return <p role="status">Saving the reviewed document…</p>;
+  }
+  if (delivery && documentTools && canonical?.draft.contractorId === capabilities.contractorId) {
+    if (delivery === 'busy') return <p role="status">Checking the saved document…</p>;
+    const LinkDialog = delivery.output.type === 'invoice' ? OneTimeInvoiceLinkDialog : OneTimeEstimateLinkDialog;
+    return <section className="space-y-4 rounded-xl bg-white p-5">
+      <h2 className="text-lg font-bold">{delivery.output.record.title}</h2>
+      <p role="status">{delivery.message}</p>
+      {delivery.url && <LinkDialog url={delivery.url} copiedInitially={false} returnFocusTarget={null}
+        onClose={() => setDelivery({output:delivery.output, message:'Document issued. No email or text was sent.'})} />}
+      {delivery.retrySave && <button className="min-h-11 rounded-xl bg-blue-600 px-3 text-white" type="button" onClick={() => retrySave.current?.()}>Retry saving draft</button>}
+      <button className="block min-h-11 font-bold text-blue-700" type="button" onClick={() => {
+        if (delivery.retrySave && !window.confirm('Leave without confirming the final document details?')) return;
+        onAdoptOutput(delivery.output,Symbol('pricing'));
+        void documentTools.reload();
+      }}>Job overview</button>
+    </section>;
+  }
   if (editorLoading || capabilityLoading) {
     return <div className="flex min-h-40 items-center justify-center gap-2" aria-live="polite"><Loader2 className="animate-spin" size={18} /> {loadingMessage}</div>;
   }
@@ -1720,9 +1839,10 @@ export function DurableDraftWorkspace({
     Boolean(canonical?.draft.draftId),
     {
       customer: canonical?.draft.subjectDisplayNameSnapshot || 'Saved customer',
-      property: canonical?.draft.propertyDisplaySnapshot || 'Saved property on this Draft',
+      property: renderPlanningExpenses ? 'Property unavailable' : canonical?.draft.propertyDisplaySnapshot || 'Saved property on this Draft',
     },
   );
+  const pricing = Boolean(renderPlanningExpenses && canonical?.draft.draftId && form.work_format === 'standard' && !form.intended_output);
   const outputType = form.intended_output;
   const outputAuthority = outputType ? launchCapability(capabilities, outputType) : false;
   const launchBusy = durableDraftLaunchIsBusy(launchState);
@@ -1753,13 +1873,45 @@ export function DurableDraftWorkspace({
     && Boolean(renderCustomerCreation)
     && (!canonical?.draft.draftId || form.subject_type === 'local');
 
+  const customerPanel = customerCreationOpen && renderCustomerCreation?.({
+    onCreated: handleCreatedCustomer,
+    onCancel: () => {
+      customerCreationContext.current = null;
+      setCustomerCreationOpen(false);
+    },
+  });
+  if (startingJob) {
+    return customerPanel || (
+      <NewJobStart draft={form} customers={customerOptions}
+        disabled={!capabilities.canPersistDraft || launchFrozen || launchBusy || saveState === 'saving'}
+        saving={saveState === 'saving'} onChange={handleChange}
+        onAddCustomer={customerCreationAvailable ? handleOpenCustomerCreation : undefined}
+        onCreate={handleSave} onCancel={handleBack}
+        onCheckJobs={() => { if (window.confirm('Leave this form to check All jobs? Any unsaved details will be lost.')) onBack(); }} />
+    );
+  }
+
   return (
     <div className="space-y-3">
       <div ref={errorSummaryRef} tabIndex={-1} className="outline-none" />
       {target?.kind === 'new' && target.practiceHandoff && !canonical?.draft.draftId && <p className="rounded-xl bg-amber-50 p-3 text-sm">New unsaved Draft copied from Practice. Choose a real customer and Save Draft. Until then, leaving or reloading this editor discards changes made here; Practice can reopen the original transferred copy. After a save starts, check Work for the result before retrying. Nothing is sent by saving.</p>}
       <div aria-live="polite" className="sr-only">{saveState === 'saving' ? 'Saving Draft' : launchState.phase === 'preparing' ? 'Preparing launch protection' : launchState.phase === 'launching' ? `Creating ${outputFamilyLabel(outputType)}` : launchState.phase === 'reconciling_consumed' || launchState.phase === 'reconciling_lifecycle' ? 'Refreshing canonical Draft status' : saveState === 'saved' ? 'Draft saved' : saveState === 'failed' ? 'Draft save failed' : ''}</div>
+      {!pricing && canonical?.draft.draftId && renderPlanningExpenses?.(canonical.draft.draftId)}
       <ContractorDraftComposer
-        previewBusinessName={capabilities.canLaunchEstimate ? previewBusinessName : undefined}
+        jobLabels={Boolean(renderPlanningExpenses)}
+        pricing={pricing && documentTools ? {
+          tools: documentTools,
+          estimate: launchEnabled && capabilities.canLaunchEstimate,
+          invoice: launchEnabled && capabilities.canLaunchInvoice,
+          job: launchEnabled && capabilities.canLaunchJob,
+          prepare: handleOpenLaunchConfirmation,
+          service: () => readPlanningProperty(client, capabilities.contractorId!, form.subject_type === 'connected'
+            ? { type: 'connected_homeowner', homeownerUserId: form.homeowner_user_id, homeId: form.home_id, serviceRequestId: form.service_request_id }
+            : { type: 'local_contact', localContactId: form.local_contact_id, localHomeId: form.local_home_id }),
+
+        } : undefined}
+        actionBarExtra={pricing && canonical?.draft.draftId && renderPlanningExpenses?.(canonical.draft.draftId)}
+        previewBusinessName={pricing || capabilities.canLaunchEstimate ? previewBusinessName : undefined}
         previewBusinessLogoUrl={previewBusinessLogoUrl}
         onEstimatePreview={onEstimatePreview}
         draft={form}
@@ -1773,7 +1925,7 @@ export function DurableDraftWorkspace({
         currentDraftId={canonical?.draft.draftId ?? null}
         canSave={capabilities.canPersistDraft && saveState !== 'saving'}
         saving={saveState === 'saving'}
-        interactionDisabled={launchFrozen}
+        interactionDisabled={launchFrozen || (pricing && saveState === 'saving')}
         invoiceOutputAvailable={capabilities.canLaunchInvoice}
         invoiceOutputUnavailableReason="Draft Invoice planning requires billing access."
         launchLabel={launchLabel}
@@ -1784,19 +1936,12 @@ export function DurableDraftWorkspace({
         feedback={feedback}
         onAddCustomer={customerCreationAvailable ? handleOpenCustomerCreation : undefined}
         addCustomerDisabled={launchFrozen || saveState === 'saving'}
-        customerCreationPanel={customerCreationOpen && renderCustomerCreation
-          ? renderCustomerCreation({
-              onCreated: handleCreatedCustomer,
-              onCancel: () => {
-                customerCreationContext.current = null;
-                setCustomerCreationOpen(false);
-              },
-            })
-          : undefined}
+        customerCreationPanel={customerPanel}
         onChange={handleChange}
         onSave={() => void handleSave()}
-        onLaunch={handleOpenLaunchConfirmation}
+        onLaunch={() => handleOpenLaunchConfirmation()}
         onDiscardPreparedLaunch={launchState.phase === 'preparing' && launchState.idempotencyKey ? handleDiscardPreparedLaunch : undefined}
+        backLabel={renderPlanningExpenses && canonical?.draft.draftId ? 'Job overview' : undefined}
         onBack={handleBack}
         onRemovePersistedLine={id => setRemovedItemIds(previous => previous.includes(id) ? previous : [...previous, id])}
       />
@@ -1826,12 +1971,21 @@ export function DurableDraftWorkspace({
           }
         }
       }} className="min-h-11 rounded-lg border border-amber-300 bg-white px-4 py-2 text-sm font-bold text-amber-900">Recheck retry protection</button> : null}
+      {review && documentTools && launchState.phase === 'confirming' && <DeliveryReview
+        review={review} tools={documentTools}
+        cancel={() => { setReview(undefined); dispatchLaunch({type:'CANCEL_CONFIRMATION'}); }}
+        confirm={value => {
+          if (consent.current || launchOperation.current || value.draft !== form || review.company !== capabilities.contractorId) return;
+          consent.current = value;
+          setReview(undefined);
+          void handleConfirmLaunch();
+        }} />}
       <DurableDraftLaunchConfirmation
-        open={launchState.phase === 'confirming'}
+        open={!review && launchState.phase === 'confirming'}
         outputType={launchState.outputType}
         title={form.title}
         customer={confirmationCustomer?.label ?? canonical?.draft.subjectDisplayNameSnapshot ?? ''}
-        property={confirmationProperty?.label ?? canonical?.draft.propertyDisplaySnapshot ?? ''}
+        property={confirmationProperty?.label ?? (renderPlanningExpenses ? '' : canonical?.draft.propertyDisplaySnapshot) ?? ''}
         itemCount={form.line_items.length}
         busy={Boolean(launchOperation.current)}
         onCancel={() => dispatchLaunch({ type: 'CANCEL_CONFIRMATION' })}

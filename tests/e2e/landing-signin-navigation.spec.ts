@@ -7,64 +7,68 @@ for (const browserName of ['chromium', 'webkit'] as const) {
     test.beforeAll(async () => { browser = await ({ chromium, webkit })[browserName].launch(); });
     test.afterAll(async () => { await browser?.close(); });
     for (const width of [1440, 820, 390]) {
-      test(`both roles reach sign-in at ${width}px`, async () => {
+      test(`one visible login opens the shared form at ${width}px`, async () => {
         const context = await browser.newContext({ viewport: { width, height: 1000 }, hasTouch: width < 1000 });
         const page = await context.newPage();
         const errors: string[] = [];
         page.on('pageerror', error => errors.push(error.message));
-        for (const role of ['Homeowner', 'Contractor']) {
-          await page.goto(process.env.TEST_APP_URL!);
-          if (width < 700) {
-            await page.getByRole('button', { name: 'Open menu', exact: true }).tap();
-            await page.getByRole('navigation', { name: 'Mobile navigation' }).getByRole('link', { name: `${role} sign in`, exact: true }).tap();
-          } else {
-            const menu = page.locator('.ss-signin-menu');
-            await menu.locator('summary').click();
-            const link = menu.getByRole('link', { name: role, exact: true });
-            if (width < 1000) await link.tap();
-            else await link.click();
-          }
-          await expect(page).toHaveURL(new RegExp(`#/${role.toLowerCase()}$`));
-          await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
-          await expect(page.getByLabel('Email', { exact: true })).toBeVisible();
-          await expect(page.getByLabel('Password', { exact: true })).toBeVisible();
+        await page.goto(process.env.TEST_APP_URL!);
+        const login = page.locator('header').getByRole('link', { name: 'Log in', exact: true });
+        await expect(login).toBeInViewport();
+        if (width < 1000) await login.tap();
+        else await login.click();
+        await expect(page).toHaveURL(/#\/home\?mode=signin$/);
+        await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
+        await expect(page.getByLabel('Email', { exact: true })).toBeVisible();
+        await expect(page.getByLabel('Password', { exact: true })).toBeVisible();
+        await expect(page.getByText('Use the email and password for your homeowner or contractor account.')).toBeVisible();
+        await page.goBack();
+        await expect(login).toBeVisible();
+        await page.goForward();
+        await expect(page.getByLabel('Email', { exact: true })).toBeVisible();
+        await page.reload();
+        await page.getByRole('button', { name: 'Forgot password?' }).click();
+        await expect(page.getByRole('heading', { name: 'Reset your password' })).toBeVisible();
+        const portal = page.getByLabel('Account type for the reset link');
+        await expect(portal).toHaveValue('');
+        await page.getByLabel('Email', { exact: true }).fill('login-test@example.invalid');
+        const reset = page.getByRole('button', { name: 'Send reset instructions' });
+        await expect(reset).toBeDisabled();
+        await portal.selectOption('contractor');
+        await expect(reset).toBeEnabled();
+        await portal.selectOption('homeowner');
+        await expect(reset).toBeEnabled();
+        await page.getByRole('button', { name: /sign in/i }).click();
+        await page.getByRole('link', { name: /Choose an account type/ }).click();
+        await expect(page.locator('#get-started')).toBeInViewport();
+        for (const role of ['homeowner', 'contractor']) {
+          const signup = page.locator(`#get-started a[href="#/${role}?mode=signup"]`);
+          await signup.click();
+          await expect(page.getByRole('heading', { name: role === 'homeowner' ? 'Create homeowner account' : 'Create free contractor account' })).toBeVisible();
           await page.goBack();
-          await expect(page.locator('.ss-signin-menu')).toBeAttached();
-          await page.goForward();
-          await expect(page).toHaveURL(new RegExp(`#/${role.toLowerCase()}$`));
-          await expect(page.getByLabel('Email', { exact: true })).toBeVisible();
-          await page.reload();
-          await expect(page.getByLabel('Password', { exact: true })).toBeVisible();
+          await expect(signup).toBeVisible();
         }
         expect(errors).toEqual([]);
         await context.close();
       });
     }
-    test('keyboard choice and menu dismissal remain usable', async () => {
-      const context = await browser.newContext({ baseURL: process.env.TEST_APP_URL, viewport: { width: 1440, height: 1000 } });
+    test('keyboard, Trust & Safety and old role links still open sign-in', async () => {
+      const context = await browser.newContext({ baseURL: process.env.TEST_APP_URL });
       const page = await context.newPage();
       await page.goto('/');
-      const menu = page.locator('.ss-signin-menu');
-      const summary = menu.locator('summary');
-      await summary.focus();
-      await summary.press('Enter');
-      const first = menu.getByRole('link', { name: 'Homeowner', exact: true });
-      await first.focus();
-      await first.press('Escape');
-      await expect(menu).not.toHaveAttribute('open', '');
-      await expect(summary).toBeFocused();
-      await summary.press('Enter');
-      await page.getByRole('heading', { level: 1 }).click();
-      await expect(menu).not.toHaveAttribute('open', '');
-      await summary.click();
-      await menu.getByRole('link', { name: 'Contractor', exact: true }).focus();
-      await page.getByRole('link', { name: 'Get started', exact: true }).focus();
-      await expect(menu).not.toHaveAttribute('open', '');
-      await summary.click();
-      await first.focus();
-      await first.press('Enter');
-      await expect(page).toHaveURL(/#\/homeowner$/);
+      await page.locator('footer').getByRole('link', { name: 'Log in' }).press('Enter');
+      await expect(page.getByRole('heading', { name: 'Sign in' })).toBeInViewport();
+      await page.goBack();
+      await page.locator('footer').getByRole('link', { name: 'Trust & Safety' }).click();
+      await page.getByRole('link', { name: 'Log in', exact: true }).click();
+      await expect(page).toHaveURL(/#\/home\?mode=signin$/);
       await expect(page.getByLabel('Email', { exact: true })).toBeVisible();
+      for (const role of ['homeowner', 'contractor']) {
+        await page.goto(`/#/${role}`);
+        await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
+        await expect(page.locator('main').getByText(new RegExp(`^${role}$`, 'i'))).toBeVisible();
+        await expect(page.getByLabel('Password', { exact: true })).toBeVisible();
+      }
       await context.close();
     });
   });

@@ -2,7 +2,7 @@
 // must use the authenticated server subject, never a client role, job ID or this UI.
 export const categories = ['Materials', 'Labor', 'Subcontractors', 'Equipment', 'Permits', 'Other'] as const;
 export type Category = typeof categories[number];
-export type Scope = { kind: 'estimate' | 'job'; id: string };
+export type Scope = { kind: 'estimate' | 'job' | 'draft'; id: string };
 export type Entry = { id: string; amountCents: number; vendor: string; day: string; category: Category; hasReceipt: boolean; cursor?: string };
 export type Submission = Omit<Entry, 'id' | 'hasReceipt'> & { requestId: string; receipt?: File };
 export type LedgerView = { kind: 'unavailable' } | { kind: 'capture' } | {

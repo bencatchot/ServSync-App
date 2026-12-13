@@ -749,6 +749,7 @@ function safeFileName(value: string) {
 }
 
 export type InvoicePdfContext = {
+  planningPreview?: boolean;
   contractorName: string;
   contractorLogoUrl?: string | null;
   contractorEmail?: string;
@@ -763,7 +764,7 @@ export type InvoicePdfContext = {
 
 export async function createEstimatePdf(
   estimate: Estimate,
-  context: { contractorName: string; customerName: string; customerAddress?: string; contractorLogoUrl?: string | null; practice?: boolean; previewGeneratedAt?: Date },
+  context: { contractorName: string; customerName: string; customerAddress?: string; contractorLogoUrl?: string | null; practice?: boolean; previewGeneratedAt?: Date; documentLabel?: 'Estimate' },
 ) {
   const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const pageW = pdf.internal.pageSize.getWidth();
@@ -772,7 +773,7 @@ export async function createEstimatePdf(
   const contentW = pageW - margin * 2;
   let y = 18;
   const contractorLogo = await loadPdfImageAsset(context.contractorLogoUrl);
-  const documentLabel = estimateDocumentLabel(estimate);
+  const documentLabel = context.documentLabel ?? estimateDocumentLabel(estimate);
 
   const addPageIfNeeded = (height = 12) => {
     if (y + height <= pageH - margin) return;
@@ -969,7 +970,7 @@ export async function downloadEstimatePdf(
 
 export async function previewEstimatePdf(
   estimate: Estimate,
-  context: { contractorName: string; customerName: string; customerAddress?: string; contractorLogoUrl?: string | null },
+  context: { documentLabel?: 'Estimate'; contractorName: string; customerName: string; customerAddress?: string; contractorLogoUrl?: string | null },
 ) {
   const { blob, fileName } = await createEstimatePdf(estimate, context);
   previewPdfBlob(blob, fileName);
@@ -1078,11 +1079,11 @@ export async function createInvoicePdf(invoice: Invoice, context: InvoicePdfCont
     : addressTop;
   const dueX = right - 61;
   pdf.setFillColor(238, 247, 246); pdf.roundedRect(dueX, addressTop - 4, 61, 30, 2, 2, 'F');
-  style(8, true, muted); pdf.text(invoice.status === 'void' ? 'VOID - NO PAYMENT DUE' : 'BALANCE DUE', dueX + 5, addressTop + 2);
+  style(8, true, muted); pdf.text(context.planningPreview ? 'PREVIEW TOTAL' : invoice.status === 'void' ? 'VOID - NO PAYMENT DUE' : 'BALANCE DUE', dueX + 5, addressTop + 2);
   style(20, true, teal); pdf.text(formatMoney(balanceDue), dueX + 5, addressTop + 13);
-  style(8, true); pdf.text(`Due ${formatPdfDate(invoice.due_at)}`, dueX + 5, addressTop + 21);
+  style(8, true); pdf.text(context.planningPreview && !invoice.due_at ? 'No payment due' : `Due ${formatPdfDate(invoice.due_at)}`, dueX + 5, addressTop + 21);
   y = Math.max(billingBottom, serviceBottom, addressTop + 30) + 2;
-  wrapped(`Issued ${formatPdfDate(invoice.issued_at)}`, contentW, 9);
+  wrapped(context.planningPreview ? 'Draft preview - not issued' : `Issued ${formatPdfDate(invoice.issued_at)}`, contentW, 9);
   y += 5;
   wrapped(invoice.title || 'Invoice', contentW, 17, true, ink);
   if (invoice.scope) { y += 2; wrapped(invoice.scope, contentW, 10); }
@@ -1140,14 +1141,15 @@ export async function createInvoicePdf(invoice: Invoice, context: InvoicePdfCont
   if (totals.feeTotalCents) moneyRows.push(['Fees', totals.feeTotalCents]);
   if (totals.taxCents) moneyRows.push(['Tax', totals.taxCents]);
   if (invoice.discount_cents) moneyRows.push(['Discount', -invoice.discount_cents]);
-  moneyRows.push(['Invoice Total', invoice.total_cents, true], ['Amount Paid', invoice.amount_paid_cents], ['Balance Due', balanceDue, true]);
-  const paymentText = invoice.status === 'void' ? 'This invoice is void. No payment is due.'
+  moneyRows.push(['Invoice Total', invoice.total_cents, true]);
+  if (!context.planningPreview) moneyRows.push(['Amount Paid', invoice.amount_paid_cents], ['Balance Due', balanceDue, true]);
+  const paymentText = context.planningPreview ? 'Preview only. No invoice has been issued and no payment is due.' : invoice.status === 'void' ? 'This invoice is void. No payment is due.'
     : invoice.status === 'paid' ? `Paid in full${invoice.paid_at ? ` on ${formatPdfDate(invoice.paid_at)}` : ''}. No balance remains.`
       : `Contact ${context.contractorName || 'the contractor'} for payment instructions.`;
   const paymentLines = split(paymentText, contentW - 100, 10);
   ensure(Math.max(moneyRows.length * 7 + 8 + (totals.laborHours > 0 ? 5 : 0) + (invoice.status === 'paid' && invoice.paid_at ? 5 : 0), paymentLines.length * 5 + 15));
   y += 8; const totalsTop = y;
-  style(8, true, muted); pdf.text(invoice.status === 'paid' || invoice.status === 'void' ? 'PAYMENT STATUS' : 'PAYMENT INSTRUCTIONS', margin, y);
+  style(8, true, muted); pdf.text(context.planningPreview ? 'DRAFT PREVIEW' : invoice.status === 'paid' || invoice.status === 'void' ? 'PAYMENT STATUS' : 'PAYMENT INSTRUCTIONS', margin, y);
   y += 7;
   for (const line of paymentLines) { ensure(); style(10, false, muted); pdf.text(line, margin, y); y += 5; }
   const paymentBottom = y;

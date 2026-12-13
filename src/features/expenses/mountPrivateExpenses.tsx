@@ -12,11 +12,11 @@ export function privateExpensesEnabled(backendUrl:string|undefined) {
 export function canManagePrivateExpenses(role:TradeSectionContractorRole) {
   return role==='owner'||role==='admin'||role==='office';
 }
-export function createPrivateExpenseRenderer(client:SupabaseClient|null, workspaceId:string|undefined, userId:string, role:TradeSectionContractorRole, backendUrl:string|undefined) {
+export function createPrivateExpenseRenderer(client:SupabaseClient|null, workspaceId:string|undefined, userId:string, role:TradeSectionContractorRole, backendUrl:string|undefined, recoveryAliases?:readonly string[]) {
   const enabled = privateExpensesEnabled(backendUrl);
   const manager = canManagePrivateExpenses(role);
-  return (kind:'estimate'|'job',id:string,contractorId:string) =>
+  return (kind:'estimate'|'job'|'draft',id:string,contractorId:string) =>
     enabled && client && workspaceId===contractorId && (manager||(kind==='job'&&role==='field_tech'))
-      ? <DurableExpenseDrawer key={`${userId}:${contractorId}:${role}:${kind}:${id}`} client={client} scope={{kind,id}} recoveryKey={`${userId}:${contractorId}`} />
+      ? <DurableExpenseDrawer key={`${userId}:${contractorId}:${role}:${kind}:${id}`} client={client} recoveryAliases={recoveryAliases} scope={{kind,id}} recoveryKey={`${userId}:${contractorId}`} />
       : null;
 }
