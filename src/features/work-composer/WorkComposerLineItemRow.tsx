@@ -1,3 +1,4 @@
+import type { PricingValidation } from '../work/usePricingValidation';
 import type { FocusEventHandler, KeyboardEventHandler } from 'react';
 import { ChevronDown, ChevronUp, Copy, Trash2 } from 'lucide-react';
 import type { EstimateLaborMode } from '../../types';
@@ -23,6 +24,7 @@ type WritingAssistInputProps = {
 
 type WorkComposerLineItemRowProps = {
   pricing?: boolean;
+  validation?: PricingValidation;
   hidePrivateDetails?: boolean;
   line: WorkComposerLineDraft;
   index: number;
@@ -74,6 +76,7 @@ export function WorkComposerLineItemRow({
   compactAdvanced = false,
   draftLayout = false,
   pricing = false,
+  validation,
   isPlaceholder = false,
   advancedDetailsOpen = !compactAdvanced,
   onAdvancedDetailsOpenChange,
@@ -86,7 +89,8 @@ export function WorkComposerLineItemRow({
   const { showModelSpec, showSupplyStatus } = workComposerLineItemRowAdvancedVisibility(pricing ? 'estimate' : itemLabel, line);
   const sourceNote = line.editor_source_note?.trim();
   const hasSecondaryRow = showModelSpec || showSupplyStatus;
-  const showLaborHours = laborMode === 'line_specific' && workComposerLineCanTrackLaborHours(line);
+  const tracksHours = laborMode === 'line_specific' && workComposerLineCanTrackLaborHours(line);
+  const showLaborHours = tracksHours || (pricing && Boolean(line.labor_hours.trim()));
   const hasAdvancedDetails = !hidePrivateDetails || !draftLayout || showLaborHours || showModelSpec || showSupplyStatus || Boolean(sourceNote);
   const priceColumnClass = showLaborHours ? 'lg:grid-cols-[8rem_1fr_5rem_5rem_7rem_6rem_6rem_auto]' : 'lg:grid-cols-[8rem_1fr_5rem_5rem_7rem_6rem_auto]';
   const inputPrefix = itemLabel === 'invoice' ? 'Invoice' : itemLabel === 'estimate' ? 'Estimate' : itemLabel === 'draft job' ? 'Draft job' : itemLabel === 'draft estimate' ? 'Draft estimate' : 'Draft';
@@ -95,10 +99,12 @@ export function WorkComposerLineItemRow({
     onAdvancedDetailsOpenChange?.(open);
   };
   const descriptionField = (
-    <WorkComposerField label="Description">
+    <WorkComposerField label={pricing ? 'Description *' : 'Description'}>
       <div className="space-y-2">
         <input
           aria-label={`${inputPrefix} line item ${index + 1} description`}
+          {...validation?.bind('description', index)}
+          aria-required={pricing || undefined}
           data-estimate-line-description-id={line.id}
           className={INPUT_CLASS}
           {...writingAssistProps}
@@ -112,13 +118,16 @@ export function WorkComposerLineItemRow({
           </p>
         ) : null}
       </div>
+      {validation?.note('description', index)}
     </WorkComposerField>
   );
   const quantityField = (
-    <WorkComposerField label="Qty">
+    <WorkComposerField label={pricing ? 'Qty *' : 'Qty'}>
       <input
         aria-label={`${inputPrefix} line item ${index + 1} quantity`}
+        {...validation?.bind('quantity', index)}
         className={INPUT_CLASS}
+        aria-required={pricing || undefined}
         type="number"
         inputMode={pricing ? 'decimal' : undefined}
         min="0"
@@ -141,14 +150,17 @@ export function WorkComposerLineItemRow({
     <WorkComposerField label="Unit price">
       <input
         aria-label={`${inputPrefix} line item ${index + 1} unit price`}
+        {...validation?.bind('price', index)}
         className={INPUT_CLASS}
         value={line.unit_price}
         inputMode={hidePrivateDetails || pricing ? 'decimal' : undefined}
         onChange={event => onChange({ unit_price: event.target.value })}
-        placeholder="$0.00"
+        placeholder={pricing ? 'Unpriced' : '$0.00'}
       />
     </WorkComposerField>
   );
+  const needsCorrection = validation?.problem?.index === index
+    && (validation.problem.field === 'price' || validation.problem.field === 'quantity');
   const totalBlock = (
     <div>
       <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Total</p>
@@ -180,7 +192,7 @@ export function WorkComposerLineItemRow({
   const actionButtons = (
     <div className="flex items-center gap-2">
       {duplicateButton}
-      {!isPlaceholder && removeButton}
+      {(!isPlaceholder || (pricing && index > 0)) && removeButton}
     </div>
   );
   const lineTypeField = (
@@ -201,6 +213,7 @@ export function WorkComposerLineItemRow({
     <WorkComposerField label="Labor hrs">
       <input
         aria-label={`${inputPrefix} line item ${index + 1} labor hours`}
+        {...validation?.bind('hours', index)}
         className={INPUT_CLASS}
         type="number"
         min="0"
@@ -209,6 +222,8 @@ export function WorkComposerLineItemRow({
         onChange={event => onChange({ labor_hours: event.target.value })}
         placeholder="0"
       />
+      {!tracksHours && pricing && <span className="block text-xs text-slate-700">Not counted in this labor model.</span>}
+      {validation?.note('hours', index)}
     </WorkComposerField>
   ) : null;
   const modelSpecField = (
@@ -274,7 +289,11 @@ export function WorkComposerLineItemRow({
 
   if (compactAdvanced) {
     return (
-      <div key={line.id} className="rounded-xl border border-slate-200 bg-white p-3">
+      <div key={line.id} className={pricing ? 'rounded-xl border border-slate-300 bg-white p-3 shadow-sm' : 'rounded-xl border border-slate-200 bg-white p-3'}>
+        {pricing && <div className="mb-3 flex items-center justify-between gap-2 border-b border-blue-100 pb-2">
+          <span className="rounded-md bg-blue-100 px-2 py-1 text-xs font-bold text-blue-900">Line {index + 1}</span>
+          {isPlaceholder && <span className="text-xs text-slate-600">Starts when you type</span>}
+        </div>}
         {draftLayout ? (
           <div className="space-y-3" data-testid="draft-compact-line">
             {descriptionField}
@@ -284,8 +303,10 @@ export function WorkComposerLineItemRow({
               {unitField}
               {unitPriceField}
             </div>
+            {validation?.note('quantity', index)}
+            {validation?.note('price', index)}
             <div className="flex items-center justify-between gap-3">
-              <p className="text-sm text-slate-600">Line total <strong className="ml-2 text-slate-950">{isPlaceholder ? '—' : workComposerLineTotalLabel(line)}</strong></p>
+              <p className="text-sm text-slate-600">Line total <strong className="ml-2 text-slate-950">{isPlaceholder || needsCorrection ? '—' : pricing && workComposerLineIsUnpriced(line) ? 'Price pending' : workComposerLineTotalLabel(line)}</strong></p>
               {actionButtons}
             </div>
           </div>
@@ -308,7 +329,7 @@ export function WorkComposerLineItemRow({
             aria-label={`${advancedDetailsOpen ? 'Hide' : 'Show'} ${moreDetailsLabel} line item ${index + 1} more details`}
           >
             {advancedDetailsOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-            More details
+            More details{pricing && ' · Optional'}
           </button>
           {advancedDetailsOpen && (
             <div className="mt-3 grid gap-3 lg:grid-cols-4">

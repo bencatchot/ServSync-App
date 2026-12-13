@@ -1,5 +1,10 @@
 # ServSync Master Plan Changelog
 
+## 2026-12-13 — Clarify pricing and preview corrections in the protected job workspace
+
+- Separate line items from optional settings and mark required fields. A new untouched blank row stays out of the document until the first edit.
+- Preview and review now identify the line and field to correct, reveal hidden controls and move focus there. Estimates can include pending prices alongside a priced line. Invoices require every price. Enter 0 for included work.
+
 ## 2026-12-12 — Restore inline pricing and review delivery in the protected job workspace
 
 - Edit job details, scope and line items directly. Use existing pricing, template, labor and schedule tools in the same editor. Customer notes and terms stay separate from private expenses and notes.

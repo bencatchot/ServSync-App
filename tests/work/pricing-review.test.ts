@@ -3,7 +3,7 @@ import test from 'node:test';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createBlankSharedDraftComposerDraft } from '../../src/features/drafts/draftComposerMappings';
 import { createWorkComposerLineDraft } from '../../src/features/work-composer/workComposerDrafts';
-import { customerEstimate, customerInvoice, defaults, needsDocument, pricingError } from '../../src/features/work/pricingModel';
+import { customerEstimate, customerInvoice, defaults, needsDocument, pricingError, pricingIssue } from '../../src/features/work/pricingModel';
 import { canDeliver, finishPricing, matchesReview } from '../../src/features/work/finishPricing';
 import type { DocumentTools } from '../../src/features/work/PricingFields';
 import type { Consent } from '../../src/features/work/DeliveryReview';
@@ -25,6 +25,38 @@ test('a customer projection never promotes private notes, prices pending work or
   assert.deepEqual(estimate.line_items?.map(l => l.unit_price_cents), [12000,null,0]);
   assert.equal(estimate.total_cents,12000);
   assert.doesNotMatch(JSON.stringify(estimate), /private/);
+});
+
+test('two $100 rows with optional fields blank preview until a specific entered field needs attention', () => {
+  const labor = createWorkComposerLineDraft({line_title:'Labor', unit_price:'100'});
+  const screen = createWorkComposerLineDraft({line_title:'Screen Material', line_type:'material', unit_price:'100.00'});
+  const form = {...draft, line_items:[labor,screen]};
+  assert.equal(pricingIssue(form,'estimate'),undefined);
+  assert.equal(customerEstimate(form).total_cents,20000);
+  for (const [edits, field] of [
+    [{line_title:''},'description'], [{quantity:''},'quantity'], [{quantity:'-1'},'quantity'],
+    [{quantity:'0'},'quantity'], [{unit_price:'typo'},'price'], [{labor_hours:'-1'},'hours'],
+  ] as const) {
+    const issue = pricingIssue({...form,line_items:[labor,{...screen,...edits}]},'estimate');
+    assert.equal(issue?.index,1);
+    assert.equal(issue?.field,field);
+    assert.match(issue!.message,field === 'description' ? /Line 2.*description/ : /Line 2 · Screen Material/);
+  }
+  const third = createWorkComposerLineDraft({internal_notes:'do not discard'});
+  assert.equal(pricingIssue({...form,line_items:[labor,screen,third]},'plan')?.index,2);
+});
+
+test('estimate and invoice guidance distinguishes pending, included and optional scope', () => {
+  assert.equal(pricingIssue(draft,'invoice')?.index,1);
+  const pending = {...draft, line_items:[line('Permit','')]};
+  assert.equal(pricingIssue(pending,'estimate')?.field,'price');
+  assert.equal(pricingIssue(pending,'plan'),undefined);
+  const included = {...draft, line_items:[line('Disposal','0')], scope:''};
+  assert.equal(pricingIssue(included,'estimate')?.field,'scope');
+  assert.equal(pricingIssue(included,'invoice'),undefined);
+  const taxed = {...included, pricingOptions:{...defaults,tax:'120'}};
+  assert.equal(pricingIssue(taxed,'invoice')?.field,'tax');
+  assert.equal(pricingIssue({...taxed,scope:'Fictional work'},'estimate'),undefined);
 });
 
 const priced = {...draft, line_items:[line('Work','1000')], pricingOptions: {

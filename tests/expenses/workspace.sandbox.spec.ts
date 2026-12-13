@@ -150,6 +150,20 @@ test('Overview displays the saved schedule and previews only existing PDFs witho
     await expect(terms).toHaveValue('Payment on completion.');
     await expect(price).toHaveValue('120');
   }
+  const next = await page.getByTestId('draft-compact-line').count() + 1;
+  await button('Add blank line').click();
+  const description = page.getByLabel('Draft line item ' + next + ' description');
+  await expect(description).toBeFocused();
+  await button('Preview estimate').click();
+  await button('Close PDF preview').click();
+  const extraPrice = page.getByLabel('Draft line item ' + next + ' unit price');
+  await extraPrice.fill('25');
+  await button('Preview estimate').click();
+  await expect(description).toBeFocused();
+  await expect(description).toHaveAttribute('aria-invalid','true');
+  await expect(description).toHaveAccessibleDescription(new RegExp('Line ' + next + '.*description'));
+  await expect(extraPrice).toHaveValue('25');
+  await button('Remove draft line ' + next).click();
   await button('Add expense').click();
   await page.getByLabel('Amount ($)',{exact:true}).fill('3.21');
   await page.locator('.ex-form').getByRole('button',{name:'Cancel'}).click();

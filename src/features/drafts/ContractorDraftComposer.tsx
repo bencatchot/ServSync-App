@@ -1,3 +1,5 @@
+import { usePricingValidation } from '../work/usePricingValidation';
+import '../work/pricing.css';
 import { PricingFields } from '../work/PricingFields';
 import { adjustments, invoiceSettings, needsDocument, writing } from '../work/pricingModel';
 import { PricingSheet } from '../work/PricingSheet';
@@ -135,7 +137,11 @@ export function ContractorDraftComposer({
 }: ContractorDraftComposerProps) {
   // This row stays outside Draft state until edited, so it cannot dirty or block saving.
   const [starterLine] = useState(() => createWorkComposerLineDraft());
-  const displayedLines = draft.line_items.length ? draft.line_items : [starterLine];
+  // A requested blank row stays out of the plan until the first edit.
+  // Even a single changed field promotes the row, with no filtering by price.
+  const [blank, setBlank] = useState<WorkComposerLineDraft>();
+  const pending = pricing && draft.line_items.length ? blank : undefined;
+  const displayedLines = pending ? [...draft.line_items,pending] : draft.line_items.length ? draft.line_items : [starterLine];
   const { lineContainerRef, focusAddedLine } = useAddedLineFocus();
   const addLineTouch = useInvoiceAddLineTouch();
   const [expandedLineIds, setExpandedLineIds] = useState<Set<string>>(() => new Set());
@@ -164,6 +170,8 @@ export function ContractorDraftComposer({
   const previousChecklist = useRef(draft.checklist_source);
   const selectedCustomerKey = selectedDraftCustomerKey(draft);
   const selectedCustomer = customerOptions.find(option => option.key === selectedCustomerKey) ?? null;
+  const validation = usePricingValidation(draft, Boolean(selectedCustomer && !selectedCustomer.savedFallback),
+    id => setExpandedLineIds(prev => new Set(prev).add(id)), () => setLaborSettingsOpen(true));
   const selectedPropertyId = draft.subject_type === 'connected' ? draft.home_id : draft.local_home_id;
   const totals = workComposerDraftFinancialBreakdown(draft);
   const totalLabel = formatMoney(totals.subtotalCents);
@@ -227,15 +235,27 @@ export function ContractorDraftComposer({
   }, [pendingTemplate, savedWorkTemplates]);
 
   const updateLine = (index: number, updates: Partial<WorkComposerLineDraft>) => {
-    onChange({
-      ...draft,
-      line_items: displayedLines.map((line, lineIndex) => lineIndex === index ? { ...line, ...updates } : line),
-    });
+    const line = displayedLines[index];
+    if (index === draft.line_items.length) setBlank(undefined);
+    const next = [...draft.line_items];
+    next[index] = { ...line, ...updates };
+    onChange({ ...draft, line_items: next });
   };
 
   const addLine = () => {
+    if (pricing) {
+      const empty = draft.line_items.length ? pending ?? createWorkComposerLineDraft() : starterLine;
+      if (!pending && draft.line_items.length) {
+        focusAddedLine(empty.id);
+        setBlank(empty);
+      } else {
+        const input = lineContainerRef.current?.querySelectorAll<HTMLInputElement>('[data-estimate-line-description-id]')[draft.line_items.length];
+        input?.focus();
+      }
+      return;
+    }
     const line = createWorkComposerLineDraft();
-    if (isInvoiceIntent || pricing) focusAddedLine(line.id);
+    if (isInvoiceIntent) focusAddedLine(line.id);
     onChange({
       ...draft,
       line_items: [...(isInvoiceIntent ? displayedLines : draft.line_items), line],
@@ -244,6 +264,7 @@ export function ContractorDraftComposer({
 
   const addPriceBookLines = (lines: WorkComposerLineDraft[]) => {
     if (lines.length === 0) return;
+    setBlank(undefined);
     onChange({
       ...draft,
       line_items: [...draft.line_items, ...lines],
@@ -263,6 +284,7 @@ export function ContractorDraftComposer({
   const applyTemplate = (template: EstimateTemplate, mode: SavedWorkTemplateApplyMode) => {
     if (applyingTemplateId || templateSelectionDisabled) return;
     setApplyingTemplateId(template.id);
+    setBlank(undefined);
     if (pricing && mode === 'replace') {
       draft.line_items.forEach(line => { if (line.job_work_item_id) onRemovePersistedLine(line.job_work_item_id); });
     }
@@ -291,6 +313,11 @@ export function ContractorDraftComposer({
   };
 
   const removeLine = (index: number) => {
+    if (pricing && index === draft.line_items.length) {
+      setBlank(undefined);
+      return;
+    }
+    if (draft.line_items.length === 1) setBlank(undefined);
     const line = draft.line_items[index];
     if (line?.job_work_item_id) onRemovePersistedLine(line.job_work_item_id);
     onChange({
@@ -438,6 +465,8 @@ export function ContractorDraftComposer({
       {!estimatePracticeOnly && <div className={pricing ? 'grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:items-end' : 'grid gap-3 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] md:items-end'}>
         <DraftCustomerCombobox
           testId="durable-draft-customer"
+          required={inPricing}
+          error={pricing && validation.problem?.field === 'customer' ? validation.problem.message : undefined}
           options={customerOptions}
           value={selectedCustomerKey}
           disabled={interactionDisabled}
@@ -457,7 +486,7 @@ export function ContractorDraftComposer({
             Add new customer
           </button>
         ) : null}
-        {composerField('Property', (
+        {composerField(pricing ? (draft.subject_type === 'local' ? 'Property · Required to send' : 'Property (optional)') : 'Property', (
           <select
             data-testid="durable-draft-property"
             className={fieldClass()}
@@ -496,14 +525,16 @@ export function ContractorDraftComposer({
         ))}
       </div>}
 
-      {composerField(pricing ? 'Scope of work' : jobLabels ? 'What needs doing?' : 'Scope / description', (
-        <textarea {...(pricing ? writing : {})} aria-label={pricing ? 'Scope of work' : undefined}
+      {composerField(pricing ? 'Scope of work · Required for estimates' : jobLabels ? 'What needs doing?' : 'Scope / description', (
+        <textarea {...(pricing ? writing : {})} {...validation.bind('scope')} aria-label={pricing ? 'Scope of work' : undefined}
           className={fieldClass() + (pricing ? ' min-h-20 resize-y' : ' min-h-[110px] resize-y')}
           value={draft.scope}
           onChange={event => onChange({ ...draft, scope: event.target.value })}
           placeholder="Describe the work to perform, materials to use, or customer expectations."
         />
       ))}
+
+      {validation.note('scope')}
 
       {!estimatePracticeOnly && <details open={notesOpen} onToggle={event => setNotesOpen(event.currentTarget.open)} className="group rounded-xl border border-slate-200 bg-white px-3 py-2">
         <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-slate-700">
@@ -525,12 +556,12 @@ export function ContractorDraftComposer({
 
         </div>
       </details>}
-        {pricing && <details><summary className="cursor-pointer py-2 text-sm font-semibold text-slate-600">Inspection checklist</summary>{needsDocument(draft) ? <p>Save your document settings in a draft before switching work format.</p> : workFormat}</details>}
+        {pricing && <details><summary className="cursor-pointer py-2 text-sm font-semibold text-slate-600">Inspection checklist · Optional</summary>{needsDocument(draft) ? <p>Save your document settings in a draft before switching work format.</p> : workFormat}</details>}
       </div>
   );
 
   return (
-    <div className={'draft-editor [&_input]:scroll-mt-40 [&_textarea]:scroll-mt-40 [&_select]:scroll-mt-40 ' + (pricing ? 'space-y-3' : 'space-y-5')} data-testid="shared-draft-composer">
+    <div ref={validation.root} className={'draft-editor [&_input]:scroll-mt-40 [&_textarea]:scroll-mt-40 [&_select]:scroll-mt-40 ' + (pricing ? 'pricing-editor space-y-3' : 'space-y-5')} data-testid="shared-draft-composer">
       {pricing && <div className="flex items-center justify-between gap-2">
         <button type="button" disabled={saving || interactionDisabled} className="min-h-11 text-sm font-semibold text-blue-700" onClick={onBack} aria-label="Job overview">‹ Job overview</button>
         <h2 className="text-sm font-bold text-slate-900">Scope &amp; Pricing</h2>
@@ -554,7 +585,11 @@ export function ContractorDraftComposer({
             {launchBusy ? 'Working…' : launchRecoveryLabel ?? launchLabel}
           </button>
         ) : null}
-        <button type="button" onClick={() => pricing && needsDocument(draft) ? setSaveChoice(true) : onSave()} disabled={!canSave || saving || interactionDisabled} className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-blue-200 bg-white px-4 py-2 text-sm font-bold text-blue-700 shadow-sm hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50">
+        <button type="button" onClick={() => {
+          if (pricing && !validation.validate('plan')) return;
+          if (pricing && needsDocument(draft)) setSaveChoice(true);
+          else onSave();
+        }} disabled={!canSave || saving || interactionDisabled} className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-blue-200 bg-white px-4 py-2 text-sm font-bold text-blue-700 shadow-sm hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50">
           {!pricing && <Save size={16} />}
           {saving ? 'Saving...' : practiceMode ? 'Save practice in this tab' : pricing ? 'Save' : 'Save Draft'}
         </button>
@@ -569,7 +604,7 @@ export function ContractorDraftComposer({
       {inlineFeedback}
 
       <fieldset disabled={interactionDisabled} className="contents" aria-label="Draft planning fields">
-      <div className={pricing ? 'min-w-0 space-y-4 rounded-xl border border-slate-200 bg-white p-3 shadow-sm sm:p-6' : 'contents'}>
+      <div className={pricing ? 'pricing-canvas min-w-0 space-y-4 rounded-xl border border-slate-200 bg-white p-3 shadow-sm sm:p-6' : 'contents'}>
       <section aria-label="Customer and work" className={pricing ? "space-y-3 break-words" : "space-y-4"}>
       {pricing && <>
         <div className="-mx-3 -mt-3 flex items-center justify-between gap-3 rounded-t-xl bg-[#0078FF] px-4 py-5 text-white sm:-mx-6 sm:-mt-6 sm:px-6">
@@ -577,10 +612,14 @@ export function ContractorDraftComposer({
           <p className="min-w-0 flex-1 text-lg font-semibold">{previewBusinessName || 'Contractor'}</p>
           <span className="rounded-full bg-white/20 px-2 py-1 text-xs font-semibold">Draft</span>
         </div>
+        <p className="text-xs font-semibold text-slate-700">* Required</p>
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
           <h3 ref={jobHeading} tabIndex={-1} className="min-w-0 flex-1 basis-36 outline-none">
-            <input className="min-h-11 w-full rounded-lg border border-slate-200 px-2 text-lg font-bold text-slate-950" aria-label="Job title"
+            <label className="block"><span className="mb-1 block text-xs font-bold uppercase tracking-wider text-slate-700">Job title *</span>
+            <input required {...validation.bind('title')} className="min-h-11 w-full rounded-lg border border-slate-200 px-2 text-lg font-bold text-slate-950" aria-label="Job title"
               value={draft.title} placeholder="Job title" onChange={event => onChange({ ...draft, title: event.target.value })}/>
+            </label>
+            {validation.note('title')}
           </h3>
           <strong className="text-lg tabular-nums text-slate-950">{totalLabel}</strong>
         </div>
@@ -690,10 +729,11 @@ export function ContractorDraftComposer({
       {pricing && templatePickerOpen && <PricingSheet title="Use template" close={() => { setTemplatePickerOpen(false); setPendingTemplate(null); }}>
         {templateChoices}
       </PricingSheet>}
-      <div className={pricing ? '' : 'rounded-2xl border border-slate-200 bg-slate-50 p-4'} data-testid="durable-draft-work-items">
+      <div className={pricing ? 'rounded-xl border border-blue-200 bg-blue-50 p-3 sm:p-4' : 'rounded-2xl border border-slate-200 bg-slate-50 p-4'} data-testid="durable-draft-work-items">
         <div className="mb-3">
           <div>
-            <h3 className="text-sm font-bold text-slate-950">{workItemsHeading}</h3>
+            <h3 className="text-base font-bold text-slate-950">{workItemsHeading}</h3>
+            {pricing && <p className="mt-1 text-sm leading-5 text-slate-700">Price at least one line for an estimate and every line for an invoice. Enter 0 for included work.</p>}
             {pricing ? <div className="mt-2 flex flex-wrap items-center gap-1.5" role="group" aria-label="Add line items">
               <button type="button" onClick={addLine} {...addLineTouch} className="inline-flex min-h-11 items-center gap-1 rounded-lg bg-blue-600 px-2.5 text-sm font-semibold text-white"><Plus size={14}/>Add blank line</button>
               {canViewPriceBook && <button type="button" onClick={() => setBookOpen(true)} className="min-h-11 rounded-lg border border-blue-200 bg-white px-2 text-sm font-semibold text-blue-700">Price Book</button>}
@@ -705,8 +745,9 @@ export function ContractorDraftComposer({
           {displayedLines.map((line, index) => (
             <WorkComposerLineItemRow
               pricing={inPricing}
+              validation={pricing ? validation : undefined}
               writingAssistProps={pricing ? writing : undefined}
-              onDuplicate={pricing && draft.line_items.length ? () => {
+              onDuplicate={pricing && draft.line_items.length > index ? () => {
                 const copy = duplicateWorkComposerLineDraft(line);
                 const next = [...draft.line_items];
                 next.splice(index + 1, 0, copy);
@@ -721,7 +762,7 @@ export function ContractorDraftComposer({
               laborMode={draft.labor_mode}
               compactAdvanced
               draftLayout
-              isPlaceholder={draft.line_items.length === 0}
+              isPlaceholder={index === draft.line_items.length}
               advancedDetailsOpen={expandedLineIds.has(line.id)}
               onAdvancedDetailsOpenChange={open => setExpandedLineIds(prev => {
                 const next = new Set(prev);
@@ -768,7 +809,7 @@ export function ContractorDraftComposer({
 
       {showEstimateLaborControls ? (
         <details ref={laborSettingsRef} open={laborSettingsOpen} onToggle={event => setLaborSettingsOpen(event.currentTarget.open)} className="group rounded-xl border border-slate-200 bg-white p-3" data-testid="durable-draft-estimate-labor-model">
-          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-slate-700">Labor settings <span className="flex items-center gap-2 text-xs font-normal text-slate-500">{draft.labor_rate ? 'Rate entered' : 'Optional'} <ChevronDown size={16} className="transition group-open:rotate-180" /></span></summary>
+          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-slate-700">Labor settings <span className="flex items-center gap-2 text-xs font-normal text-slate-500">{draft.labor_rate ? 'Rate entered' : pricing && totals.missingLaborRate ? 'Rate needed' : 'Optional'} <ChevronDown size={16} className="transition group-open:rotate-180" /></span></summary>
           <div className="mt-3">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
@@ -807,6 +848,7 @@ export function ContractorDraftComposer({
           <div className="mt-3 grid gap-3 md:grid-cols-2">
             {composerField('Labor rate', (
               <input
+                {...validation.bind('rate')}
                 aria-label="Draft Estimate labor rate"
                 data-testid="durable-draft-labor-rate"
                 className={fieldClass()}
@@ -816,9 +858,11 @@ export function ContractorDraftComposer({
                 placeholder="$0.00"
               />
             ))}
-            {draft.labor_mode === 'job_total' ? (
+            {validation.note('rate')}
+            {draft.labor_mode === 'job_total' || (pricing && Boolean(draft.job_labor_hours.trim()) && (Number(draft.job_labor_hours) < 0 || !Number.isFinite(Number(draft.job_labor_hours)))) ? (
               composerField('Total labor hours', (
                 <input
+                  {...validation.bind('jobHours')}
                   aria-label="Draft Estimate total labor hours"
                   data-testid="durable-draft-job-labor-hours"
                   className={fieldClass()}
@@ -839,6 +883,7 @@ export function ContractorDraftComposer({
                 </p>
               </div>
             )}
+            {validation.note('jobHours')}
           </div>
           </div>
         </details>
@@ -846,7 +891,7 @@ export function ContractorDraftComposer({
       {showEstimateLaborControls && totals.missingLaborRate ? (
         <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">Labor hours need a rate. Open Labor settings to include them in the total.</p>
       ) : null}
-      {pricing && <PricingFields value={draft.pricingOptions} change={pricingOptions => onChange({ ...draft, pricingOptions })}
+      {pricing && <PricingFields validation={validation} value={draft.pricingOptions} change={pricingOptions => onChange({ ...draft, pricingOptions })}
         tools={pricing.tools} subtotal={totals.subtotalCents} />}
       {pricing ? <div className="ml-auto max-w-xs space-y-1 border-t border-slate-200 pt-3 text-sm text-slate-700">
         {draftJobTotalsRows(draft).map(row => <div key={row.label} className={'flex justify-between gap-2 tabular-nums ' + (row.bold ? 'text-base font-bold text-slate-950' : '')}>
@@ -870,7 +915,7 @@ export function ContractorDraftComposer({
       </section>
       </div>
       {isEstimateIntent && previewBusinessName !== undefined && <DraftEstimatePreview draft={draft} businessName={previewBusinessName} businessLogoUrl={previewBusinessLogoUrl} customerName={selectedCustomer?.label || 'Customer not selected'} customerAddress={selectedCustomer?.properties.find(property => property.id === selectedPropertyId)?.label} sample={practiceMode} disabled={interactionDisabled} onPreview={onEstimatePreview} />}
-      {pricing && <div ref={documentActions} tabIndex={-1} className="scroll-mt-40 pb-6 outline-none"><PricingActions actions={pricing} draft={draft} business={previewBusinessName} logo={previewBusinessLogoUrl}
+      {pricing && <div ref={documentActions} tabIndex={-1} className="scroll-mt-40 pb-6 outline-none"><PricingActions validation={validation} actions={pricing} draft={draft} business={previewBusinessName} logo={previewBusinessLogoUrl}
         saveChoice={saveChoice} closeSave={() => setSaveChoice(false)}
         customer={selectedCustomer?.savedFallback ? undefined : selectedCustomer?.label} /></div>}
       {!pricing && !practiceMode && !estimatePracticeOnly && <section aria-label="Next step"  className="space-y-4 border-t border-slate-200 pt-5">

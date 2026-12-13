@@ -1,8 +1,9 @@
+import type { PricingValidation } from './usePricingValidation';
 import { useEffect, useRef, useState } from 'react';
 import type { DraftIntendedOutput, SharedDraftComposerDraft } from '../drafts/draftComposerTypes';
 import type { InvoiceServiceAddress } from '../invoices/invoicePdfAddress';
 import type { DocumentTools } from './PricingFields';
-import { customerEstimate, customerInvoice, needsDocument, pricingError, type DocumentKind } from './pricingModel';
+import { customerEstimate, customerInvoice, needsDocument, type DocumentKind } from './pricingModel';
 import { PricingSheet } from './PricingSheet';
 
 export type PricingActionsProps = {
@@ -14,12 +15,13 @@ export type PricingActionsProps = {
   service: () => Promise<InvoiceServiceAddress>;
 };
 
-export function PricingActions({ actions, draft, business, logo, customer, saveChoice, closeSave }: {
+export function PricingActions({ actions, draft, business, logo, customer, saveChoice, closeSave, validation }: {
   actions: PricingActionsProps;
   draft: SharedDraftComposerDraft;
   business?: string;
   logo?: string;
   customer?: string;
+  validation: PricingValidation;
   saveChoice: boolean;
   closeSave: () => void;
 }) {
@@ -34,9 +36,8 @@ export function PricingActions({ actions, draft, business, logo, customer, saveC
 
   async function choose(kind: DocumentKind, preview: boolean, saveOnly = false) {
     if (busy || !actions[kind]) return;
-    const problem = pricingError(draft, kind);
-    if (!customer || problem) {
-      setError(!customer ? 'Choose an available customer.' : problem);
+    if (!validation.validate(kind) || !customer) {
+      closeSave();
       return;
     }
     setError('');
@@ -68,7 +69,7 @@ export function PricingActions({ actions, draft, business, logo, customer, saveC
 
   return <section aria-label="Customer documents" className="space-y-3 pt-3">
     <h3 className="font-bold text-slate-950">Customer documents</h3>
-    {!saveChoice && problem}
+    {!saveChoice && (validation.summary || problem)}
     <div className="grid gap-3 sm:grid-cols-2">
       {kinds.map(kind => <div key={kind} className="grid grid-cols-2 items-center gap-2">
         <button type="button" disabled={busy} className="min-h-11 rounded-xl border border-blue-200 bg-white text-sm font-semibold text-blue-700" onClick={() => void choose(kind, true)}>Preview {kind}</button>
@@ -85,6 +86,6 @@ export function PricingActions({ actions, draft, business, logo, customer, saveC
       </div>
     </PricingSheet>}
     {actions.job && !needsDocument(draft) &&
-      <button type="button" disabled={busy} className="min-h-11 text-sm font-semibold text-slate-700" onClick={() => actions.prepare('job')}>Start field work</button>}
+      <button type="button" disabled={busy} className="min-h-11 text-sm font-semibold text-slate-700" onClick={() => validation.validate('plan') && actions.prepare('job')}>Start field work</button>}
   </section>;
 }

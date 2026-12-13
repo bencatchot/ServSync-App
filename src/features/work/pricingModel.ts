@@ -1,7 +1,12 @@
+import { draftJobLineProblem } from '../jobs/draftJobMappings';
+import { workComposerDraftHasLaborHoursWithoutRate, workComposerPriceInputIsBlank } from '../work-composer/workComposerDrafts';
 import type { Estimate, Invoice } from '../../types';
 import type { SharedDraftComposerDraft as Draft } from '../drafts/draftComposerTypes';
 import { cleanHumanWrittenText, cleanHumanTextInputOnBlur, cleanHumanTextInputOnKeyUp } from '../../textCleanup';
-import { createDefaultEstimatePaymentScheduleDraft, validateEstimatePaymentScheduleForSave, type EstimatePaymentScheduleDraft } from '../estimates/paymentSchedule';
+import {
+  createDefaultEstimatePaymentScheduleDraft, estimatePaymentScheduleRowsForDraft,
+  parseEstimatePaymentScheduleAmount, validateEstimatePaymentScheduleForSave, type EstimatePaymentScheduleDraft,
+} from '../estimates/paymentSchedule';
 import { draftEstimatePreview, estimatePreviewError } from '../onboarding/estimatePreview';
 
 export const writing = { spellCheck: true, autoCapitalize: 'sentences', autoCorrect: 'on',
@@ -41,16 +46,80 @@ export function adjustments(subtotal: number, o: PricingOptions) {
   return { discount, tax, total: subtotal - discount + tax };
 }
 
-export function pricingError(draft: Draft, kind: DocumentKind) {
-  const problem = estimatePreviewError(draft, kind);
-  if (problem) return problem.replace(/draft title/i, 'job title');
-  if (draft.line_items.some(l => !(Number(l.quantity) > 0))) return 'Enter a positive quantity on each line.';
+export type PricingIssue = {
+  field: 'title' | 'customer' | 'scope' | 'description' | 'quantity' | 'price' | 'hours'
+    | 'rate' | 'jobHours' | 'scheduleAmount' | 'scheduleType' | 'tax' | 'discount';
+  index?: number;
+  message: string;
+};
+
+export function pricingIssue(draft: Draft, kind: DocumentKind | 'plan'): PricingIssue | undefined {
+  if (!draft.title.trim()) return {field:'title', message:'Enter a job title.'};
+  if (kind === 'estimate' && !draft.scope.trim()) {
+    return {field:'scope', message:'Describe the scope of work for this estimate.'};
+  }
+  const lines = draft.line_items;
+  if (kind !== 'plan' && !lines.length) {
+    return {field:'description', index:0, message:'Line 1 — enter a description and a price to start.'};
+  }
+  const needsPrice = kind === 'estimate' && lines.every(line => workComposerPriceInputIsBlank(line.unit_price));
+  for (const [index,line] of lines.entries()) {
+    const name = line.line_title.trim();
+    const label = 'Line ' + (index + 1) + (name ? ' · ' + name : '');
+    const field = draftJobLineProblem(line);
+    if (field === 'description') return {field, index, message:label + ' — enter a description or remove this line.'};
+    if (field === 'quantity' || (kind !== 'plan' && !(Number(line.quantity) > 0))) {
+      return {field:'quantity', index, message:label + (kind === 'plan'
+        ? ' — enter a quantity of 0 or more.' : ' — enter a quantity greater than 0.')};
+    }
+    if (field === 'price') return {field, index, message:label + ' — enter a valid unit price of $0 or more.'};
+    if (needsPrice) return {field:'price', index, message:label + ' — price at least one line for an estimate. Use 0 for included work.'};
+    if (kind === 'invoice' && workComposerPriceInputIsBlank(line.unit_price)) {
+      return {field:'price', index, message:label + ' — enter a unit price. Price every line on an invoice, using 0 for included work.'};
+    }
+    if (field === 'hours' || (line.labor_hours.trim() && !Number.isFinite(Number(line.labor_hours)))) {
+      return {field:'hours', index, message:label + ' — enter labor hours of 0 or more, or clear the field.'};
+    }
+  }
+  const rate = Number(draft.labor_rate.replace(/[$,]/g,''));
+  if (draft.labor_rate.trim() && (workComposerPriceInputIsBlank(draft.labor_rate) || !Number.isFinite(rate) || rate < 0)) {
+    return {field:'rate', message:'Enter a labor rate of $0 or more, or clear the field.'};
+  }
+  const hours = Number(draft.job_labor_hours);
+  if (!Number.isFinite(hours) || hours < 0) {
+    return {field:'jobHours', message:'Enter total labor hours of 0 or more, or clear the field.'};
+  }
+  if (kind === 'plan') return;
+  if (workComposerDraftHasLaborHoursWithoutRate(draft)) {
+    return {field:'rate', message:'Enter a labor rate for the hours you added, or clear those hours.'};
+  }
   const o = draft.pricingOptions ?? defaults;
-  if (kind === 'estimate') return validateEstimatePaymentScheduleForSave(o.schedule, draftEstimatePreview(draft).subtotal_cents).error;
-  if ([percent(o.tax), amount(o)].some(v => !Number.isFinite(v) || v < 0)
-    || percent(o.tax) > 100 || (o.discountType === 'percentage' && amount(o) > 100))
-    return 'Check the invoice discount and tax. Percentages must be between 0 and 100.';
-  return '';
+  if (kind === 'estimate') {
+    const subtotal = draftEstimatePreview(draft).subtotal_cents;
+    const { error } = validateEstimatePaymentScheduleForSave(o.schedule, subtotal);
+    if (error) {
+      const rows = estimatePaymentScheduleRowsForDraft(o.schedule, subtotal);
+      const duplicate = rows.findIndex((r, i) => r.invoice_type === 'deposit' && rows.findIndex(v => v.invoice_type === 'deposit') !== i);
+      if (duplicate >= 0) return {field:'scheduleType',index:duplicate,message:'Payment ' + (duplicate + 1) + ' — ' + error};
+      const index = rows.findIndex(r => parseEstimatePaymentScheduleAmount(r.amount_value) === null);
+      return {field:'scheduleAmount', index, message:'Payment ' + (index + 1) + ' — enter an amount of 0 or more.'};
+    }
+  } else {
+    const discount = amount(o);
+    if (!Number.isFinite(discount) || discount < 0 || (o.discountType === 'percentage' && discount > 100)) {
+      return {field:'discount', message:o.discountType === 'percentage'
+        ? 'Enter a discount between 0 and 100%.' : 'Enter a discount of $0 or more.'};
+    }
+    const tax = percent(o.tax);
+    if (!Number.isFinite(tax) || tax < 0 || tax > 100) return {field:'tax',message:'Enter a tax rate between 0 and 100%.'};
+  }
+  // Retain the shared preview guard if its rules change.
+  const fallback = estimatePreviewError(draft, kind);
+  if (fallback) return {field:'scope', message:fallback};
+}
+
+export function pricingError(draft: Draft, kind: DocumentKind) {
+  return pricingIssue(draft, kind)?.message ?? '';
 }
 
 // One allowlisted projection for review, PDF and final document save.
