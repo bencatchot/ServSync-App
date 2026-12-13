@@ -1,10 +1,76 @@
 # ServSync Master Plan Changelog
 
+## 2026-12-13 — Job workspace compatibility Preview
+
+- Integrated the opt-in Job workspace and private expense drafts with the deployed web source at 9f2a92cf. Retained the shared login guard and the current safety, consent, policy, support and account-deletion work.
+- The existing branch and Sandbox checks still control this Preview. Regular Work remains the default. No rollout, hosted migration, payment provider or delivery configuration change is included.
+
 ## 2026-12-13 — One public login for returning users (Preview)
 
 - The public header, footer and signed-out Trust & Safety page link directly to the shared sign-in form. Mobile visitors can log in without opening the menu. Only password recovery asks for the account type to keep the existing role-specific return links.
 - The homepage now labels the distinct Homeowner signup and Contractor signup links. Existing profile routing, sign-in and signup services, invitations and role-specific links remain intact.
 - Checked Chromium and WebKit navigation on the protected Preview, including both signup routes. Local checks cover browser history, keyboard navigation, recovery controls and text zoom. No live authentication submissions or Production changes.
+## 2026-12-13 — Keep the selected property on Job Overview after saving a document
+
+- Resolve the saved job, estimate or invoice against current property sharing. Show only permitted details and ignore late results after switching work.
+
+## 2026-12-13 — Move Add expense beside Price Book and Use template
+
+- The protected Scope & Pricing editor groups its private expense shortcut with the line item tools. Closing the expense dialog returns focus to the shortcut.
+
+## 2026-12-13 — Clarify pricing and preview corrections in the protected job workspace
+
+- Separate line items from optional settings and mark required fields. A new untouched blank row stays out of the document until the first edit.
+- Preview and review now identify the line and field to correct, reveal hidden controls and move focus there. Estimates can include pending prices alongside a priced line. Invoices require every price. Enter 0 for included work.
+
+## 2026-12-12 — Restore inline pricing and review delivery in the protected job workspace
+
+- Edit job details, scope and line items directly. Use existing pricing, template, labor and schedule tools in the same editor. Customer notes and terms stay separate from private expenses and notes.
+- Preview either PDF without creating a document. Send as estimate and Send as invoice open a review with the available delivery method and a separate final confirmation.
+- Basic work can still be saved as a plan. Document-only settings require explicitly saving an unsent estimate or invoice draft. Delivery checks the freshly saved document against the review. Recovery never automatically resends.
+
+## 2026-12-12 — Edit Scope & Pricing in the protected job workspace
+
+- Create job opens the saved plan as an editable document. Change the header through Edit details, add priced items manually or from the Price Book or templates, and record private expenses without leaving the plan.
+- Preview a customer estimate or invoice before choosing what to prepare. Preparation uses the existing durable launch and creates an unsent draft. Delivery is a separate action.
+- Show approved amounts, payments and scheduled billing separately. Flag differences from approved work and avoid another whole-estimate invoice when billing has started.
+
+## 2026-12-12 — Selected property on reopened planning jobs
+
+- Overview reads the saved property again after reopening a plan or returning from the editor. It omits unavailable details and ignores late replies from a previous job.
+
+## 2026-12-12 — Next step after Create job in the protected workspace
+
+- Open the saved plan directly from its returned ID, focus its heading and show the permitted property. Offer pricing or work without an estimate alongside private expense entry.
+- Choosing a path opens the existing editor at its work items. Saving, launching and sending remain separate actions. An unconfirmed creation blocks a second submission from the same form.
+
+## 2026-12-12 — Interrupted expense saves in the protected workspace
+
+- Keep an independent reminder for each work record. Follow verified planning and estimate links in the workspace. Older reminders identify the job as unknown.
+- Managers check recorded expenses. Assigned technicians ask the owner or office. Manual acknowledgment only clears the local reminder.
+
+## 2026-12-12 — Simpler New Job in the protected workspace
+
+- Choose or add a customer, confirm an optional property, enter a job title and optionally describe the work. Three generic suggestions fill the editable title only.
+- Create job saves the private plan and opens Overview with Add expense. No document, operational job or notification is created. The existing Work landing page and save rules are unchanged.
+
+## 2026-12-12 — Planning expenses in the protected job workspace
+
+- Managers can explicitly save private work and record a receipt before creating any documents or field job. The same entry follows verified launches and reciprocal estimate conversion.
+- Keep edits in Work with a return to the selected overview. Continue using saved customer PDFs and separate document actions.
+- Sandbox pilot `20261212000913` extends the existing private ledger without changing grants. See [review SQL](../migration-review/servsync-planning-expenses.sql) and [isolated regression checks](../../tests/sql/planning-expenses-validation.sql). No release.
+
+## 2026-12-11 — Job workspace (protected Sandbox Preview)
+
+- Add an optional Work entry over the private expense pilot. New Job saves an existing durable planning draft. Explicit creation retains its launch provenance, with no placeholder inspection.
+- Keep scheduled billing and document preview distinct. Show the authorized saved estimate and invoices, and use the private ledger for recorded costs. Job-level costs require an estimate or operational job.
+- Keep current navigation as default. No environment, database, permissions, release, or customer delivery changes.
+
+## 2026-12-11 — Private expenses Phase 1 (Sandbox Preview)
+
+- Continue draft PR #606: Financials → Expenses, mobile More → Financials, and existing estimate/Job Details shortcuts use the existing private Sandbox ledger. Owner/admin/office manage; explicitly assigned active techs submit only.
+- Reuse atomic receipt/expense persistence and server idempotency; keep unknown-response requests locked for same-payload retries, and block blind resubmission after reopening with a request-ID-only marker. Explain JPG/PNG, 3 MiB, and unsupported iPhone formats. Label the estimate comparison before discounts/tax.
+- Protected branch Preview explicitly targets fictional Sandbox. No hosted DDL, shared authorization/storage changes, Production action, external-access change or TestFlight upload. Native device verification remains outstanding. Exact validation/Preview/tutorial evidence is in PR #606.
 
 ## 2026-11-20 — iPhone invoice Add Line
 
@@ -11401,3 +11467,17 @@ Do not update this changelog for audit-only tasks unless specifically requested.
 - Validation: focused core-authoring contracts 12/12 and combined reliability contracts 20/20; SQL catalog/security in all three environments; real Sandbox and Demo runtime matrices; connected/local parity; canonical resettable Sandbox full loop 2/2; action feedback 6/6; TypeScript; Production build; exact 80-warning lint budget; 50,837-line App-size and architecture guardrails; backend parity 16/16 plus live Production/Demo parity; migration checksums; rollout ledger; sensitive-value and Markdown-link scans; and `git diff --check`. Live Sandbox parity retains the same 21 unrelated pre-existing findings. Two adjacent pre-existing lifecycle suites still carry stale pre-FB-039B navigation/cohort assumptions and are not weakened or counted as FB-039E1 acceptance.
 - Compatibility and follow-up: Prior Request/direct-table write paths remain temporarily available only for database-ahead-of-app rollout compatibility. Retire them in a separately protected cleanup after the new application head is deployed and observed. FB-039E remains open for FB-039E2 report/Home History/document finalization and remaining shared-home acceptance; Phase 0.5 stays behind full Phase 0.4 acceptance.
 - Backlog impact: FB-039 remains Implementation In Progress. Request and direct Estimate/Invoice authoring move from frontend-only prevention to durable backend idempotency; FB-039E2 is the next launch-roadmap slice. FB-037 Marketing remains the bounded parallel lane.
+
+### 2026-11-22 · Private job expenses · fictional review only
+- Branch: codex/private-job-expenses-v1. Added isolated job-expenses-preview.html, src/features/expenses, browser and domain tests, conditional extra Preview build entry, and the linked product/access plan.
+- Managers review direct costs and projected gross job profit; assigned technicians rehearse entry only. Estimate and linked-job views share one ledger. No customer route or customer-document field changed. No shared backend, finance data, auth or access configuration touched.
+- Follow-up: confirm server-authoritative job scope and approve private ledger/receipt design before durable implementation.
+
+### 2026-11-22 · Private job expenses · durable local review
+- Added optional per-job tech assignment and an isolated private SQL ledger/receipt contract with manager-only reads. A solo owner can enter expenses without assignment. Assigned active field techs may submit but not list costs or read photos/profit. Customer records and delivery interfaces are unchanged.
+- Local-only UI wiring preserves the accepted review layout. The hosted branch Preview remains synthetic. Photo cap is 3 MiB JPG/PNG (no HEIC), with manual entry available regardless of upload.
+- Verified with disposable PostgreSQL, domain/adapter tests and browser review. Further requirements include target schema/PostgREST verification, physical camera, receipt retention, and explicit shared backend and UI rollout approval. No shared changes made.
+
+### 2026-11-22 · Private job expenses · optional receipt recovery
+- Owners and assigned field techs can remove an optional receipt, including one rejected for size or type, without losing the entered expense fields. Validation stops before the write adapter, both file inputs reset, and the same file can be chosen again.
+- Six Chromium/WebKit browser checks passed, including both roles rejecting a generated JPEG one byte over the limit, then recording one photo-free expense. No schema, policy, storage, deployment configuration, or native camera behavior changed.

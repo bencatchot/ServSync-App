@@ -9,6 +9,7 @@ export type DraftOutcomeSessionState = {
 };
 
 export type SharedDraftComposerDraft = DraftJobComposerDraft & {
+  pricingOptions?: import('../work/pricingModel').PricingOptions;
   intended_output: DraftIntendedOutput | null;
   work_format: DraftWorkFormat;
   checklist_source: DraftChecklistSourceSnapshot | null;

@@ -251,20 +251,20 @@ export function applyDraftJobScopeResult(
   };
 }
 
+// Keep the legacy save validator and the inline field guidance in sync.
+export function draftJobLineProblem(line: DraftJobComposerDraft['line_items'][number]) {
+  if (!line.line_title.trim()) return 'description';
+  if (!Number.isFinite(numericInput(line.quantity, Number.NaN))) return 'quantity';
+  if (line.unit_price.trim() && moneyInputToCents(line.unit_price) === null) return 'price';
+  if (line.labor_hours.trim() && nullableNumericInput(line.labor_hours) === null) return 'hours';
+  return null;
+}
+
 export function validateDraftJobComposerDraft(draft: DraftJobComposerDraft): string {
   if (!draft.title.trim()) return 'Enter a Draft Job title before saving.';
   if (draft.subject_type === 'connected' && !draft.homeowner_user_id) return 'Choose a connected customer before saving this Draft Job.';
   if (draft.subject_type === 'local' && !draft.local_contact_id) return 'Choose a not-connected customer before saving this Draft Job.';
-  const invalidLine = draft.line_items.find(line => {
-    const quantity = numericInput(line.quantity, Number.NaN);
-    const unitPrice = moneyInputToCents(line.unit_price);
-    const laborHours = nullableNumericInput(line.labor_hours);
-    return !line.line_title.trim()
-      || !Number.isFinite(quantity)
-      || quantity < 0
-      || (line.unit_price.trim() !== '' && unitPrice === null)
-      || (line.labor_hours.trim() !== '' && laborHours === null);
-  });
+  const invalidLine = draft.line_items.some(line => draftJobLineProblem(line));
   if (invalidLine) return 'Review scope line descriptions, quantities, prices, and labor hours before saving.';
   return '';
 }

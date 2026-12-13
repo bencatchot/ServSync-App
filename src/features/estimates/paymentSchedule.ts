@@ -223,7 +223,7 @@ export function estimatePaymentScheduleLinkedInvoiceSummary(estimate: Estimate, 
   };
 }
 
-function parseEstimatePaymentScheduleAmount(value: string) {
+export function parseEstimatePaymentScheduleAmount(value: string) {
   const numeric = Number(value.replace(/[$,%]/g, '').trim());
   if (!Number.isFinite(numeric) || numeric < 0) return null;
   return numeric;

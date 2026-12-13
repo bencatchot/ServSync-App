@@ -41,6 +41,7 @@ export function ContractorFinancialsDashboard({
   onViewDrafts,
   onViewOpen,
   onViewClosed,
+  onViewExpenses,
 }: {
   invoices: Invoice[];
   attentionCount: number;
@@ -50,6 +51,7 @@ export function ContractorFinancialsDashboard({
   onViewDrafts: () => void;
   onViewOpen: () => void;
   onViewClosed: () => void;
+  onViewExpenses?: () => void;
 }) {
   const openCount = invoices.filter(isOpenInvoice).length;
   const closedCount = invoices.filter(invoice => ['paid', 'void'].includes(invoice.status)).length;
@@ -68,6 +70,9 @@ export function ContractorFinancialsDashboard({
           <FinancialTile testId="contractor-financials-summary-closed" label="Paid / Closed" count={closedCount} helper="Paid and void Invoice history" onClick={onViewClosed} />
         </div>
       </section>
+      {onViewExpenses && <button type="button" onClick={onViewExpenses} className="min-h-11 rounded-lg border border-slate-200 bg-white px-4 py-3 text-left">
+        <span className="block font-bold">Expenses</span><span className="text-sm text-slate-600">Private job and estimate costs and receipt photos</span>
+      </button>}
       {canCreateInvoice ? (
         <button type="button" onClick={onCreateInvoice} data-testid="contractor-financials-create-invoice" className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-bold text-white hover:bg-blue-700">
           <FilePlus2 size={17} /> Create Invoice Draft

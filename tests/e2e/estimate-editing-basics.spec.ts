@@ -71,7 +71,11 @@ test.describe('Estimate Editing Basics polish', () => {
     expect(handlerSource).toContain('setEstimateLineFocusId(duplicateLine.id)');
 
     const rowSource = workComposerLineItemRowSource();
-    expect(rowSource).toContain("itemLabel === 'estimate' && onDuplicate");
+    expect(rowSource).toContain("(pricing || itemLabel === 'estimate') && onDuplicate");
+    const plan = sourceFile('src/features/drafts/ContractorDraftComposer.tsx');
+    expect(plan).toContain('onDuplicate={pricing && draft.line_items.length');
+    expect(plan).toContain('const copy = duplicateWorkComposerLineDraft(line);');
+    expect(plan).toContain('focusAddedLine(copy.id)');
     expect(rowSource).toContain('aria-label={`Duplicate estimate line item ${index + 1}`}');
     expect(rowSource).toContain('<Copy size={15} />');
     expect(rowSource).toContain('actionButtons');
@@ -79,7 +83,7 @@ test.describe('Estimate Editing Basics polish', () => {
     expect(editorSource).toContain('onDuplicate={onDuplicate}');
   });
 
-  test('estimate-only boundary leaves invoice line editor calls without duplicate controls', () => {
+  test('estimate and planning duplication leaves invoice line editor calls without duplicate controls', () => {
     const source = appSource();
     const estimateComposerSource = sourceBetween(
       source,
