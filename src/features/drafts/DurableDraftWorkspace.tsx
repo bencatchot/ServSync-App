@@ -89,6 +89,7 @@ import {
 
 type DurableDraftWorkspaceProps = {
   documentTools?: DocumentTools;
+  renderPlanningExpenses?: (draftId: string) => ReactNode;
   onJobCreated?: (created: { draft: DurableDraftListPresentation; subject: DurableDraftCanonicalState['draft']['subject'] }) => void;
   previewBusinessName?: string;
   previewBusinessLogoUrl?: string;
@@ -284,7 +285,7 @@ function durableDraftRowsAfterLaunchRefresh(
 }
 
 export function DurableDraftWorkspace({
-  onJobCreated, documentTools,
+  renderPlanningExpenses, onJobCreated, documentTools,
   previewBusinessName, previewBusinessLogoUrl, onEstimatePreview,
   client,
   mode,
@@ -1887,6 +1888,7 @@ export function DurableDraftWorkspace({
       {target?.kind === 'new' && target.practiceHandoff && !canonical?.draft.draftId && <p className="rounded-xl bg-amber-50 p-3 text-sm">New unsaved Draft copied from Practice. Choose a real customer and Save Draft. Until then, leaving or reloading this editor discards changes made here; Practice can reopen the original transferred copy. After a save starts, check Work for the result before retrying. Nothing is sent by saving.</p>}
       <div aria-live="polite" className="sr-only">{saveState === 'saving' ? 'Saving Draft' : launchState.phase === 'preparing' ? 'Preparing launch protection' : launchState.phase === 'launching' ? `Creating ${outputFamilyLabel(outputType)}` : launchState.phase === 'reconciling_consumed' || launchState.phase === 'reconciling_lifecycle' ? 'Refreshing canonical Draft status' : saveState === 'saved' ? 'Draft saved' : saveState === 'failed' ? 'Draft save failed' : ''}</div>
       <ContractorDraftComposer
+        actionBarExtra={canonical?.draft.draftId && renderPlanningExpenses?.(canonical.draft.draftId)}
         jobLabels={Boolean(onJobCreated)}
         pricing={pricing && documentTools ? {
           tools: documentTools,

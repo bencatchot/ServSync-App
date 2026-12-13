@@ -14,6 +14,8 @@ test('web builds require the intended environment and backend, plus existing ses
   const sandbox = 'https://zpzdkoaubyjtsomccxya.supabase.co';
   assert.equal(ownerWorkTarget('production', undefined, live), live);
   assert.equal(ownerWorkTarget('preview', branch, sandbox), sandbox);
+  assert.equal(ownerWorkTarget('preview', 'codex/expense-lifecycle-preview', sandbox), sandbox);
+  assert.equal(ownerWorkTarget('preview', 'codex/expense-lifecycle-preview', live), '');
   assert.equal(ownerWorkTarget('preview', branch, live), '');
   assert.equal(ownerWorkTarget('preview', 'other', sandbox), '');
   assert.equal(ownerWorkTarget('production', branch, sandbox), '');

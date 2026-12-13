@@ -733,10 +733,11 @@ export function ContractorDraftComposer({
           <div>
             <h3 className="text-base font-bold text-slate-950">{workItemsHeading}</h3>
             {pricing && <p className="mt-1 text-sm leading-5 text-slate-700">Price at least one line for an estimate and every line for an invoice. Enter 0 for included work.</p>}
-            {pricing ? <div className="mt-2 grid grid-cols-2 gap-2 max-[350px]:[&>button]:text-xs sm:flex sm:flex-wrap sm:items-center" role="group" aria-label="Line item tools">
+            {pricing ? <div className="mt-2 grid grid-cols-2 gap-2 max-[350px]:[&>button]:text-xs sm:flex sm:flex-wrap sm:items-center" role="group" aria-label={actionBarExtra ? 'Line item tools and expenses' : 'Line item tools'}>
               <button type="button" onClick={addLine} {...addLineTouch} className="inline-flex min-h-11 items-center justify-center gap-1 rounded-lg bg-blue-600 px-1 text-sm font-semibold text-white sm:px-2.5"><Plus size={14}/>Add blank line</button>
               {canViewPriceBook && <button type="button" onClick={() => setBookOpen(true)} className="min-h-11 rounded-lg border border-blue-200 bg-white px-2 text-sm font-semibold text-blue-700">Price Book</button>}
               <button type="button" onClick={() => { setPendingTemplate(null); setTemplatePickerOpen(true); }} className="min-h-11 rounded-lg border border-blue-200 bg-white px-2 text-sm font-semibold text-blue-700">Use template</button>
+              {actionBarExtra}
             </div> : <p className="mt-1 text-xs leading-5 text-slate-500">{workItemsDescription}</p>}
           </div>
         </div>
