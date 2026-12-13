@@ -26,6 +26,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent, ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { Analytics } from '@vercel/analytics/react';
+import { AuthHeading, SignupGuidance } from './features/landing/AuthHeading';
 import LandingPage from './features/landing/LandingPage';
 import {
   AlertTriangle,
@@ -86,6 +87,7 @@ import { isExactMissingEstimateSendRpcError } from './features/estimates/estimat
 import {
   APP_ROUTE_NAMES,
   appHashRoute,
+  publicLoginHref,
   appRouteUrl,
   contractorProfileUrl,
   contractorTeamInviteUrl,
@@ -5402,7 +5404,7 @@ function PermissionSharingExplanation() {
   );
 }
 
-function TrustSafetyPublicPage() {
+function TrustSafetyPublicPage({ signedIn = false }: { signedIn?: boolean }) {
   const sections = [
     {
       title: 'Homeowners stay in control',
@@ -5431,14 +5433,20 @@ function TrustSafetyPublicPage() {
           ServSync helps homeowners and contractors organize work together, while keeping homeowner sharing and contractor access boundaries clear.
           This page is not a compliance certification, background check program, or credential verification program.
         </p>
-        <div className="mt-4 flex flex-wrap gap-2">
-          <button type="button" onClick={() => updateRoute('homeowner')} className={buttonClass('primary')}>
-            I'm a homeowner <ArrowRight size={16} />
-          </button>
-          <button type="button" onClick={() => updateRoute('contractor')} className={buttonClass('secondary')}>
-            I'm a contractor <ArrowRight size={16} />
-          </button>
-        </div>
+        {signedIn ? (
+          <div className="mt-4 flex flex-wrap gap-2">
+            <button type="button" onClick={() => updateRoute('homeowner')} className={buttonClass('primary')}>
+              I'm a homeowner <ArrowRight size={16} />
+            </button>
+            <button type="button" onClick={() => updateRoute('contractor')} className={buttonClass('secondary')}>
+              I'm a contractor <ArrowRight size={16} />
+            </button>
+          </div>
+        ) : (
+          <div className="mt-4">
+            <a href={publicLoginHref} className={buttonClass('primary')}>Log in <ArrowRight size={16} /></a>
+          </div>
+        )}
       </section>
 
       <PermissionSharingExplanation />
@@ -6986,7 +6994,9 @@ function AppContent() {
   }
 
   if (!session) {
-    if (route === 'home') return <LandingPage />;
+    const publicLogin = route === 'home' && query.get('mode') === 'signin';
+
+    if (route === 'home' && !publicLogin) return <LandingPage />;
     return (
       <PublicShell route={route} profile={profile} onSignOut={signOut}>
         {route === 'trust-safety' ? (
@@ -7013,9 +7023,11 @@ function AppContent() {
           />
         ) : (
           <AuthPage
+            key={publicLogin ? 'public-login' : 'role'}
+            publicLogin={publicLogin}
             role={route === 'admin' ? 'platform_admin' : route === 'contractor' ? 'contractor' : 'homeowner'}
-            inviteCode={query.get('invite') || ''}
-            referralCode={query.get('ref') || ''}
+            inviteCode={publicLogin ? '' : query.get('invite') || ''}
+            referralCode={publicLogin ? '' : query.get('ref') || ''}
             initialMode={route === 'admin' ? 'signin' : query.get('mode') === 'signup' ? 'signup' : 'signin'}
             adminSigninOnly={route === 'admin'}
             onAuthed={() => void loadProfile(session)}
@@ -7085,7 +7097,7 @@ function AppContent() {
   if (route === 'trust-safety') {
     return (
       <PublicShell route={route} profile={profile} onSignOut={signOut}>
-        <TrustSafetyPublicPage />
+        <TrustSafetyPublicPage signedIn />
       </PublicShell>
     );
   }
@@ -7165,7 +7177,7 @@ function TopBar({
           </div>
         </button>
         <nav className="hidden items-center gap-2 md:flex">
-          {!profile && (
+          {!profile && route !== 'home' && route !== 'trust-safety' && (
             <>
               <NavButton active={route === 'homeowner'} onClick={() => updateRoute('homeowner')}>Homeowner</NavButton>
               <NavButton active={route === 'contractor'} onClick={() => updateRoute('contractor')}>Contractor</NavButton>
@@ -7183,7 +7195,7 @@ function TopBar({
                 Logout
               </button>
             </>
-          ) : (
+          ) : route === 'home' || route === 'trust-safety' ? null : (
             <button type="button" onClick={() => updateRoute('contractor')} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#0078FF] px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-[#005FD6]">
               Sign in
             </button>
@@ -7620,7 +7632,8 @@ function PasswordResetUpdatePage({
 }
 
 function AuthPage({
-  role,
+  publicLogin = false,
+  role: entryRole,
   inviteCode,
   referralCode,
   initialMode,
@@ -7631,6 +7644,7 @@ function AuthPage({
   inviteCode: string;
   referralCode: string;
   initialMode: 'signin' | 'signup';
+  publicLogin?: boolean;
   adminSigninOnly?: boolean;
   onAuthed: () => void;
 }) {
@@ -7642,6 +7656,11 @@ function AuthPage({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [signupConfirmation, setSignupConfirmation] = useState<{ email: string; nextStepHint?: string } | null>(null);
+  const [resetPortal, setResetPortal] = useState<'homeowner' | 'contractor' | ''>('');
+  // Recovery keeps the existing portal-specific return link. Sign-in itself uses the saved profile.
+  const sharedReset = publicLogin && mode === 'reset';
+  const role = sharedReset && resetPortal ? resetPortal : entryRole;
+  const needsResetPortal = sharedReset && !resetPortal;
   const signupRole: Exclude<UserRole, 'platform_admin'> = role === 'contractor' ? 'contractor' : 'homeowner';
 
   const submit = async () => {
@@ -7651,6 +7670,10 @@ function AuthPage({
     setSignupConfirmation(null);
     try {
       if (mode === 'reset') {
+        if (needsResetPortal) {
+          setMessage('Choose your account type for the password reset link.');
+          return;
+        }
         await supabase.auth.resetPasswordForEmail(email, {
           redirectTo: passwordResetRedirectTo(role),
         });
@@ -7713,41 +7736,11 @@ function AuthPage({
     if (!busy && email && (mode === 'reset' || password)) void submit();
   };
 
-  const signupGuidance = role === 'contractor'
-    ? [
-      'Try a sample estimate or start with your own work.',
-      'Add your business name for customer documents; polish your profile later.',
-      'Save a Draft, review the customer preview, and send only when you choose.',
-    ]
-    : [
-      'Add your home profile and key property details.',
-      'Upload documents or photos you want stored with your home record.',
-      'Find contractors, request service, review estimates, and view invoices.',
-    ];
-
   return (
     <div className="mx-auto max-w-xl">
       <div className="rounded-3xl border border-[#E1E3E7] bg-white p-6 shadow-sm">
         <div className="mb-6">
-          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#0078FF]">{ROLE_LABEL[role]}</p>
-          <h1 className="mt-2 text-3xl font-bold text-[#02132D]">
-            {mode === 'reset'
-              ? 'Reset your password'
-              : mode === 'signin'
-              ? 'Sign in'
-              : role === 'contractor'
-                ? 'Create free contractor account'
-                : 'Create homeowner account'}
-          </h1>
-          <p className="mt-2 text-sm leading-6 text-[#223D67]">
-            {mode === 'reset'
-              ? 'Enter the email address for your ServSync account and we’ll send instructions to reset your password.'
-              : role === 'contractor'
-              ? 'Manage service jobs, inspections, estimates, invoices, reports, and homeowner-initiated requests.'
-              : role === 'platform_admin'
-                ? 'Sign in with an existing ServSync admin account. Admin profiles are created manually.'
-              : 'Organize your home, connect with local contractors, request service, and keep records together.'}
-          </p>
+          <AuthHeading mode={mode} publicLogin={publicLogin} role={role} roleLabel={ROLE_LABEL[role]} />
           {mode === 'signup' && role === 'contractor' && <p className="mt-3 rounded-xl bg-emerald-50 p-3 text-sm font-semibold text-emerald-800">Currently free during beta. No credit card required. Any future paid plans will be explained before you choose one.</p>}
           {inviteCode && (
             <p className="mt-2 rounded-xl border border-[#E1E3E7] bg-[#F7F9FC] px-3 py-2 text-sm font-medium text-[#223D67]">
@@ -7759,14 +7752,7 @@ function AuthPage({
               Referral code detected. ServSync will record who referred you after signup.
             </p>
           )}
-          {mode === 'signup' && (
-            <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50 p-3">
-              <p className="text-xs font-bold uppercase tracking-[0.14em] text-blue-700">After signup</p>
-              <ul className="mt-2 space-y-1 text-sm leading-5 text-blue-950">
-                {signupGuidance.map(item => <li key={item}>- {item}</li>)}
-              </ul>
-            </div>
-          )}
+          {mode === 'signup' && <SignupGuidance role={role} />}
         </div>
         <form
           className="space-y-4"
@@ -7775,6 +7761,15 @@ function AuthPage({
             if (!busy && email && (mode === 'reset' || password)) void submit();
           }}
         >
+          {sharedReset && (
+            <Field label="Account type for the reset link">
+              <select required className={inputClass()} value={resetPortal} onChange={event => setResetPortal(event.target.value as typeof resetPortal)}>
+                <option value="">Choose account type</option>
+                <option value="homeowner">Homeowner</option>
+                <option value="contractor">Contractor</option>
+              </select>
+            </Field>
+          )}
           {mode === 'signup' && (
             <Field label="Full name">
               <input className={inputClass()} value={fullName} onChange={event => setFullName(event.target.value)} onKeyDown={submitOnEnter} />
@@ -7812,7 +7807,7 @@ function AuthPage({
               </span>
             </label>
           )}
-          <button type="submit" disabled={busy || !email || (mode !== 'reset' && !password) || (mode === 'signup' && !acceptedLegal)} className={buttonClass('primary')}>
+          <button type="submit" disabled={busy || !email || needsResetPortal || (mode !== 'reset' && !password) || (mode === 'signup' && !acceptedLegal)} className={buttonClass('primary')}>
             <KeyRound size={16} />
             {busy
               ? 'Working...'
@@ -7840,8 +7835,13 @@ function AuthPage({
             Forgot password?
           </button>
         )}
-        <LegalLinks contractor={role === 'contractor'} className="mt-4 text-slate-400" />
-        {!adminSigninOnly && (
+        <LegalLinks contractor={publicLogin || role === 'contractor'} className="mt-4 text-slate-400" />
+        {publicLogin && mode === 'signin' && (
+          <a href={appHashRoute('home', { section: 'get-started' })} className="mt-6 block border-t border-[#E1E3E7] pt-4 text-sm font-semibold text-[#0078FF]">
+            Need an account? Choose an account type
+          </a>
+        )}
+        {!adminSigninOnly && !publicLogin && (
           <div className="mt-6 border-t border-[#E1E3E7] pt-4">
             <button
               type="button"
@@ -7858,7 +7858,7 @@ function AuthPage({
             </button>
           </div>
         )}
-        {adminSigninOnly && mode === 'reset' && (
+        {(adminSigninOnly || publicLogin) && mode === 'reset' && (
           <div className="mt-6 border-t border-[#E1E3E7] pt-4">
             <button
               type="button"

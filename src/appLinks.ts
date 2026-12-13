@@ -47,6 +47,8 @@ export function appHashRoute(route: AppRouteName, query: AppRouteQuery = {}) {
   return `#/${route}${queryString ? `?${queryString}` : ''}`;
 }
 
+export const publicLoginHref = appHashRoute('home', { mode: 'signin' });
+
 export function appRouteUrl(route: AppRouteName, query: AppRouteQuery = {}, location?: AppLocationLike) {
   return `${appWebBaseUrl(location ?? currentBrowserLocation())}${appHashRoute(route, query)}`;
 }
