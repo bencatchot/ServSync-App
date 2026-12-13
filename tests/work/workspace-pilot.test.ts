@@ -1,20 +1,36 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { ownerWorkTarget } from '../../config/ownerWorkTarget';
 import test from 'node:test';
-import { canOpenOwnerWorkspace, sandboxPilotMode } from '../../src/features/work/workspacePilot';
+import { canOpenOwnerWorkspace, ownerWorkspaceMode } from '../../src/features/work/workspacePilot';
 import { contractorEstimateAddress } from '../../src/features/invoices/invoicePdfAddress';
 import type { ContractorConnectedHomeowner, ContractorLocalContact } from '../../src/types';
 
 const a = 'aaaaaaaa-0000-4000-8000-000000000001';
 const b = 'aaaaaaaa-0000-4000-8000-000000000002';
-const digest = createHash('sha256').update('servsync-workspace-sandbox:' + a).digest('hex');
 
-test('workspace activation and rollback are independent of unrelated contractors', async () => {
-  const config = { [digest]: 'workspace' } as const;
-  assert.equal(await sandboxPilotMode(a, config), 'workspace');
-  assert.equal(await sandboxPilotMode(a.toUpperCase(), config), 'workspace');
-  for (const invalid of [b, '', 'not-an-id']) assert.equal(await sandboxPilotMode(invalid, config), 'off');
-  assert.equal(await sandboxPilotMode(a, {}), 'off');
+test('web builds require the intended environment and backend, plus existing session entitlement', () => {
+  const branch = 'codex/core-web-pilot-1213';
+  const live = 'https://uqgtheclhxqlnjpfmheq.supabase.co';
+  const sandbox = 'https://zpzdkoaubyjtsomccxya.supabase.co';
+  assert.equal(ownerWorkTarget('production', undefined, live), live);
+  assert.equal(ownerWorkTarget('preview', branch, sandbox), sandbox);
+  assert.equal(ownerWorkTarget('preview', branch, live), '');
+  assert.equal(ownerWorkTarget('preview', 'other', sandbox), '');
+  assert.equal(ownerWorkTarget('production', branch, sandbox), '');
+  assert.equal(ownerWorkTarget(undefined, branch, live), '');
+  for (const url of [live, sandbox]) {
+    assert.equal(ownerWorkspaceMode(true, url, url), 'workspace');
+    assert.equal(ownerWorkspaceMode(false, url, url), 'off');
+    assert.equal(ownerWorkspaceMode(true, url, ''), 'off');
+  }
+  assert.equal(ownerWorkspaceMode(true, undefined, undefined), 'off');
+  assert.equal(ownerWorkspaceMode(true, sandbox, live), 'off');
+});
+
+test('each eligible owner sees their own workspace without an account list', () => {
+  for (const [id, user] of [[a,b],[b,a]]) {
+    assert.ok(canOpenOwnerWorkspace('workspace', {id, owner_user_id:user}, user, 'owner', {canReadDrafts:true, contractorId:id}));
+  }
 });
 
 test('regular Work PDFs select the saved Rental and never fall back to the first property', () => {

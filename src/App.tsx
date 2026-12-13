@@ -332,7 +332,7 @@ import { DRAFT_JOB_UI_ENABLED } from './features/jobs/draftJobAvailability';
 import { ContractorJobSupplement } from './features/jobs/ContractorJobSupplement';
 import { CONTRACTOR_WORK_UI_ENABLED } from './features/work/contractorWorkAvailability';
 import { ContractorNeedsAttention, ContractorWorkDashboard } from './features/work/ContractorWorkDashboard';
-import { canOpenOwnerWorkspace, useWorkspacePilot } from './features/work/workspacePilot';
+import { canOpenOwnerWorkspace, ownerWorkspaceMode } from './features/work/workspacePilot';
 import { WorkspaceSectionTabs } from './features/navigation/WorkspaceSectionTabs';
 import { ContractorFinancialsDashboard, ContractorFinancialsNeedsAttention } from './features/financials/ContractorFinancialsDashboard';
 import {
@@ -20956,7 +20956,7 @@ function ContractorDashboard({
     validContractorContext: profile.role === 'contractor' && Boolean(contractor?.id),
     demoPresentationActive: SERVSYNC_DEMO_PRESENTATION_MODE,
   });
-  const pilot = useWorkspacePilot(contractor?.id, profile.id, sharedDraftComposerEnabled, configuredSupabaseUrl);
+  const workspaceMode = ownerWorkspaceMode(sharedDraftComposerEnabled, configuredSupabaseUrl, import.meta.env.VITE_OWNER_WORK_BACKEND);
   const [savingDraftJob, setSavingDraftJob] = useState(false);
   const [creatingJobFromDraft, setCreatingJobFromDraft] = useState(false);
   const creatingJobFromDraftRef = useRef(false);
@@ -30358,7 +30358,7 @@ function ContractorDashboard({
   const workspaceEstimate = workLocation && estimates.find(e=>e.id===editingEstimateId && e.contractor_id===contractor?.id);
   const workOwner = [profile.id,contractor?.id,currentContractorTeamRole].join(':');
   const previewAllowed = canOpenOwnerWorkspace(
-    pilot, contractor, profile.id, currentContractorTeamRole, effectiveDurableDraftCapabilities,
+    workspaceMode, contractor, profile.id, currentContractorTeamRole, effectiveDurableDraftCapabilities,
   );
   const workspace = previewAllowed && workLocation?.owner === workOwner ? workLocation : null;
   const returnToWorkspace = (selected = workspace?.selected ?? '') => {
@@ -37313,7 +37313,7 @@ function ContractorDashboard({
               })()}
 
               {contractorTab === 'work' && contractorWorkView === 'overview' && previewAllowed && !workspace &&
-                <button type="button" className={buttonClass('secondary')} onClick={()=>setWorkLocation({owner:workOwner,selected:'',search:'',attention:false})}>Job workspace preview</button>}
+                <button type="button" className={buttonClass('secondary')} onClick={()=>setWorkLocation({owner:workOwner,selected:'',search:'',attention:false})}>Job workspace</button>}
               {contractorTab === 'work' && contractorWorkView === 'overview' && (
                 workspace && supabase && contractor ? <JobWorkspace key={workOwner} client={supabase} contractor={contractor}
                   manager billing={canManageFinancialActions}
