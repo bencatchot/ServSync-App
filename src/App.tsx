@@ -4,6 +4,10 @@ import { DeletionAvailabilityNotice } from './features/privacy/DeletionAvailabil
 import { SERVSYNC_POLICY_PAGES as LEGAL_PAGES, SERVSYNC_POLICY_OPERATOR, SERVSYNC_SUPPORT_EMAIL, policyEffectiveDate } from './features/privacy/servsyncLaunchPolicy';
 import { PolicySignupAcknowledgment } from './features/privacy/PolicySignupAcknowledgment';
 import { estimateActivityEvents, invoiceActivityEvents } from './features/work/documentActivity';
+import { PricingExpenseAction } from './features/expenses/DurableExpenseDrawer';
+import { createPrivateExpenseRenderer, useExpenseEnrollment, canManagePrivateExpenses } from './features/expenses/mountPrivateExpenses';
+import { ExpenseWorkspace } from './features/expenses/ExpenseWorkspace';
+import { WorkPricingTools } from './features/work/WorkPricingTools';
 import { JobWorkspace, JobEditorHeader, SavedDocumentTools, SavedInvoiceTools, type WorkLocation } from './features/work/JobWorkspace';
 import { InvoicePropertyField } from './features/invoices/InvoicePropertyField';
 import type { InvoicePdfContext } from './utils/pdfDocuments';
@@ -20957,6 +20961,7 @@ function ContractorDashboard({
     demoPresentationActive: SERVSYNC_DEMO_PRESENTATION_MODE,
   });
   const workspaceMode = ownerWorkspaceMode(sharedDraftComposerEnabled, configuredSupabaseUrl, import.meta.env.VITE_OWNER_WORK_BACKEND);
+  const ledgerEnabled = useExpenseEnrollment(supabase, configuredSupabaseUrl, contractor?.id, profile.id);
   const [savingDraftJob, setSavingDraftJob] = useState(false);
   const [creatingJobFromDraft, setCreatingJobFromDraft] = useState(false);
   const creatingJobFromDraftRef = useRef(false);
@@ -27845,7 +27850,7 @@ function ContractorDashboard({
     setEditingInvoiceId(null);
     setInspectionView('list');
     setContractorInvoiceRecordStatusFilter('all');
-    setContractorFinancialsViewAndScroll(tab === 'overview' ? 'overview' : 'open_invoices');
+    setContractorFinancialsViewAndScroll(tab === 'expenses' ? 'expenses' : tab === 'overview' ? 'overview' : 'open_invoices');
   };
   const canManageContractorCustomers = canManageContractorCustomersUi(contractorDraft, teamAccess, profile.id);
   const canCreateContractorLocalCustomers = canCreateContractorLocalCustomersUi(contractorDraft, teamAccess, profile.id);
@@ -30354,6 +30359,8 @@ function ContractorDashboard({
   const canUseInvoiceDraftPriceBook = priceBookAccess.canView && effectiveDurableDraftCapabilities.canLaunchInvoice;
   const currentContractorTeamMember = teamAccess?.members.find(member => member.user_id === profile.id && member.status === 'active') ?? null;
   const currentContractorTeamRole = contractorDraft.owner_user_id === profile.id ? 'owner' : currentContractorTeamMember?.role ?? null;
+  const canViewPrivateExpenses = ledgerEnabled && canManagePrivateExpenses(currentContractorTeamRole);
+  const canReadPlanningCosts = effectiveDurableDraftCapabilities.canReadDrafts && effectiveDurableDraftCapabilities.contractorId === contractor?.id;
   const documentContext = contractor && {contractor,connections,locals:localCustomerContext,logo:contractorLogoUrl(contractor.logo_url)};
   const workspaceEstimate = workLocation && estimates.find(e=>e.id===editingEstimateId && e.contractor_id===contractor?.id);
   const workOwner = [profile.id,contractor?.id,currentContractorTeamRole].join(':');
@@ -30375,6 +30382,7 @@ function ContractorDashboard({
     setDurableDraftOpenTarget(null);
     returnToWorkspace(output.type + ':' + output.id);
   };
+  const renderPrivateExpenses = createPrivateExpenseRenderer(ledgerEnabled ? supabase : null, contractor?.id, profile.id, currentContractorTeamRole, configuredSupabaseUrl, workspace?.editor?.recoveryAliases);
   const canManageMarketing = CONTRACTOR_MARKETING_UI_ENABLED && (
     currentContractorTeamRole === 'owner'
     || currentContractorTeamRole === 'admin'
@@ -36873,6 +36881,7 @@ function ContractorDashboard({
                                             <p className="text-xl font-bold text-slate-950">${(estimate.total_cents / 100).toFixed(2)}</p>
                                           </div>
                                           {!isInvoiceWorkspaceTab && <LifecycleNextStep step={estimateNextStep} state={`${estimate.status}-estimate`} />}
+                                          {!isInvoiceWorkspaceTab && renderPrivateExpenses('estimate',estimate.id,estimate.contractor_id)}
                                           {hasPaymentScheduleRows && renderContractorEstimatePaymentScheduleSection(estimate, scheduleRows)}
                                           {!SERVSYNC_DEMO_PRESENTATION_MODE
                                             && supabase
@@ -37290,6 +37299,7 @@ function ContractorDashboard({
                   ? [
                       { id: 'overview', label: 'Overview', helper: 'Billing summary', mobileClassName: 'col-span-3' },
                       { id: 'invoices', label: 'Invoices', helper: `${openInvoiceRecords.length} open`, mobileClassName: 'col-span-3' },
+                      ...(canViewPrivateExpenses ? [{ id: 'expenses', label: 'Expenses', helper: 'Private costs and receipts', mobileClassName: 'col-span-6' }] : []),
                     ]
                   : [
                       { id: 'overview', label: 'Overview', helper: 'Summary and next actions', mobileClassName: 'col-span-2' },
@@ -37317,6 +37327,7 @@ function ContractorDashboard({
               {contractorTab === 'work' && contractorWorkView === 'overview' && (
                 workspace && supabase && contractor ? <JobWorkspace key={workOwner} client={supabase} contractor={contractor}
                   manager billing={canManageFinancialActions}
+                  renderExpenses={renderPrivateExpenses}
                   capabilities={effectiveDurableDraftCapabilities} jobs={inspections} estimates={estimates} invoices={invoices}
                   items={jobWorkItemsByJobId} logo={contractorLogoUrl(contractor.logo_url)} connections={connections} locals={localCustomerContext}
                   location={workspace} navigate={setWorkLocation} start={()=>startCleanDraftJobComposer()}
@@ -37367,6 +37378,7 @@ function ContractorDashboard({
 
               {contractorTab === 'financials' && contractorFinancialsView === 'overview' && (
                 <ContractorFinancialsDashboard
+                  onViewExpenses={canViewPrivateExpenses ? () => openContractorFinancialsHeaderTab('expenses') : undefined}
                   invoices={invoices}
                   attentionCount={contractorFinancialsNeedsAttentionCount}
                   canCreateInvoice={durableDraftInvoiceLaunchAvailable}
@@ -37378,6 +37390,7 @@ function ContractorDashboard({
                 />
               )}
 
+              {contractorTab === 'financials' && contractorFinancialsView === 'expenses' && canViewPrivateExpenses && contractor && <ExpenseWorkspace key={workOwner} planningClient={canReadPlanningCosts ? supabase : null} contractorId={contractor.id} estimates={estimates} jobs={inspections} renderExpenses={renderPrivateExpenses} />}
               {contractorTab === 'work' && contractorWorkView === 'drafts' && sharedDraftComposerEnabled && supabase ? (
                 <section data-testid="contractor-jobs-drafts-destination" className="space-y-4 rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -37573,63 +37586,23 @@ function ContractorDashboard({
                     </div>
                   </div>
 
-                  <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3">
-                    <div className="mb-2 flex items-center gap-2">
-                      <ClipboardList size={16} className="text-blue-700" />
-                      <h3 className="text-sm font-bold text-slate-950">Templates & pricing</h3>
-                    </div>
-                    <div data-testid="contractor-jobs-overview-tools-list" className="space-y-2 md:grid md:grid-cols-3 md:gap-2 md:space-y-0">
-                      {([
-                        {
-                          id: 'templates',
-                          label: 'Templates',
-                          value: String(contractorScopedInspectionTemplates.length + estimateTemplates.length),
-                          helper: 'Saved work templates and inspection checklists',
-                          icon: <ClipboardList size={15} />,
-                          onClick: () => {
-                            setContractorTab('work');
-                            setContractorWorkViewAndScroll('templates');
-                            setInspectionView('list');
-                            setShowTemplateLibrary(true);
-                          },
-                        },
-                        {
-                          id: 'custom_pricing',
-                          label: 'Price Book',
-                          value: String(activeContractorPriceBookItems.length),
-                          helper: 'Reusable pricing library',
-                          icon: <Receipt size={15} />,
-                          onClick: () => {
-                            setContractorTab('work');
-                            setContractorWorkViewAndScroll('custom_pricing');
-                            setInspectionView('list');
-                          },
-                        },
-                        {
-                          id: 'service_agreements',
-                          label: 'Service Plans',
-                          value: String(activeServiceAgreementTemplates.length),
-                          helper: 'Plan templates and homeowner offers',
-                          icon: <ClipboardList size={15} />,
-                          onClick: openContractorServicePlans,
-                        },
-                      ] as Array<{ id: ContractorWorkView; label: string; value: string; helper: string; icon: React.ReactNode; onClick: () => void }>).map(item => (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={item.onClick}
-                          className="relative flex w-full items-center gap-3 rounded-xl border border-slate-200 bg-white p-2.5 text-left text-slate-950 transition hover:border-blue-300 hover:bg-blue-50 sm:p-3 md:block"
-                        >
-                          <span className="shrink-0 rounded-lg bg-slate-100 p-1.5 text-slate-600 md:inline-flex">{item.icon}</span>
-                          <span className="min-w-0 flex-1 md:mt-2 md:block md:pr-10">
-                            <span className="block break-words text-[11px] font-bold uppercase leading-4 tracking-[0.06em] text-slate-600 sm:text-xs sm:leading-5">{item.label}</span>
-                            <span className="mt-0.5 block line-clamp-2 break-words text-[11px] leading-4 text-slate-500 sm:text-xs sm:leading-5 md:mt-1">{item.helper}</span>
-                          </span>
-                          <span className="shrink-0 text-base font-bold sm:text-lg md:absolute md:right-3 md:top-3">{item.value}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
+                  <WorkPricingTools
+                    templateCount={contractorScopedInspectionTemplates.length + estimateTemplates.length}
+                    priceCount={activeContractorPriceBookItems.length}
+                    planCount={activeServiceAgreementTemplates.length}
+                    openTemplates={() => {
+                      setContractorTab('work');
+                      setContractorWorkViewAndScroll('templates');
+                      setInspectionView('list');
+                      setShowTemplateLibrary(true);
+                    }}
+                    openPrices={() => {
+                      setContractorTab('work');
+                      setContractorWorkViewAndScroll('custom_pricing');
+                      setInspectionView('list');
+                    }}
+                    openPlans={openContractorServicePlans}
+                  />
                 </div>
               </section>
               )}
@@ -37970,7 +37943,9 @@ function ContractorDashboard({
                         <div className="mt-4">
                           {renderEstimatePaymentScheduleEditor()}
                         </div>
-                        {workspace && workspaceEstimate && documentContext && <SavedDocumentTools doc={workspaceEstimate} context={documentContext} />}
+                        {workspace && workspaceEstimate && documentContext && <SavedDocumentTools doc={workspaceEstimate} context={documentContext}>
+                          {renderPrivateExpenses('estimate',workspaceEstimate.id,workspaceEstimate.contractor_id)}
+                        </SavedDocumentTools>}
                         <div className="mt-4 flex flex-wrap gap-2">
                           <button type="button" onClick={() => void saveEstimateDraft(selectedJobsSubject)} disabled={savingEstimate} className={buttonClass('primary')}>
                             <Receipt size={15} />
@@ -38153,8 +38128,8 @@ function ContractorDashboard({
                         </div>
 
                         {workspace && documentContext && <SavedInvoiceTools context={documentContext}
-                          invoices={invoices} editingInvoiceId={editingInvoiceId} invoiceDraft={invoiceDraft}
-                          operationalInspections={operationalInspections} estimates={estimates} />}
+                          workspace={workspace} invoices={invoices} editingInvoiceId={editingInvoiceId} invoiceDraft={invoiceDraft}
+                          operationalInspections={operationalInspections} estimates={estimates} renderPrivateExpenses={renderPrivateExpenses} />}
                         {!workspace && !invoiceDraftCanSendToHomeowner && (
                           <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
                             Save this invoice as a draft now. Connect this customer before sending it through the customer portal.
@@ -38932,6 +38907,7 @@ function ContractorDashboard({
                                 <p className="text-xl font-bold text-slate-950">${(estimate.total_cents / 100).toFixed(2)}</p>
                               </div>
                               {!isInvoice && <LifecycleNextStep step={estimateNextStep} state={`${estimate.status}-estimate`} />}
+                              {!isInvoice && renderPrivateExpenses('estimate',estimate.id,estimate.contractor_id)}
                               {hasPaymentScheduleRows && renderContractorEstimatePaymentScheduleSection(estimate, scheduleRows, { mobile: true })}
                               {!SERVSYNC_DEMO_PRESENTATION_MODE
                                 && supabase
@@ -40526,6 +40502,8 @@ function ContractorDashboard({
                   onRefreshCapabilities={refreshEffectiveDurableDraftCapabilities}
                   onLoadOutput={loadDurableDraftOutput}
                   documentTools={workspace ? {reload: loadContractor, renderSchedule: renderEstimatePaymentScheduleEditor, billing: canManageFinancialActions} : undefined}
+                  renderPlanningExpenses={workspace && canViewPrivateExpenses && contractor ? id =>
+                    <PricingExpenseAction key={id} client={supabase!} scope={{ kind:'draft', id }} recoveryKey={profile.id + ':' + contractor.id} /> : undefined}
                   onJobCreated={workspace ? ({draft}) => setDurableDraftOpenTarget({kind:'durable', draftId:draft.draftId}) : undefined}
                   onAdoptOutput={workspace ? adoptWorkspaceOutput : adoptDurableDraftOutput}
                 />
@@ -41103,7 +41081,7 @@ function ContractorDashboard({
                 setContractorTab('work');
               }}>← Back to Work</button>
             );
-            const renderJobSupplement = () => <ContractorJobSupplement job={activeInspection} client={supabase} contractorId={contractor?.id} role={currentContractorTeamRole} />;
+            const renderJobSupplement = () => <ContractorJobSupplement job={activeInspection} client={supabase} contractorId={contractor?.id} role={currentContractorTeamRole} renderExpenses={renderPrivateExpenses} />;
             const renderJobCardHeader = () => (
               <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
                 <div className="border-b border-slate-100 bg-slate-50 px-4 py-3 sm:px-5">
