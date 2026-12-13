@@ -22,6 +22,7 @@ type WritingAssistInputProps = {
 };
 
 type WorkComposerLineItemRowProps = {
+  pricing?: boolean;
   hidePrivateDetails?: boolean;
   line: WorkComposerLineDraft;
   index: number;
@@ -72,6 +73,7 @@ export function WorkComposerLineItemRow({
   laborMode,
   compactAdvanced = false,
   draftLayout = false,
+  pricing = false,
   isPlaceholder = false,
   advancedDetailsOpen = !compactAdvanced,
   onAdvancedDetailsOpenChange,
@@ -81,7 +83,7 @@ export function WorkComposerLineItemRow({
   writingAssistProps,
 }: WorkComposerLineItemRowProps) {
   const isDraftScope = itemLabel === 'draft job' || itemLabel === 'draft estimate' || itemLabel === 'draft';
-  const { showModelSpec, showSupplyStatus } = workComposerLineItemRowAdvancedVisibility(itemLabel, line);
+  const { showModelSpec, showSupplyStatus } = workComposerLineItemRowAdvancedVisibility(pricing ? 'estimate' : itemLabel, line);
   const sourceNote = line.editor_source_note?.trim();
   const hasSecondaryRow = showModelSpec || showSupplyStatus;
   const showLaborHours = laborMode === 'line_specific' && workComposerLineCanTrackLaborHours(line);
@@ -118,6 +120,7 @@ export function WorkComposerLineItemRow({
         aria-label={`${inputPrefix} line item ${index + 1} quantity`}
         className={INPUT_CLASS}
         type="number"
+        inputMode={pricing ? 'decimal' : undefined}
         min="0"
         step="0.01"
         value={line.quantity}
@@ -140,7 +143,7 @@ export function WorkComposerLineItemRow({
         aria-label={`${inputPrefix} line item ${index + 1} unit price`}
         className={INPUT_CLASS}
         value={line.unit_price}
-        inputMode={hidePrivateDetails ? 'decimal' : undefined}
+        inputMode={hidePrivateDetails || pricing ? 'decimal' : undefined}
         onChange={event => onChange({ unit_price: event.target.value })}
         placeholder="$0.00"
       />
@@ -164,7 +167,7 @@ export function WorkComposerLineItemRow({
       <Trash2 size={15} />
     </button>
   );
-  const duplicateButton = itemLabel === 'estimate' && onDuplicate ? (
+  const duplicateButton = (pricing || itemLabel === 'estimate') && onDuplicate ? (
     <button
       type="button"
       onClick={onDuplicate}

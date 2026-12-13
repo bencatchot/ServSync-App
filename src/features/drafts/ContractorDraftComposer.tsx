@@ -1,4 +1,5 @@
-import { PricingAddress, PricingLine } from '../work/PricingDocument';
+import { PricingFields } from '../work/PricingFields';
+import { adjustments, invoiceSettings, needsDocument, writing } from '../work/pricingModel';
 import { PricingSheet } from '../work/PricingSheet';
 import { PricingActions, type PricingActionsProps } from '../work/PricingActions';
 import { DraftEstimatePreview } from '../onboarding/DraftEstimatePreview';
@@ -11,7 +12,7 @@ import { WorkComposerLineItemRow } from '../work-composer/WorkComposerLineItemRo
 import { useAddedLineFocus, useInvoiceAddLineTouch } from '../work-composer/useAddedLineFocus';
 import { WorkComposerTotalsPanel } from '../work-composer/WorkComposerTotals';
 import type { WorkComposerLineDraft } from '../work-composer/types';
-import { createWorkComposerLineDraft, workComposerDraftFinancialBreakdown } from '../work-composer/workComposerDrafts';
+import { createWorkComposerLineDraft, duplicateWorkComposerLineDraft, workComposerDraftFinancialBreakdown } from '../work-composer/workComposerDrafts';
 import { draftJobTotalsRows } from '../jobs/draftJobMappings';
 import {
   createDraftChecklistSnapshot,
@@ -155,8 +156,7 @@ export function ContractorDraftComposer({
   const templateApplyResetTimer = useRef<number | null>(null);
   const [bookOpen, setBookOpen] = useState(false);
   const documentActions = useRef<HTMLDivElement>(null);
-  const [editingLine, setEditingLine] = useState('');
-  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [saveChoice, setSaveChoice] = useState(false);
   const [notesOpen, setNotesOpen] = useState(Boolean(draft.notes.trim()));
   const [laborSettingsOpen, setLaborSettingsOpen] = useState(!estimatePracticeOnly && Boolean(Number(draft.labor_rate) || Number(draft.job_labor_hours)));
   const laborSettingsRef = useRef<HTMLDetailsElement>(null);
@@ -167,6 +167,8 @@ export function ContractorDraftComposer({
   const selectedPropertyId = draft.subject_type === 'connected' ? draft.home_id : draft.local_home_id;
   const totals = workComposerDraftFinancialBreakdown(draft);
   const totalLabel = formatMoney(totals.subtotalCents);
+  const invoiceTotals = pricing && draft.pricingOptions && invoiceSettings(draft.pricingOptions)
+    ? adjustments(totals.subtotalCents, draft.pricingOptions) : null;
   const hasUnpricedLines = draft.line_items.some(line => !line.unit_price.trim());
   const subjectTypeLocked = Boolean(currentDraftId);
   const isChecklistDraft = draft.work_format === 'inspection_checklist';
@@ -232,13 +234,7 @@ export function ContractorDraftComposer({
   };
 
   const addLine = () => {
-    if (pricing && !draft.line_items.length) {
-      setEditingLine(starterLine.id);
-      focusAddedLine(starterLine.id);
-      return;
-    }
     const line = createWorkComposerLineDraft();
-    if (pricing) setEditingLine(line.id);
     if (isInvoiceIntent || pricing) focusAddedLine(line.id);
     onChange({
       ...draft,
@@ -248,7 +244,6 @@ export function ContractorDraftComposer({
 
   const addPriceBookLines = (lines: WorkComposerLineDraft[]) => {
     if (lines.length === 0) return;
-    if (pricing) setEditingLine('');
     onChange({
       ...draft,
       line_items: [...draft.line_items, ...lines],
@@ -268,7 +263,6 @@ export function ContractorDraftComposer({
   const applyTemplate = (template: EstimateTemplate, mode: SavedWorkTemplateApplyMode) => {
     if (applyingTemplateId || templateSelectionDisabled) return;
     setApplyingTemplateId(template.id);
-    if (pricing) setEditingLine('');
     if (pricing && mode === 'replace') {
       draft.line_items.forEach(line => { if (line.job_work_item_id) onRemovePersistedLine(line.job_work_item_id); });
     }
@@ -441,7 +435,7 @@ export function ContractorDraftComposer({
       <div className="space-y-3">
 
         {!pricing && <div><h3 className="text-base font-bold text-slate-950">{estimatePracticeOnly ? '1. Describe the work' : '1. Customer & work'}</h3><p className="mt-1 text-sm text-slate-500">{estimatePracticeOnly ? 'Fictional Customer · Fictional property' : 'Start with the work you have in mind. Choose a customer before saving this Draft.'}</p></div>}
-      {!estimatePracticeOnly && <div className={pricing ? 'grid gap-3' : 'grid gap-3 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] md:items-end'}>
+      {!estimatePracticeOnly && <div className={pricing ? 'grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:items-end' : 'grid gap-3 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] md:items-end'}>
         <DraftCustomerCombobox
           testId="durable-draft-customer"
           options={customerOptions}
@@ -484,13 +478,13 @@ export function ContractorDraftComposer({
         ))}
       </div>}
       {customerCreationPanel}
-      {subjectTypeLocked && !estimatePracticeOnly ? (
+      {subjectTypeLocked && !estimatePracticeOnly && !pricing ? (
         <p className="text-xs font-medium text-slate-500">
           This saved Draft keeps its original customer type. You can choose another customer of the same type.
         </p>
       ) : null}
 
-      <div className="grid gap-3">
+      {!pricing && <div className="grid gap-3">
         {composerField(jobLabels ? 'Job title' : 'What needs doing?', (
           <input
             className={fieldClass()}
@@ -500,11 +494,11 @@ export function ContractorDraftComposer({
             placeholder="e.g. Kitchen faucet replacement"
           />
         ))}
-      </div>
+      </div>}
 
       {composerField(pricing ? 'Scope of work' : jobLabels ? 'What needs doing?' : 'Scope / description', (
-        <textarea aria-label={pricing ? 'Scope of work' : undefined}
-          className={`${fieldClass()} min-h-[110px] resize-y`}
+        <textarea {...(pricing ? writing : {})} aria-label={pricing ? 'Scope of work' : undefined}
+          className={fieldClass() + (pricing ? ' min-h-20 resize-y' : ' min-h-[110px] resize-y')}
           value={draft.scope}
           onChange={event => onChange({ ...draft, scope: event.target.value })}
           placeholder="Describe the work to perform, materials to use, or customer expectations."
@@ -531,7 +525,7 @@ export function ContractorDraftComposer({
 
         </div>
       </details>}
-        {pricing && workFormat}
+        {pricing && <details><summary className="cursor-pointer py-2 text-sm font-semibold text-slate-600">Inspection checklist</summary>{needsDocument(draft) ? <p>Save your document settings in a draft before switching work format.</p> : workFormat}</details>}
       </div>
   );
 
@@ -550,7 +544,7 @@ export function ContractorDraftComposer({
         {pricing ? actionBarExtra : <div className="flex min-w-0 flex-col gap-0.5 text-sm">
           {estimatePracticeOnly && <span className="text-xs font-bold text-amber-800">Practice only · Nothing is sent</span>}
           <span className="text-xs text-slate-600">{isChecklistDraft ? 'Inspection Checklist' : totalsTitle}</span>
-          {!isChecklistDraft ? <strong className="text-slate-950">{totalLabel}</strong> : null}
+          {!isChecklistDraft ? <strong className="text-slate-950">{invoiceTotals && <span className="text-sm font-normal">Subtotal </span>}{totalLabel}</strong> : null}
         </div>}
         {!pricing && !isChecklistDraft && (hasUnpricedLines || (showEstimateLaborControls && totals.missingLaborRate)) ? <p className="w-full text-xs font-medium text-amber-800">Total excludes items or labor still needing a price.</p> : null}
         <div className={estimatePracticeOnly ? "flex w-full items-center gap-2 sm:w-auto" : "flex flex-wrap items-center gap-2"}>
@@ -560,7 +554,7 @@ export function ContractorDraftComposer({
             {launchBusy ? 'Working…' : launchRecoveryLabel ?? launchLabel}
           </button>
         ) : null}
-        <button type="button" onClick={onSave} disabled={!canSave || saving || interactionDisabled} className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-blue-200 bg-white px-4 py-2 text-sm font-bold text-blue-700 shadow-sm hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50">
+        <button type="button" onClick={() => pricing && needsDocument(draft) ? setSaveChoice(true) : onSave()} disabled={!canSave || saving || interactionDisabled} className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-blue-200 bg-white px-4 py-2 text-sm font-bold text-blue-700 shadow-sm hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50">
           {!pricing && <Save size={16} />}
           {saving ? 'Saving...' : practiceMode ? 'Save practice in this tab' : pricing ? 'Save' : 'Save Draft'}
         </button>
@@ -584,27 +578,14 @@ export function ContractorDraftComposer({
           <span className="rounded-full bg-white/20 px-2 py-1 text-xs font-semibold">Draft</span>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
-          <h3 ref={jobHeading} tabIndex={-1} className="min-w-0 flex-1 basis-36 text-lg font-bold text-slate-950 outline-none">{draft.title || 'Job title'}</h3>
+          <h3 ref={jobHeading} tabIndex={-1} className="min-w-0 flex-1 basis-36 outline-none">
+            <input className="min-h-11 w-full rounded-lg border border-slate-200 px-2 text-lg font-bold text-slate-950" aria-label="Job title"
+              value={draft.title} placeholder="Job title" onChange={event => onChange({ ...draft, title: event.target.value })}/>
+          </h3>
           <strong className="text-lg tabular-nums text-slate-950">{totalLabel}</strong>
         </div>
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0 text-sm text-slate-800">
-            <h4 className="mb-1 font-semibold">Customer</h4>
-            <p>{!selectedCustomer || selectedCustomer.savedFallback ? 'Select customer' : selectedCustomer.label}</p>
-            {selectedCustomer && !selectedCustomer.savedFallback && selectedPropertyId &&
-              <PricingAddress key={JSON.stringify([currentDraftId, selectedCustomerKey, selectedPropertyId])} read={pricing.service} />}
-          </div>
-          <button type="button" className="min-h-11 shrink-0 text-sm font-semibold text-blue-700" onClick={() => setDetailsOpen(true)}>Edit details</button>
-        </div>
-        <div><h4 className="mb-1 text-sm font-semibold text-slate-900">Scope of work</h4>
-          {draft.scope.trim() ? <p className="whitespace-pre-wrap text-sm text-slate-700">{draft.scope}</p> :
-            <button type="button" className="min-h-11 text-sm font-semibold text-blue-700" onClick={() => setDetailsOpen(true)}>Add scope</button>}
-        </div>
       </>}
-      {pricing ? detailsOpen && <PricingSheet title="Edit details" close={() => setDetailsOpen(false)}>
-        {detailFields}
-        <button type="button" onClick={() => setDetailsOpen(false)} className="mt-3 min-h-11 w-full rounded-xl bg-blue-600 text-sm font-bold text-white">Done</button>
-      </PricingSheet> : detailFields}
+      {detailFields}
       </section>
 
       <section aria-label="Scope and pricing" className="space-y-4 border-t border-slate-200 pt-3">
@@ -714,17 +695,24 @@ export function ContractorDraftComposer({
           <div>
             <h3 className="text-sm font-bold text-slate-950">{workItemsHeading}</h3>
             {pricing ? <div className="mt-2 flex flex-wrap items-center gap-1.5" role="group" aria-label="Add line items">
-              <button type="button" onClick={addLine} {...addLineTouch} className="inline-flex min-h-11 items-center gap-1 rounded-lg bg-blue-600 px-2.5 text-sm font-semibold text-white"><Plus size={14}/>Add line</button>
+              <button type="button" onClick={addLine} {...addLineTouch} className="inline-flex min-h-11 items-center gap-1 rounded-lg bg-blue-600 px-2.5 text-sm font-semibold text-white"><Plus size={14}/>Add blank line</button>
               {canViewPriceBook && <button type="button" onClick={() => setBookOpen(true)} className="min-h-11 rounded-lg border border-blue-200 bg-white px-2 text-sm font-semibold text-blue-700">Price Book</button>}
               <button type="button" onClick={() => { setPendingTemplate(null); setTemplatePickerOpen(true); }} className="min-h-11 rounded-lg border border-blue-200 bg-white px-2 text-sm font-semibold text-blue-700">Use template</button>
             </div> : <p className="mt-1 text-xs leading-5 text-slate-500">{workItemsDescription}</p>}
           </div>
         </div>
         <div className="space-y-3 [&_input]:scroll-mb-32 [&_textarea]:scroll-mb-32" ref={lineContainerRef}>
-          {displayedLines.map((line, index) => pricing && editingLine !== line.id
-            ? draft.line_items.length > 0 && <PricingLine key={line.id} line={line} edit={() => { setEditingLine(line.id); focusAddedLine(line.id); }} />
-            : <div key={line.id} className="contents">
+          {displayedLines.map((line, index) => (
             <WorkComposerLineItemRow
+              pricing={inPricing}
+              writingAssistProps={pricing ? writing : undefined}
+              onDuplicate={pricing && draft.line_items.length ? () => {
+                const copy = duplicateWorkComposerLineDraft(line);
+                const next = [...draft.line_items];
+                next.splice(index + 1, 0, copy);
+                focusAddedLine(copy.id);
+                onChange({ ...draft, line_items: next });
+              } : undefined}
               hidePrivateDetails={estimatePracticeOnly}
               key={line.id}
               line={line}
@@ -742,11 +730,14 @@ export function ContractorDraftComposer({
                 return next;
               })}
               onChange={updates => updateLine(index, updates)}
-              onRemove={() => { setEditingLine(''); removeLine(index); }}
+              onRemove={() => removeLine(index)}
             />
-            {pricing && <button type="button" className="min-h-11 text-sm font-semibold text-blue-700" onClick={() => setEditingLine('')}>Done editing line</button>}
-            </div>)}
+          ))}
         </div>
+        {pricing && draft.line_items.length > 0 && <div className="mt-2 flex gap-4">
+          <button type="button" {...addLineTouch} onClick={addLine} className="min-h-11 text-sm font-semibold text-blue-700">Add blank line</button>
+          {canViewPriceBook && <button type="button" onClick={() => setBookOpen(true)} className="min-h-11 text-sm font-semibold text-blue-700">Add saved item</button>}
+        </div>}
         {!pricing && (isInvoiceIntent || draft.line_items.length > 0) ? (
           <div className="mt-3 flex justify-end">
             <button
@@ -855,10 +846,17 @@ export function ContractorDraftComposer({
       {showEstimateLaborControls && totals.missingLaborRate ? (
         <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">Labor hours need a rate. Open Labor settings to include them in the total.</p>
       ) : null}
+      {pricing && <PricingFields value={draft.pricingOptions} change={pricingOptions => onChange({ ...draft, pricingOptions })}
+        tools={pricing.tools} subtotal={totals.subtotalCents} />}
       {pricing ? <div className="ml-auto max-w-xs space-y-1 border-t border-slate-200 pt-3 text-sm text-slate-700">
         {draftJobTotalsRows(draft).map(row => <div key={row.label} className={'flex justify-between gap-2 tabular-nums ' + (row.bold ? 'text-base font-bold text-slate-950' : '')}>
-          <span>{row.label}</span><span>{formatMoney(row.amount)}</span>
+          <span>{row.bold && invoiceTotals ? 'Estimate total' : row.label}</span><span>{formatMoney(row.amount)}</span>
         </div>)}
+        {invoiceTotals && Number.isFinite(invoiceTotals.total) && <>
+          <div className="flex justify-between"><span>Invoice discount</span><span>−{formatMoney(invoiceTotals.discount)}</span></div>
+          <div className="flex justify-between"><span>Invoice tax</span><span>{formatMoney(invoiceTotals.tax)}</span></div>
+          <div className="flex justify-between text-base font-bold text-slate-950"><span>Invoice total</span><span>{formatMoney(invoiceTotals.total)}</span></div>
+        </>}
         {hasUnpricedLines && <p className="text-xs text-amber-800">Total excludes unpriced items.</p>}
       </div> : <WorkComposerTotalsPanel
         title={totalsTitle}
@@ -873,6 +871,7 @@ export function ContractorDraftComposer({
       </div>
       {isEstimateIntent && previewBusinessName !== undefined && <DraftEstimatePreview draft={draft} businessName={previewBusinessName} businessLogoUrl={previewBusinessLogoUrl} customerName={selectedCustomer?.label || 'Customer not selected'} customerAddress={selectedCustomer?.properties.find(property => property.id === selectedPropertyId)?.label} sample={practiceMode} disabled={interactionDisabled} onPreview={onEstimatePreview} />}
       {pricing && <div ref={documentActions} tabIndex={-1} className="scroll-mt-40 pb-6 outline-none"><PricingActions actions={pricing} draft={draft} business={previewBusinessName} logo={previewBusinessLogoUrl}
+        saveChoice={saveChoice} closeSave={() => setSaveChoice(false)}
         customer={selectedCustomer?.savedFallback ? undefined : selectedCustomer?.label} /></div>}
       {!pricing && !practiceMode && !estimatePracticeOnly && <section aria-label="Next step"  className="space-y-4 border-t border-slate-200 pt-5">
         <div><h3 className="text-base font-bold text-slate-950">3. Next step</h3><p className="mt-1 text-sm text-slate-500">Save your progress, or choose what to create when you’re ready.</p></div>

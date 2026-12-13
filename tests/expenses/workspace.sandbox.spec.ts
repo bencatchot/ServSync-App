@@ -21,7 +21,10 @@ test('Overview displays the saved schedule and previews only existing PDFs witho
   await page.route('**/*', route => {
     const req = route.request();
     const url = new URL(req.url());
-    if (url.origin === new URL(baseURL!).origin) return route.continue();
+    if (url.origin === new URL(baseURL!).origin) {
+      if (url.pathname.startsWith('/api/')) { writes.push(url.pathname); return route.abort(); }
+      return route.continue();
+    }
     if (url.origin !== 'https://zpzdkoaubyjtsomccxya.supabase.co') return route.abort();
     if (editing && req.method() === 'POST' && url.pathname.endsWith('/servsync_job_expense_view'))
       scopes.push(req.postDataJSON().p_kind);
@@ -88,12 +91,9 @@ test('Overview displays the saved schedule and previews only existing PDFs witho
   await expect(overview.getByRole('heading', { name: planning, exact: true })).toBeFocused();
   await expect(button('Scope & Pricing')).toBeInViewport({ ratio: 1 });
   await button('Scope & Pricing').click();
-  await expect(page.getByRole('heading', {name:planning,exact:true})).toBeFocused();
   await expect(page.getByTestId('durable-draft-launch-confirmation')).toHaveCount(0);
-  await expect(page.getByLabel('Job title',{exact:true})).toHaveCount(0);
-  await button('Edit details').click();
   await expect(page.getByLabel('Job title',{exact:true})).toHaveValue(planning);
-  await button('Done').click();
+  await expect(page.getByLabel('Scope of work',{exact:true})).toBeEditable();
   await button('Job overview').click();
   await expect(propertyLabel).toContainText('Fictional workshop');
   // Simulate a connected property without changing a real connection or its permissions.
@@ -135,12 +135,21 @@ test('Overview displays the saved schedule and previews only existing PDFs witho
   await list.getByRole('button').filter({hasText:planning}).click();
   await expect(propertyLabel).toContainText('Fictional workshop');
   await button('Scope & Pricing').click();
-  const rows = page.getByTestId('durable-draft-work-items').getByRole('button',{name:/^Edit /});
-  await button('Add line').waitFor();
-  if (await rows.count()) await rows.first().click();
-  else await button('Add line').click();
   const line = page.getByLabel('Draft line item 1 description');
   await line.fill('Fictional unsaved planning edit');
+  const price = page.getByLabel('Draft line item 1 unit price');
+  await price.fill('120');
+  await page.getByLabel('Scope of work',{exact:true}).fill('Replace the faucet.');
+  const terms = page.getByRole('textbox',{name:'Terms',exact:true});
+  await terms.fill('Payment on completion.');
+  for (const kind of ['estimate','invoice']) {
+    await button('Send as ' + kind).click();
+    const review = page.getByRole('dialog',{name:'Review ' + kind});
+    await expect(review).toContainText('Payment on completion.');
+    await review.getByRole('button',{name:'Cancel'}).click();
+    await expect(terms).toHaveValue('Payment on completion.');
+    await expect(price).toHaveValue('120');
+  }
   await button('Add expense').click();
   await page.getByLabel('Amount ($)',{exact:true}).fill('3.21');
   await page.locator('.ex-form').getByRole('button',{name:'Cancel'}).click();

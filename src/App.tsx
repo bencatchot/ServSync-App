@@ -25488,163 +25488,162 @@ function ContractorDashboard({
       />
     );
   };
+  const renderEstimatePaymentScheduleEditor = (schedule = estimatePaymentScheduleDraft, update = setEstimatePaymentScheduleDraft, total = estimateScheduleTotalCents) => {
+    const setEstimatePaymentScheduleMode = (mode: EstimatePaymentScheduleMode) => {
+      if (mode === 'default') {
+        update(createDefaultEstimatePaymentScheduleDraft({ explicit: true }));
+        return;
+      }
+      if (mode === 'deposit_final') {
+        update(createDepositFinalEstimatePaymentScheduleDraft());
+        return;
+      }
+      update({
+        mode: 'custom',
+        explicit: true,
+        rows: [
+          createEstimatePaymentScheduleDraftRow({
+            invoice_type: 'progress',
+            label: 'Progress payment',
+            amount_type: 'percentage',
+            amount_value: '100',
+            due_trigger: 'Due when scheduled milestone is complete',
+            sort_order: 0,
+          }),
+        ],
+      });
+    };
 
-  const setEstimatePaymentScheduleMode = (mode: EstimatePaymentScheduleMode) => {
-    if (mode === 'default') {
-      setEstimatePaymentScheduleDraft(createDefaultEstimatePaymentScheduleDraft({ explicit: true }));
-      return;
-    }
-    if (mode === 'deposit_final') {
-      setEstimatePaymentScheduleDraft(createDepositFinalEstimatePaymentScheduleDraft());
-      return;
-    }
-    setEstimatePaymentScheduleDraft({
-      mode: 'custom',
-      explicit: true,
-      rows: [
-        createEstimatePaymentScheduleDraftRow({
-          invoice_type: 'progress',
-          label: 'Progress payment',
-          amount_type: 'percentage',
-          amount_value: '100',
-          due_trigger: 'Due when scheduled milestone is complete',
-          sort_order: 0,
-        }),
-      ],
-    });
-  };
+    const updateEstimatePaymentScheduleRow = (rowId: string, updates: Partial<EstimatePaymentScheduleDraftRow>) => {
+      update(draft => ({
+        ...draft,
+        explicit: true,
+        rows: draft.rows.map(row => row.id === rowId ? { ...row, ...updates } : row),
+      }));
+    };
 
-  const updateEstimatePaymentScheduleRow = (rowId: string, updates: Partial<EstimatePaymentScheduleDraftRow>) => {
-    setEstimatePaymentScheduleDraft(draft => ({
-      ...draft,
-      explicit: true,
-      rows: draft.rows.map(row => row.id === rowId ? { ...row, ...updates } : row),
-    }));
-  };
+    const updateEstimatePaymentScheduleRowType = (rowId: string, invoiceType: EstimatePaymentScheduleInvoiceType) => {
+      const defaults = ESTIMATE_PAYMENT_SCHEDULE_TYPE_DEFAULTS[invoiceType];
+      updateEstimatePaymentScheduleRow(rowId, {
+        invoice_type: invoiceType,
+        label: defaults.label,
+        due_trigger: defaults.dueTrigger,
+      });
+    };
 
-  const updateEstimatePaymentScheduleRowType = (rowId: string, invoiceType: EstimatePaymentScheduleInvoiceType) => {
-    const defaults = ESTIMATE_PAYMENT_SCHEDULE_TYPE_DEFAULTS[invoiceType];
-    updateEstimatePaymentScheduleRow(rowId, {
-      invoice_type: invoiceType,
-      label: defaults.label,
-      due_trigger: defaults.dueTrigger,
-    });
-  };
+    const addCustomEstimatePaymentScheduleRow = () => {
+      update(draft => ({
+        mode: 'custom',
+        explicit: true,
+        rows: [
+          ...draft.rows,
+          createEstimatePaymentScheduleDraftRow({
+            invoice_type: 'progress',
+            label: `Progress payment ${draft.rows.length + 1}`,
+            amount_type: 'fixed',
+            due_trigger: 'Due at milestone',
+            sort_order: draft.rows.length,
+          }),
+        ],
+      }));
+    };
 
-  const addCustomEstimatePaymentScheduleRow = () => {
-    setEstimatePaymentScheduleDraft(draft => ({
-      mode: 'custom',
-      explicit: true,
-      rows: [
-        ...draft.rows,
-        createEstimatePaymentScheduleDraftRow({
-          invoice_type: 'progress',
-          label: `Progress payment ${draft.rows.length + 1}`,
-          amount_type: 'fixed',
-          due_trigger: 'Due at milestone',
-          sort_order: draft.rows.length,
-        }),
-      ],
-    }));
-  };
+    const removeCustomEstimatePaymentScheduleRow = (rowId: string) => {
+      update(draft => ({
+        ...draft,
+        explicit: true,
+        rows: draft.rows.filter(row => row.id !== rowId).map((row, index) => ({ ...row, sort_order: index })),
+      }));
+    };
 
-  const removeCustomEstimatePaymentScheduleRow = (rowId: string) => {
-    setEstimatePaymentScheduleDraft(draft => ({
-      ...draft,
-      explicit: true,
-      rows: draft.rows.filter(row => row.id !== rowId).map((row, index) => ({ ...row, sort_order: index })),
-    }));
-  };
-
-  const renderEstimatePaymentScheduleAmountInput = (row: EstimatePaymentScheduleDraftRow, disabled = false) => (
-    <div className="grid gap-2 sm:grid-cols-[9rem_1fr]">
-      <select
-        aria-label={`${row.label || row.invoice_type} amount type`}
-        className={inputClass()}
-        value={row.amount_type}
-        disabled={disabled}
-        onChange={event => updateEstimatePaymentScheduleRow(row.id, { amount_type: event.target.value as EstimatePaymentScheduleAmountType, amount_value: '' })}
-      >
-        <option value="fixed">{ESTIMATE_PAYMENT_SCHEDULE_AMOUNT_TYPE_LABELS.fixed}</option>
-        <option value="percentage">{ESTIMATE_PAYMENT_SCHEDULE_AMOUNT_TYPE_LABELS.percentage}</option>
-      </select>
-      <input
-        aria-label={`${row.label || row.invoice_type} amount`}
-        className={inputClass()}
-        type="number"
-        min="0"
-        step={row.amount_type === 'percentage' ? '0.01' : '0.01'}
-        value={row.amount_value}
-        disabled={disabled}
-        onChange={event => updateEstimatePaymentScheduleRow(row.id, { amount_value: event.target.value })}
-        placeholder={row.amount_type === 'percentage' ? '0' : '0.00'}
-      />
-    </div>
-  );
-
-  const renderEstimatePaymentScheduleRow = (row: EstimatePaymentScheduleDraftRow, options: { removable?: boolean; amountLocked?: boolean } = {}) => {
-    const calculatedCents = estimatePaymentScheduleCalculatedCents(row, estimateScheduleTotalCents);
-    return (
-      <div key={row.id} className="rounded-xl border border-slate-200 bg-white p-3" data-testid="estimate-payment-schedule-row">
-        <div className="grid gap-3 lg:grid-cols-[9rem_1fr_1fr]">
-          <Field label="Type">
-            <select
-              aria-label="Payment schedule invoice type"
-              className={inputClass()}
-              value={row.invoice_type}
-              disabled={estimatePaymentScheduleDraft.mode === 'deposit_final'}
-              onChange={event => updateEstimatePaymentScheduleRowType(row.id, event.target.value as EstimatePaymentScheduleInvoiceType)}
-            >
-              <option value="total">Total</option>
-              <option value="deposit">Deposit</option>
-              <option value="progress">Progress</option>
-              <option value="final">Final</option>
-            </select>
-          </Field>
-          <Field label="Label / milestone">
-            <input
-              aria-label="Payment schedule label"
-              className={inputClass()}
-              value={row.label}
-              onChange={event => updateEstimatePaymentScheduleRow(row.id, { label: event.target.value })}
-              placeholder={ESTIMATE_PAYMENT_SCHEDULE_INVOICE_TYPE_LABELS[row.invoice_type]}
-            />
-          </Field>
-          <Field label="Amount">
-            {renderEstimatePaymentScheduleAmountInput(row, options.amountLocked)}
-          </Field>
-        </div>
-        <div className="mt-3 grid gap-3 md:grid-cols-[1fr_12rem] md:items-end">
-          <Field label="Due trigger">
-            <input
-              aria-label="Payment schedule due trigger"
-              className={inputClass()}
-              value={row.due_trigger}
-              onChange={event => updateEstimatePaymentScheduleRow(row.id, { due_trigger: event.target.value })}
-              placeholder="Due on completion"
-            />
-          </Field>
-          <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Preview</p>
-            <p className="mt-1 text-sm font-bold text-slate-950">{formatMoney(calculatedCents)}</p>
-          </div>
-        </div>
-        {options.removable && (
-          <button type="button" onClick={() => removeCustomEstimatePaymentScheduleRow(row.id)} className="mt-3 text-xs font-semibold text-red-600 hover:text-red-700">
-            Remove payment
-          </button>
-        )}
+    const renderEstimatePaymentScheduleAmountInput = (row: EstimatePaymentScheduleDraftRow, disabled = false) => (
+      <div className="grid gap-2 sm:grid-cols-[9rem_1fr]">
+        <select
+          aria-label={`${row.label || row.invoice_type} amount type`}
+          className={inputClass()}
+          value={row.amount_type}
+          disabled={disabled}
+          onChange={event => updateEstimatePaymentScheduleRow(row.id, { amount_type: event.target.value as EstimatePaymentScheduleAmountType, amount_value: '' })}
+        >
+          <option value="fixed">{ESTIMATE_PAYMENT_SCHEDULE_AMOUNT_TYPE_LABELS.fixed}</option>
+          <option value="percentage">{ESTIMATE_PAYMENT_SCHEDULE_AMOUNT_TYPE_LABELS.percentage}</option>
+        </select>
+        <input
+          aria-label={`${row.label || row.invoice_type} amount`}
+          className={inputClass()}
+          type="number"
+          min="0"
+          step={row.amount_type === 'percentage' ? '0.01' : '0.01'}
+          value={row.amount_value}
+          disabled={disabled}
+          onChange={event => updateEstimatePaymentScheduleRow(row.id, { amount_value: event.target.value })}
+          placeholder={row.amount_type === 'percentage' ? '0' : '0.00'}
+        />
       </div>
     );
-  };
 
-  const renderEstimatePaymentScheduleEditor = () => {
-    const rows = estimatePaymentScheduleRowsWithTotals(estimatePaymentScheduleDraft, estimateScheduleTotalCents);
-    const warning = estimatePaymentScheduleDraftWarning(estimatePaymentScheduleDraft, estimateScheduleTotalCents);
+    const renderEstimatePaymentScheduleRow = (row: EstimatePaymentScheduleDraftRow, options: { removable?: boolean; amountLocked?: boolean } = {}) => {
+      const calculatedCents = estimatePaymentScheduleCalculatedCents(row, total);
+      return (
+        <div key={row.id} className="rounded-xl border border-slate-200 bg-white p-3" data-testid="estimate-payment-schedule-row">
+          <div className="grid gap-3 lg:grid-cols-[9rem_1fr_1fr]">
+            <Field label="Type">
+              <select
+                aria-label="Payment schedule invoice type"
+                className={inputClass()}
+                value={row.invoice_type}
+                disabled={schedule.mode === 'deposit_final'}
+                onChange={event => updateEstimatePaymentScheduleRowType(row.id, event.target.value as EstimatePaymentScheduleInvoiceType)}
+              >
+                <option value="total">Total</option>
+                <option value="deposit">Deposit</option>
+                <option value="progress">Progress</option>
+                <option value="final">Final</option>
+              </select>
+            </Field>
+            <Field label="Label / milestone">
+              <input
+                aria-label="Payment schedule label"
+                className={inputClass()}
+                value={row.label}
+                onChange={event => updateEstimatePaymentScheduleRow(row.id, { label: event.target.value })}
+                placeholder={ESTIMATE_PAYMENT_SCHEDULE_INVOICE_TYPE_LABELS[row.invoice_type]}
+              />
+            </Field>
+            <Field label="Amount">
+              {renderEstimatePaymentScheduleAmountInput(row, options.amountLocked)}
+            </Field>
+          </div>
+          <div className="mt-3 grid gap-3 md:grid-cols-[1fr_12rem] md:items-end">
+            <Field label="Due trigger">
+              <input
+                aria-label="Payment schedule due trigger"
+                className={inputClass()}
+                value={row.due_trigger}
+                onChange={event => updateEstimatePaymentScheduleRow(row.id, { due_trigger: event.target.value })}
+                placeholder="Due on completion"
+              />
+            </Field>
+            <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Preview</p>
+              <p className="mt-1 text-sm font-bold text-slate-950">{formatMoney(calculatedCents)}</p>
+            </div>
+          </div>
+          {options.removable && (
+            <button type="button" onClick={() => removeCustomEstimatePaymentScheduleRow(row.id)} className="mt-3 text-xs font-semibold text-red-600 hover:text-red-700">
+              Remove payment
+            </button>
+          )}
+        </div>
+      );
+    };
+
+    const rows = estimatePaymentScheduleRowsWithTotals(schedule, total);
+    const warning = estimatePaymentScheduleDraftWarning(schedule, total);
     const scheduleTotalCents = rows.reduce((sum, row) => sum + row.calculated_amount_cents, 0);
-    const defaultActive = estimatePaymentScheduleDraft.mode === 'default';
-    const depositFinalRows = estimatePaymentScheduleDraft.mode === 'deposit_final'
-      ? estimatePaymentScheduleRowsForDraft(estimatePaymentScheduleDraft, estimateScheduleTotalCents)
+    const defaultActive = schedule.mode === 'default';
+    const depositFinalRows = schedule.mode === 'deposit_final'
+      ? estimatePaymentScheduleRowsForDraft(schedule, total)
       : [];
     return (
       <div className="rounded-xl border border-slate-200 bg-slate-50 p-3" data-testid="estimate-payment-schedule-section">
@@ -25657,7 +25656,7 @@ function ContractorDashboard({
           </div>
           <div className="rounded-lg bg-white px-3 py-2 text-right text-xs shadow-sm">
             <p className="font-semibold uppercase tracking-wide text-slate-500">Estimate total</p>
-            <p className="mt-0.5 text-sm font-bold text-slate-950">{formatMoney(estimateScheduleTotalCents)}</p>
+            <p className="mt-0.5 text-sm font-bold text-slate-950">{formatMoney(total)}</p>
           </div>
         </div>
 
@@ -25672,7 +25671,7 @@ function ContractorDashboard({
               type="button"
               onClick={() => setEstimatePaymentScheduleMode(mode)}
               className={`rounded-xl border px-3 py-2 text-left text-sm font-bold transition ${
-                estimatePaymentScheduleDraft.mode === mode
+                schedule.mode === mode
                   ? 'border-blue-500 bg-blue-50 text-blue-950'
                   : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:bg-blue-50'
               }`}
@@ -25688,16 +25687,16 @@ function ContractorDashboard({
           </p>
         )}
 
-        {estimatePaymentScheduleDraft.mode === 'deposit_final' && depositFinalRows.length === 2 && (
+        {schedule.mode === 'deposit_final' && depositFinalRows.length === 2 && (
           <div className="mt-3 space-y-3">
             {renderEstimatePaymentScheduleRow(depositFinalRows[0])}
             {renderEstimatePaymentScheduleRow(depositFinalRows[1], { amountLocked: true })}
           </div>
         )}
 
-        {estimatePaymentScheduleDraft.mode === 'custom' && (
+        {schedule.mode === 'custom' && (
           <div className="mt-3 space-y-3">
-            {estimatePaymentScheduleDraft.rows.map(row => renderEstimatePaymentScheduleRow(row, { removable: estimatePaymentScheduleDraft.rows.length > 1 }))}
+            {schedule.rows.map(row => renderEstimatePaymentScheduleRow(row, { removable: schedule.rows.length > 1 }))}
             <button type="button" onClick={addCustomEstimatePaymentScheduleRow} className={buttonClass('secondary')}>
               <Plus size={14} />
               Add payment
@@ -40647,6 +40646,7 @@ function ContractorDashboard({
                   launchEnabled={sharedDraftComposerEnabled && !SERVSYNC_DEMO_PRESENTATION_MODE}
                   onRefreshCapabilities={refreshEffectiveDurableDraftCapabilities}
                   onLoadOutput={loadDurableDraftOutput}
+                  documentTools={{reload: loadContractor, renderSchedule: renderEstimatePaymentScheduleEditor, estimateSend: !createEstimateCapability.disabled, invoiceSend: !sendInvoiceCapability.disabled, billing: canManageFinancialActions, locals: localCustomerContext, connections}}
                   renderPlanningExpenses={workspace && canViewPrivateExpenses && contractor ? id =>
                     <PricingExpenseAction key={id} client={supabase!} scope={{ kind:'draft', id }} recoveryKey={profile.id + ':' + contractor.id} /> : undefined}
                   onJobCreated={workspace && canViewPrivateExpenses ? ({draft}) => setDurableDraftOpenTarget({kind:'durable', draftId:draft.draftId}) : undefined}

@@ -1,5 +1,11 @@
 # ServSync Master Plan Changelog
 
+## 2026-12-12 — Restore inline pricing and review delivery in the protected job workspace
+
+- Edit job details, scope and line items directly. Use existing pricing, template, labor and schedule tools in the same editor. Customer notes and terms stay separate from private expenses and notes.
+- Preview either PDF without creating a document. Send as estimate and Send as invoice open a review with the available delivery method and a separate final confirmation.
+- Basic work can still be saved as a plan. Document-only settings require explicitly saving an unsent estimate or invoice draft. Delivery checks the freshly saved document against the review. Recovery never automatically resends.
+
 ## 2026-12-12 — Edit Scope & Pricing in the protected job workspace
 
 - Create job opens the saved plan as an editable document. Change the header through Edit details, add priced items manually or from the Price Book or templates, and record private expenses without leaving the plan.

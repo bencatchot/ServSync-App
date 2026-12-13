@@ -1081,7 +1081,7 @@ export async function createInvoicePdf(invoice: Invoice, context: InvoicePdfCont
   pdf.setFillColor(238, 247, 246); pdf.roundedRect(dueX, addressTop - 4, 61, 30, 2, 2, 'F');
   style(8, true, muted); pdf.text(context.planningPreview ? 'PREVIEW TOTAL' : invoice.status === 'void' ? 'VOID - NO PAYMENT DUE' : 'BALANCE DUE', dueX + 5, addressTop + 2);
   style(20, true, teal); pdf.text(formatMoney(balanceDue), dueX + 5, addressTop + 13);
-  style(8, true); pdf.text(context.planningPreview ? 'No payment due' : `Due ${formatPdfDate(invoice.due_at)}`, dueX + 5, addressTop + 21);
+  style(8, true); pdf.text(context.planningPreview && !invoice.due_at ? 'No payment due' : `Due ${formatPdfDate(invoice.due_at)}`, dueX + 5, addressTop + 21);
   y = Math.max(billingBottom, serviceBottom, addressTop + 30) + 2;
   wrapped(context.planningPreview ? 'Draft preview - not issued' : `Issued ${formatPdfDate(invoice.issued_at)}`, contentW, 9);
   y += 5;
