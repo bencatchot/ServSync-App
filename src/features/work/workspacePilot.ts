@@ -8,6 +8,7 @@ type Enrollment = Readonly<Record<string, Exclude<Mode, 'off'>>>;
 // Omit the enrollment to return to regular Work. Existing draft permissions still apply.
 // A digest avoids publishing fixture IDs. It is neither a secret nor a permission.
 const sandboxEnrollment: Enrollment = {
+  '0faad5c524b6bed2a46eb1e03e62e5a19f727ad04a705434b30d57a71b26e2ed': 'workspace',
 };
 
 export async function sandboxPilotMode(
