@@ -22,7 +22,7 @@ import {
 } from '../drafts/durableDraftMappings';
 import type { DurableDraftOpenTarget } from '../drafts/durableDraftComposerIntegration';
 import type { DurableDraftCompatibilityCapabilities } from '../drafts/durableDraftLaunchTypes';
-import { readPlanningProperty } from './planningProperty';
+import { overviewPropertySource, readPlanningProperty, savedPropertySubject } from './planningProperty';
 import { contractorInvoiceServiceAddress } from '../invoices/invoicePdfAddress';
 import { DurableExpenseDrawer } from '../expenses/DurableExpenseDrawer';
 import { isComposerDraftJob } from '../jobs/jobRecordSelectors';
@@ -247,6 +247,7 @@ export function JobWorkspace(p: Props) {
   const summary = approved ? estimateBillingSummary(estimate, invoices) : null;
   const whole = approved && p.canCreateInvoice && canBillApprovedScope(row, p.invoices, p.items[job?.id ?? ''] ?? []);
   const scope = manager || job ? expenseAnchor(row) : null;
+  const propertySource = readDrafts ? overviewPropertySource(row) : null;
   const resume = draft
     ? () => p.resume({ kind: 'durable', draftId: draft.draftId })
     : legacy && capabilities.canImportLegacyDraft
@@ -264,8 +265,8 @@ export function JobWorkspace(p: Props) {
           {row.title || 'Untitled work'}
         </h2>
         <p className="break-words text-sm text-slate-600">{describe(row)}</p>
-        {readDrafts && draft?.status === 'active' && (
-          <OverviewProperty key={draft.draftId} client={client} draftId={draft.draftId}
+        {propertySource && (
+          <OverviewProperty key={row.key} client={client} source={propertySource}
             contractorId={contractor.id} locals={p.locals} connections={p.connections} />
         )}
         {row.unlinked && scope?.kind !== 'draft' && (
@@ -424,24 +425,32 @@ type DocumentContext = Pick<Props, 'contractor' | 'connections' | 'locals' | 'lo
 
 type PropertyProps = Pick<Props, 'client' | 'locals' | 'connections'> & {
   contractorId: string;
-  draftId: string;
+  source: string | Inspection | Estimate | Invoice;
 };
 
-function OverviewProperty({ client, contractorId, draftId, locals, connections }: PropertyProps) {
+function OverviewProperty({ client, contractorId, source, locals, connections }: PropertyProps) {
   const [label, setLabel] = useState('');
-  useEffect(() => {
+  // A draft can become a document without changing the workspace key.
+  // Clear the old display before paint, including on sharing changes.
+  useLayoutEffect(() => {
     let live = true;
     setLabel('');
     async function load() {
-      const { draft } = await getContractorWorkDraft(client, draftId);
-      if (!live || draft.contractor_id !== contractorId || draft.status !== 'active') return '';
-      const { subject } = durableDraftFromRpc(draft);
+      let subject;
+      if (typeof source === 'string') {
+        const { draft } = await getContractorWorkDraft(client, source);
+        if (!live || draft.contractor_id !== contractorId || draft.status !== 'active') return '';
+        subject = durableDraftFromRpc(draft).subject;
+      } else {
+        subject = savedPropertySubject(source, contractorId);
+      }
+      if (!subject) return '';
       const display = await readPlanningProperty(client, contractorId, subject);
       return [display.serviceLabel, display.serviceAddress.split('\n')[0]].filter(Boolean).join(' · ');
     }
     void load().catch(() => '').then(value => { if (live) setLabel(value); });
     return () => { live = false; };
-  }, [client, contractorId, draftId, connections, locals]);
+  }, [client, contractorId, source, connections, locals]);
   const property = label;
   return property ? <p className="break-words text-sm text-slate-600" data-testid="job-overview-property">{property}</p> : null;
 }

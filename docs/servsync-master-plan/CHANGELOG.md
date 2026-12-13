@@ -1,5 +1,9 @@
 # ServSync Master Plan Changelog
 
+## 2026-12-13 — Keep the selected property on Job Overview after saving a document
+
+- Resolve the saved job, estimate or invoice against current property sharing. Show only permitted details and ignore late results after switching work.
+
 ## 2026-12-13 — Move Add expense beside Price Book and Use template
 
 - The protected Scope & Pricing editor groups its private expense shortcut with the line item tools. Closing the expense dialog returns focus to the shortcut.

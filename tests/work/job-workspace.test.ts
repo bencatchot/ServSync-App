@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { overviewPropertySource, savedPropertySubject, readPlanningProperty } from '../../src/features/work/planningProperty';
+import type { DurableDraftSupabaseClient } from '../../src/features/drafts/durableDraftLaunchApi';
 import { submissionRecovery } from '../../src/features/expenses/submissionRecovery';
 import type { Estimate, Inspection, Invoice, JobWorkItem } from '../../src/types';
 import type { DurableDraftListPresentation } from '../../src/features/drafts/durableDraftMappings';
@@ -205,4 +207,50 @@ test('only the exact, unbilled accepted scope can seed an ordinary invoice', () 
   assert.equal(billingDifference(approved, { ...paid, estimate_id: 'other' }), '');
   assert.match(billingDifference(approved, { ...paid, scope: 'Different work' }), /scope, line items, total/);
   assert.equal(JSON.stringify(approved), before);
+});
+
+test('Overview follows the exact saved output and never borrows an address from a related invoice', () => {
+  const consumed = {
+    ...draft, status: 'consumed' as const, outputAvailable: true,
+    launchedOutputType: 'estimate' as const, liveOutputId: 'e', outputIdSnapshot: 'e',
+  };
+  const standalone = { ...estimate, inspection_id: null, local_contact_id: 'person', local_home_id: 'rental' };
+  const direct = { ...paid, estimate_id: null, local_contact_id: 'person', local_home_id: 'main' };
+  assert.equal(overviewPropertySource(workRecords('office', [draft], [], [], [])[0]), draft.draftId);
+  assert.equal(overviewPropertySource(workRecords('office', [consumed], [], [], [])[0]), null);
+  assert.equal(overviewPropertySource(workRecords('office', [consumed], [], [standalone], [])[0]), standalone);
+  assert.equal(overviewPropertySource(workRecords('office', [], [], [], [direct])[0]), direct);
+  const [row] = workRecords('office', [consumed], [job], [estimate], [{ ...direct, estimate_id: 'e' }]);
+  assert.equal(overviewPropertySource(row), job);
+  assert.equal(savedPropertySubject(job, 'office'), null);
+  assert.deepEqual(savedPropertySubject(standalone, 'office'), {
+    type: 'local_contact', localContactId: 'person', localHomeId: 'rental',
+  });
+  assert.equal(savedPropertySubject(standalone, 'other'), null);
+  assert.equal(savedPropertySubject({ ...standalone, home_id: 'ambiguous' }, 'office'), null);
+});
+
+test('converted connected work uses only the selected, currently shared property fields', async () => {
+  const subject = savedPropertySubject({
+    ...job, local_home_id: null, homeowner_user_id: 'person', home_id: 'rental',
+  }, 'office');
+  assert.ok(subject);
+  const rental = { id: 'rental', nickname: 'Rental', address_line1: 'Private lane', share_address: false };
+  const active = {
+    homeowner_user_id: 'person', status: 'active', permissions: { share_home_overview: true, share_address: true },
+    homes: [{ id: 'main', nickname: 'Main' }, rental],
+  };
+  const read = (data: unknown, error: unknown = null) => {
+    const query = {
+      eq() { return this; }, select() { return this; }, maybeSingle() { return { data, error }; },
+    };
+    return readPlanningProperty({ rpc: () => query } as unknown as DurableDraftSupabaseClient, 'office', subject);
+  };
+  const hidden = { serviceLabel: '', serviceAddress: '' };
+  assert.deepEqual(await read(active), { ...hidden, serviceLabel: 'Rental' });
+  assert.deepEqual(await read({ ...active, status: 'revoked' }), hidden);
+  assert.deepEqual(await read({ ...active, homeowner_user_id: 'another' }), hidden);
+  assert.deepEqual(await read({ ...active, homes: [active.homes[0]] }), hidden);
+  assert.deepEqual(await read({ ...active, homes: [{ ...rental, share_home_overview: false }] }), hidden);
+  assert.deepEqual(await read(active, { message: 'denied' }), hidden);
 });
