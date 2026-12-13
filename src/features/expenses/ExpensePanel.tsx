@@ -109,9 +109,9 @@ export function ExpensePanel({ gateway, scope, recovery, startAdding = false }: 
     {view.kind === 'manage' && <div className="ex-metrics">
       <div><span>Accepted estimate subtotal</span><strong>{view.acceptedPreTaxCents === null ? 'Not available' : usd(view.acceptedPreTaxCents)}</strong></div>
       <div><span>Recorded direct costs</span><strong>{usd(view.costsCents)}</strong></div>
-      <div className="ex-highlight"><span>{import.meta.env.VITE_JOB_WORKSPACE_PREVIEW === true ? 'Projected gross profit*' : 'Estimate less recorded costs*'}</span><strong>{view.projectedGrossCents === null ? 'Not available' : usd(view.projectedGrossCents)}</strong></div>
+      <div className="ex-highlight"><span>Projected gross profit*</span><strong>{view.projectedGrossCents === null ? 'Not available' : usd(view.projectedGrossCents)}</strong></div>
     </div>}
-    {isManager && <p className="ex-hint">{import.meta.env.VITE_JOB_WORKSPACE_PREVIEW === true ? '*Accepted estimate subtotal before discounts and tax less recorded direct costs. Deposits and collections are separate. This excludes overhead.' : '*Before discounts and tax; based only on recorded direct costs. Not cash collected or company net income.'}</p>}
+    {isManager && <p className="ex-hint">*Accepted estimate subtotal before discounts and tax less recorded direct costs. Deposits and collections are separate. This excludes overhead.</p>}
     </>}
     {message && <p role="status" className="ex-success"><Check size={16}/>{message}</p>}
     {!pending && <p role="alert" className="ex-error">{storageError}</p>}
