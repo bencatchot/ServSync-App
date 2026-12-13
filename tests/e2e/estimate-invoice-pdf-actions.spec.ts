@@ -323,10 +323,11 @@ test.describe('contractor estimate and invoice PDF actions', () => {
     expect(financialListSource).toContain('previewEstimatePdf(estimate');
     expect(financialListSource).toContain('downloadEstimatePdf(estimate');
     expect(financialListSource).toContain("connection?.display_name || local?.display_name || 'Customer'");
-    expect(financialListSource).toContain("connection?.home?.address_line1 || local?.homes?.[0]?.address_line1 || ''");
+    expect(financialListSource).toContain('contractorEstimateAddress(estimate, connection, local)');
+    expect(financialListSource).not.toContain('local?.homes?.[0]?.address_line1');
     expect(homeownerWorkspaceEstimateSource).toContain('previewEstimatePdf(estimate');
     expect(homeownerWorkspaceEstimateSource).toContain('downloadEstimatePdf(estimate');
     expect(homeownerWorkspaceEstimateSource).toContain('customerName: headerName');
-    expect(homeownerWorkspaceEstimateSource).toContain('customerAddress: headerAddress || headerCity');
+    expect(homeownerWorkspaceEstimateSource.match(/customerAddress: contractorEstimateAddress\(estimate, conn, localCustomer\)/g)).toHaveLength(2);
   });
 });

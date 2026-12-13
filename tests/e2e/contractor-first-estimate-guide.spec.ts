@@ -97,7 +97,10 @@ test('application preserves role and capability gating and new real drafts recei
   expect(app).toContain("!SERVSYNC_DEMO_PRESENTATION_MODE && (durableDraftCapabilities.canLaunchEstimate || (!contractor?.id && !teamAccess))");
   expect(app).toContain('onStartReal={startCleanDraftFirstEstimateComposer}');
   expect(app).toContain('sharedDraftComposerEnabled && !durableDraftCohortSafeHold && !createEstimateCapability.disabled');
-  expect(workspace).toContain('previewBusinessName={capabilities.canLaunchEstimate ? previewBusinessName : undefined}');
+  expect(workspace).toContain('previewBusinessName={pricing || capabilities.canLaunchEstimate ? previewBusinessName : undefined}');
+  expect(workspace).toContain('estimate: launchEnabled && capabilities.canLaunchEstimate');
+  expect(workspace).toContain('invoice: launchEnabled && capabilities.canLaunchInvoice');
+  expect(workspace).toContain('const pricing = Boolean(renderPlanningExpenses && canonical?.draft.draftId');
 });
 
 test('saved Estimate PDFs retain their saved update date', async ({ page }) => {
