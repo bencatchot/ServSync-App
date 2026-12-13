@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { LockKeyhole } from 'lucide-react';
+import { LockKeyhole, Plus } from 'lucide-react';
 import { ExpensePanel } from './ExpensePanel';
 import { expenseRpc, type ExpenseTech } from './durableGateway';
 import type { ExpenseGateway, LedgerView, Scope } from './ledger';
@@ -95,13 +95,16 @@ export function DurableExpenseDrawer({client,scope,recoveryKey,recoveryAliases,i
 // A modal keeps the pricing editor mounted and its scroll position intact.
 export function PricingExpenseAction(props: DrawerProps) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   return <>
-    <button type="button" className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-blue-700"
+    <button ref={trigger} type="button" aria-haspopup="dialog" aria-description="Private job expense. Never added to customer prices."
+      className="inline-flex min-h-11 items-center justify-center gap-1 rounded-lg bg-[#223D67] px-1 text-sm font-semibold text-white shadow-sm hover:bg-slate-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 sm:px-3"
       onClick={() => { setOpen(true); dialog.current?.showModal(); }}>
-      <LockKeyhole size={14}/> Add expense
+      <Plus size={16} aria-hidden="true"/> Add expense
+      <LockKeyhole size={14} aria-hidden="true" className="ml-1 hidden sm:block"/>
     </button>
-    <dialog aria-label="Private expenses" ref={dialog} onClose={() => setOpen(false)}
+    <dialog aria-label="Private expenses" ref={dialog} onClose={() => { setOpen(false); trigger.current?.focus({preventScroll:true}); }}
       className="ex-embedded m-auto max-h-[85dvh] w-[min(95vw,36rem)] overflow-y-auto overscroll-contain rounded-2xl bg-white p-3 backdrop:bg-slate-950/40">
       {open && <OpenExpenseDrawer {...props} startAdding close={() => dialog.current?.close()} />}
     </dialog>

@@ -564,7 +564,6 @@ export function ContractorDraftComposer({
     <div ref={validation.root} className={'draft-editor [&_input]:scroll-mt-40 [&_textarea]:scroll-mt-40 [&_select]:scroll-mt-40 ' + (pricing ? 'pricing-editor space-y-3' : 'space-y-5')} data-testid="shared-draft-composer">
       {pricing && <div className="flex items-center justify-between gap-2">
         <button type="button" disabled={saving || interactionDisabled} className="min-h-11 text-sm font-semibold text-blue-700" onClick={onBack} aria-label="Job overview">‹ Job overview</button>
-        <h2 className="text-sm font-bold text-slate-900">Scope &amp; Pricing</h2>
       </div>}
       {!estimatePracticeOnly && !pricing && <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
         <p className="max-w-2xl text-sm leading-6 text-slate-600">Describe the work, then choose your next step. Nothing is sent from this Draft.</p>
@@ -572,7 +571,7 @@ export function ContractorDraftComposer({
       </div>}
 
       <div className={'sticky z-20 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white shadow-sm ' + (pricing ? 'top-[4.25rem] p-2 sm:top-2' : 'top-2 p-3')} data-testid="draft-action-bar">
-        {pricing ? actionBarExtra : <div className="flex min-w-0 flex-col gap-0.5 text-sm">
+        {pricing ? <h2 className="min-w-0 flex-1 text-sm font-bold text-slate-900 max-[350px]:text-xs">Scope &amp; Pricing</h2> : <div className="flex min-w-0 flex-col gap-0.5 text-sm">
           {estimatePracticeOnly && <span className="text-xs font-bold text-amber-800">Practice only · Nothing is sent</span>}
           <span className="text-xs text-slate-600">{isChecklistDraft ? 'Inspection Checklist' : totalsTitle}</span>
           {!isChecklistDraft ? <strong className="text-slate-950">{invoiceTotals && <span className="text-sm font-normal">Subtotal </span>}{totalLabel}</strong> : null}
@@ -734,10 +733,11 @@ export function ContractorDraftComposer({
           <div>
             <h3 className="text-base font-bold text-slate-950">{workItemsHeading}</h3>
             {pricing && <p className="mt-1 text-sm leading-5 text-slate-700">Price at least one line for an estimate and every line for an invoice. Enter 0 for included work.</p>}
-            {pricing ? <div className="mt-2 flex flex-wrap items-center gap-1.5" role="group" aria-label="Add line items">
-              <button type="button" onClick={addLine} {...addLineTouch} className="inline-flex min-h-11 items-center gap-1 rounded-lg bg-blue-600 px-2.5 text-sm font-semibold text-white"><Plus size={14}/>Add blank line</button>
+            {pricing ? <div className="mt-2 grid grid-cols-2 gap-2 max-[350px]:[&>button]:text-xs sm:flex sm:flex-wrap sm:items-center" role="group" aria-label="Line item tools and expenses">
+              <button type="button" onClick={addLine} {...addLineTouch} className="inline-flex min-h-11 items-center justify-center gap-1 rounded-lg bg-blue-600 px-1 text-sm font-semibold text-white sm:px-2.5"><Plus size={14}/>Add blank line</button>
               {canViewPriceBook && <button type="button" onClick={() => setBookOpen(true)} className="min-h-11 rounded-lg border border-blue-200 bg-white px-2 text-sm font-semibold text-blue-700">Price Book</button>}
               <button type="button" onClick={() => { setPendingTemplate(null); setTemplatePickerOpen(true); }} className="min-h-11 rounded-lg border border-blue-200 bg-white px-2 text-sm font-semibold text-blue-700">Use template</button>
+              {actionBarExtra}
             </div> : <p className="mt-1 text-xs leading-5 text-slate-500">{workItemsDescription}</p>}
           </div>
         </div>

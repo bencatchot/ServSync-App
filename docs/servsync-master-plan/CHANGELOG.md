@@ -1,5 +1,9 @@
 # ServSync Master Plan Changelog
 
+## 2026-12-13 — Move Add expense beside Price Book and Use template
+
+- The protected Scope & Pricing editor groups its private expense shortcut with the line item tools. Closing the expense dialog returns focus to the shortcut.
+
 ## 2026-12-13 — Clarify pricing and preview corrections in the protected job workspace
 
 - Separate line items from optional settings and mark required fields. A new untouched blank row stays out of the document until the first edit.
