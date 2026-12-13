@@ -1,5 +1,10 @@
 # ServSync Master Plan Changelog
 
+## 2026-12-13 — Private receipt responses in Sandbox
+
+- Applied the guarded receipt-only follow-up in Sandbox as `20261213211512` after the private ledger and planning migrations. Successful receipt retrieval now returns `Cache-Control: private, no-store`. The summary RPC and role checks are unchanged.
+- The exact SQL and its separately guarded rollback are under `docs/migration-review`. These files are outside rollout automation. The headers identify the original review copies. Approval covered only the forward migration in Sandbox.
+
 ## 2026-12-13 — Job workspace compatibility Preview
 
 - Integrated the opt-in Job workspace and private expense drafts with the deployed web source at 9f2a92cf. Retained the shared login guard and the current safety, consent, policy, support and account-deletion work.
