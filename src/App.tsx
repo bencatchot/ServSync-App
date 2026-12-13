@@ -8,7 +8,7 @@ import { PricingExpenseAction } from './features/expenses/DurableExpenseDrawer';
 import { JobWorkspace, JobEditorHeader, SavedDocumentTools, SavedInvoiceTools, type WorkLocation } from './features/work/JobWorkspace';
 import { InvoicePropertyField } from './features/invoices/InvoicePropertyField';
 import type { InvoicePdfContext } from './utils/pdfDocuments';
-import { contractorInvoiceServiceAddress, homeownerInvoiceServiceAddress } from './features/invoices/invoicePdfAddress';
+import { contractorEstimateAddress, contractorInvoiceServiceAddress, homeownerInvoiceServiceAddress } from './features/invoices/invoicePdfAddress';
 import { InvoiceLineItems } from './features/invoices/InvoiceLineItems';
 import { ProjectReference } from './features/discover/ProjectReference';
 import { appendPublicProject, loadPublicProject, type PublicProjectReference } from './features/discover/projectInquiry';
@@ -334,6 +334,7 @@ import { ContractorJobSupplement } from './features/jobs/ContractorJobSupplement
 import { createPrivateExpenseRenderer, privateExpensesEnabled, canManagePrivateExpenses } from './features/expenses/mountPrivateExpenses';
 import { CONTRACTOR_WORK_UI_ENABLED } from './features/work/contractorWorkAvailability';
 import { ContractorNeedsAttention, ContractorWorkDashboard } from './features/work/ContractorWorkDashboard';
+import { useWorkspacePilot } from './features/work/workspacePilot';
 import { ExpenseWorkspace } from './features/expenses/ExpenseWorkspace';
 import { WorkspaceSectionTabs } from './features/navigation/WorkspaceSectionTabs';
 import { ContractorFinancialsDashboard, ContractorFinancialsNeedsAttention } from './features/financials/ContractorFinancialsDashboard';
@@ -20958,6 +20959,7 @@ function ContractorDashboard({
     validContractorContext: profile.role === 'contractor' && Boolean(contractor?.id),
     demoPresentationActive: SERVSYNC_DEMO_PRESENTATION_MODE,
   });
+  const pilot = useWorkspacePilot(contractor?.id, profile.id, sharedDraftComposerEnabled, configuredSupabaseUrl);
   const [savingDraftJob, setSavingDraftJob] = useState(false);
   const [creatingJobFromDraft, setCreatingJobFromDraft] = useState(false);
   const creatingJobFromDraftRef = useRef(false);
@@ -30355,13 +30357,14 @@ function ContractorDashboard({
   const canUseInvoiceDraftPriceBook = priceBookAccess.canView && effectiveDurableDraftCapabilities.canLaunchInvoice;
   const currentContractorTeamMember = teamAccess?.members.find(member => member.user_id === profile.id && member.status === 'active') ?? null;
   const currentContractorTeamRole = contractorDraft.owner_user_id === profile.id ? 'owner' : currentContractorTeamMember?.role ?? null;
-  const canViewPrivateExpenses = privateExpensesEnabled(configuredSupabaseUrl) && canManagePrivateExpenses(currentContractorTeamRole);
+  const ledgerEnabled = privateExpensesEnabled(configuredSupabaseUrl) && (import.meta.env.VITE_JOB_WORKSPACE_PREVIEW !== true || pilot !== 'off');
+  const canViewPrivateExpenses = ledgerEnabled && canManagePrivateExpenses(currentContractorTeamRole);
   const documentContext = contractor && {contractor,connections,locals:localCustomerContext,logo:contractorLogoUrl(contractor.logo_url)};
   const workspaceEstimate = workLocation && estimates.find(e=>e.id===editingEstimateId && e.contractor_id===contractor?.id);
   const workOwner = [profile.id,contractor?.id,currentContractorTeamRole].join(':');
-  const previewAllowed = import.meta.env.VITE_JOB_WORKSPACE_PREVIEW === true && !SERVSYNC_DEMO_PRESENTATION_MODE
-    && sharedDraftComposerEnabled && privateExpensesEnabled(configuredSupabaseUrl)
-    && (canViewPrivateExpenses || currentContractorTeamRole === 'field_tech');
+  const canReadPlanningCosts = pilot !== 'off' && effectiveDurableDraftCapabilities.canReadDrafts
+    && effectiveDurableDraftCapabilities.contractorId === contractor?.id;
+  const previewAllowed = pilot === 'workspace' && ledgerEnabled && (canViewPrivateExpenses || currentContractorTeamRole === 'field_tech');
   const workspace = previewAllowed && workLocation?.owner === workOwner ? workLocation : null;
   const returnToWorkspace = (selected = workspace?.selected ?? '') => {
     if (!workspace) return;
@@ -30377,7 +30380,7 @@ function ContractorDashboard({
     setDurableDraftOpenTarget(null);
     returnToWorkspace(output.type + ':' + output.id);
   };
-  const renderPrivateExpenses = createPrivateExpenseRenderer(supabase, contractor?.id, profile.id, currentContractorTeamRole, configuredSupabaseUrl, workspace?.editor?.recoveryAliases);
+  const renderPrivateExpenses = createPrivateExpenseRenderer(ledgerEnabled ? supabase : null, contractor?.id, profile.id, currentContractorTeamRole, configuredSupabaseUrl, workspace?.editor?.recoveryAliases);
   const canManageMarketing = CONTRACTOR_MARKETING_UI_ENABLED && (
     currentContractorTeamRole === 'owner'
     || currentContractorTeamRole === 'admin'
@@ -36901,7 +36904,7 @@ function ContractorDashboard({
                                                   onClick={() => void previewEstimatePdf(estimate, {
                                                     contractorName: contractor?.business_name || contractorDraft.business_name || 'Contractor',
                                                     customerName: headerName,
-                                                    customerAddress: headerAddress || headerCity,
+                                                    customerAddress: contractorEstimateAddress(estimate, conn, localCustomer),
                                                     contractorLogoUrl: contractorLogoUrl(contractor?.logo_url || contractorDraft.logo_url),
                                                   }).catch(err => setError(readableError(err, 'Unable to preview estimate PDF.')))}
                                                   className={buttonClass('secondary')}
@@ -36914,7 +36917,7 @@ function ContractorDashboard({
                                                   onClick={() => void downloadEstimatePdf(estimate, {
                                                     contractorName: contractor?.business_name || contractorDraft.business_name || 'Contractor',
                                                     customerName: headerName,
-                                                    customerAddress: headerAddress || headerCity,
+                                                    customerAddress: contractorEstimateAddress(estimate, conn, localCustomer),
                                                     contractorLogoUrl: contractorLogoUrl(contractor?.logo_url || contractorDraft.logo_url),
                                                   }).catch(err => setError(readableError(err, 'Unable to download estimate PDF.')))}
                                                   className={buttonClass('secondary')}
@@ -37385,8 +37388,7 @@ function ContractorDashboard({
                 />
               )}
 
-              {contractorTab === 'financials' && contractorFinancialsView === 'expenses' && canViewPrivateExpenses && contractor && <ExpenseWorkspace contractorId={contractor.id} estimates={estimates} jobs={inspections} renderExpenses={renderPrivateExpenses} />}
-
+              {contractorTab === 'financials' && contractorFinancialsView === 'expenses' && canViewPrivateExpenses && contractor && <ExpenseWorkspace key={workOwner} planningClient={canReadPlanningCosts ? supabase : null} contractorId={contractor.id} estimates={estimates} jobs={inspections} renderExpenses={renderPrivateExpenses} />}
               {contractorTab === 'work' && contractorWorkView === 'drafts' && sharedDraftComposerEnabled && supabase ? (
                 <section data-testid="contractor-jobs-drafts-destination" className="space-y-4 rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -38273,25 +38275,23 @@ function ContractorDashboard({
                     const estimateCustomerSearchText = (estimate: Estimate) => {
                       const connection = estimate.homeowner_user_id ? connections.find(c => c.homeowner_user_id === estimate.homeowner_user_id) : null;
                       const local = estimate.local_contact_id ? localCustomerContext.find(c => c.id === estimate.local_contact_id) : null;
+                      const service = contractorInvoiceServiceAddress(estimate, connection, local);
                       return [
                         connection?.display_name,
-                        connection?.home?.address_line1,
-                        connection?.home?.nickname,
                         local?.display_name,
-                        local?.homes?.[0]?.address_line1,
-                        local?.homes?.[0]?.nickname,
+                        service.serviceAddress,
+                        service.serviceLabel,
                       ].filter(Boolean).join(' ');
                     };
                     const invoiceCustomerSearchText = (invoice: Invoice) => {
                       const connection = invoice.homeowner_user_id ? connections.find(c => c.homeowner_user_id === invoice.homeowner_user_id) : null;
                       const local = invoice.local_contact_id ? localCustomerContext.find(c => c.id === invoice.local_contact_id) : null;
+                      const service = contractorInvoiceServiceAddress(invoice, connection, local);
                       return [
                         connection?.display_name,
-                        connection?.home?.address_line1,
-                        connection?.home?.nickname,
                         local?.display_name,
-                        local?.homes?.[0]?.address_line1,
-                        local?.homes?.[0]?.nickname,
+                        service.serviceAddress,
+                        service.serviceLabel,
                       ].filter(Boolean).join(' ');
                     };
                     const estimateMatchesSearch = (estimate: Estimate) => {
@@ -38892,7 +38892,7 @@ function ContractorDashboard({
                           const connection = estimate.homeowner_user_id ? connections.find(c => c.homeowner_user_id === estimate.homeowner_user_id) : null;
                           const local = estimate.local_contact_id ? localCustomerContext.find(c => c.id === estimate.local_contact_id) : null;
                           const customerName = connection?.display_name || local?.display_name || 'Customer';
-                          const customerAddress = connection?.home?.address_line1 || local?.homes?.[0]?.address_line1 || '';
+                          const customerAddress = contractorEstimateAddress(estimate, connection, local);
                           const hasLinkedJob = estimateHasLinkedJob(estimate);
                           const linkedInvoice = invoices.find(invoice => invoice.estimate_id === estimate.id && invoice.status !== 'void') ?? null;
                           const scheduleRows = sortedEstimatePaymentScheduleRows(estimate);

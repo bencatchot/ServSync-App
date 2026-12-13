@@ -1,5 +1,10 @@
 # ServSync Master Plan Changelog
 
+## 2026-12-13 — Reversible contractor workspace Preview
+
+- Added a build-time enrollment for the fictional Sandbox contractor alongside the existing draft and role checks. Other contractors continue to use regular Work. The fallback retains private financial history, including planning drafts and direct invoices.
+- Regular contractor estimate PDF actions and customer record search now use the saved service property and its current sharing permissions. The first property and the customer header are no longer substitutes.
+
 ## 2026-12-13 — Private receipt responses in Sandbox
 
 - Applied the guarded receipt-only follow-up in Sandbox as `20261213211512` after the private ledger and planning migrations. Successful receipt retrieval now returns `Cache-Control: private, no-store`. The summary RPC and role checks are unchanged.

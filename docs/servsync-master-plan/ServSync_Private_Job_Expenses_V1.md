@@ -3,6 +3,14 @@
 **Status: Phase 1 protected branch Preview, backed by fictional ServSync Sandbox data. Not released.** The normal contractor app now exposes Financials → Expenses (mobile More → Financials), plus estimate and Job Details shortcuts. The standalone `/job-expenses-preview.html` remains a separate memory-only design rehearsal; it does not prove persistence. Use only fictional records/photos in either review surface. PR #606 records the exact tested commit and Preview.
 
 
+## Protected web pilot and withdrawal
+
+On the workspace Preview branch only, `workspacePilot.ts` selects an explicitly configured fictional contractor after the existing session-bound durable draft entitlement resolves. An absent enrollment leaves regular Work and hides the pilot expense surfaces. The digest is a build selector, never authorization. The server still decides which job, document and receipt the user can access. The separate #606 review entry remains independent.
+
+- `workspace` offers the optional workspace from regular Work. `ledger` withdraws that entry and retains the authorized job and estimate expense shortcuts and Financials → Expenses. Select the saved planning draft there for costs without a job or estimate. A direct invoice uses its original verified draft ID. Continue editing from Work → Drafts or the saved document.
+- To withdraw, build the same revision with that contractor in ledger mode and reload after saving any pending edits. Keep the existing draft entitlement and ledger available. Check unconfirmed writes before retrying. Do not delete records, undo migrations, or disable the underlying shared Drafts feature as a workspace rollback.
+- This changes the navigation offered by a particular build. It does not revoke API permissions, invalidate earlier Preview URLs, or forcibly switch an open editor. A Production cohort, build and rollback require separate approval. Receipt retention, redaction and hosted database recovery remain independent gates.
+
 ## User decisions and scope
 
 - Owner/Admin/Office should record private actual expenses against an estimate or its job. When a job originates from an estimate, display one ledger, not cloned expenses. Direct job expenses without an estimate still count, but have no invented revenue projection.

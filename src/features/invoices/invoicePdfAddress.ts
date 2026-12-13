@@ -38,6 +38,14 @@ export function contractorInvoiceServiceAddress(invoice: Pick<Invoice, 'contract
   return home ? format(home) : empty();
 }
 
+// The contractor's estimate card and both PDF actions must agree with the job workspace.
+export function contractorEstimateAddress(
+  ...args: Parameters<typeof contractorInvoiceServiceAddress>
+): string {
+  const service = contractorInvoiceServiceAddress(...args);
+  return service.serviceAddress || service.serviceLabel;
+}
+
 export function homeownerInvoiceServiceAddress(invoice: Pick<Invoice, 'home_id' | 'homeowner_user_id'>, homes: HomeProfile[], viewerId: string): InvoiceServiceAddress {
   if (!invoice.home_id || invoice.homeowner_user_id !== viewerId) return empty();
   const home = homes.find(item => item.id === invoice.home_id && item.homeowner_user_id === viewerId);
