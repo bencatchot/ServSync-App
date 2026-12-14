@@ -15,11 +15,11 @@ export function canManagePrivateExpenses(role:TradeSectionContractorRole) {
 export function createPrivateExpenseRenderer(client:SupabaseClient|null, workspaceId:string|undefined, userId:string, role:TradeSectionContractorRole, backendUrl:string|undefined, recoveryAliases?:readonly string[]) {
   const enabled = privateExpensesEnabled(backendUrl);
   const manager = canManagePrivateExpenses(role);
-  return (kind:'estimate'|'job'|'draft', id:string, contractorId:string, aliases = recoveryAliases) => {
+  return (kind:'estimate'|'job'|'draft', id:string, contractorId:string, aliases = recoveryAliases, overview = false) => {
     if (!enabled || !client || workspaceId !== contractorId) return null;
     const key = [userId, contractorId, role, kind, id].join(':');
     const recoveryKey = userId + ':' + contractorId;
-    if (manager) return <DurableExpenseDrawer key={key} client={client} recoveryAliases={aliases} scope={{kind,id}} recoveryKey={recoveryKey} />;
+    if (manager) return <DurableExpenseDrawer key={key} overview={overview} client={client} recoveryAliases={aliases} scope={{kind,id}} recoveryKey={recoveryKey} />;
     return kind === 'job' && role === 'field_tech'
       ? <AssignedJobExpenses key={key} client={client} id={id} recoveryKey={recoveryKey} />
       : null;

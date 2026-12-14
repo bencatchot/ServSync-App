@@ -297,7 +297,7 @@ export function ContractorDraftComposer({
       title: mode === 'replace' ? 'Template applied' : 'Template added',
       body: mode === 'replace'
         ? `${template.name} replaced the reusable work content. Customer, property, and output stay unchanged.`
-        : `${template.name} was added to the current Draft content.`,
+        : `${template.name} was added to the current work.`,
     });
     resetTemplateApplyGuard();
   };
@@ -509,7 +509,7 @@ export function ContractorDraftComposer({
       {customerCreationPanel}
       {subjectTypeLocked && !estimatePracticeOnly && !pricing ? (
         <p className="text-xs font-medium text-slate-500">
-          This saved Draft keeps its original customer type. You can choose another customer of the same type.
+          This saved work keeps its original customer type. You can choose another customer of the same type.
         </p>
       ) : null}
 
@@ -556,7 +556,7 @@ export function ContractorDraftComposer({
 
         </div>
       </details>}
-        {pricing && <details><summary className="cursor-pointer py-2 text-sm font-semibold text-slate-600">Inspection checklist · Optional</summary>{needsDocument(draft) ? <p>Save your document settings in a draft before switching work format.</p> : workFormat}</details>}
+        {pricing && <details><summary className="cursor-pointer py-2 text-sm font-semibold text-slate-600">Inspection checklist · Optional</summary>{needsDocument(draft) ? <p>Save your document settings before switching work format.</p> : workFormat}</details>}
       </div>
   );
 
@@ -602,14 +602,14 @@ export function ContractorDraftComposer({
       {feedback && <ActionFeedback title={feedback.title} body={feedback.body} tone={feedback.tone} testId={feedback.testId} />}
       {inlineFeedback}
 
-      <fieldset disabled={interactionDisabled} className="contents" aria-label="Draft planning fields">
+      <fieldset disabled={interactionDisabled} className="contents" aria-label={pricing ? 'Job details' : 'Draft planning fields'}>
       <div className={pricing ? 'pricing-canvas min-w-0 space-y-4 rounded-xl border border-slate-200 bg-white p-3 shadow-sm sm:p-6' : 'contents'}>
       <section aria-label="Customer and work" className={pricing ? "space-y-3 break-words" : "space-y-4"}>
       {pricing && <>
         <div className="-mx-3 -mt-3 flex items-center justify-between gap-3 rounded-t-xl bg-[#0078FF] px-4 py-5 text-white sm:-mx-6 sm:-mt-6 sm:px-6">
           {previewBusinessLogoUrl && <img src={previewBusinessLogoUrl} alt="" className="size-11 rounded bg-white object-contain" />}
           <p className="min-w-0 flex-1 text-lg font-semibold">{previewBusinessName || 'Contractor'}</p>
-          <span className="rounded-full bg-white/20 px-2 py-1 text-xs font-semibold">Draft</span>
+          <span className="rounded-full bg-white/20 px-2 py-1 text-xs font-semibold">Unsent</span>
         </div>
         <p className="text-xs font-semibold text-slate-700">* Required</p>
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">

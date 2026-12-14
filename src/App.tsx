@@ -6,6 +6,7 @@ import { PolicySignupAcknowledgment } from './features/privacy/PolicySignupAckno
 import { estimateActivityEvents, invoiceActivityEvents } from './features/work/documentActivity';
 import { PricingExpenseAction } from './features/expenses/DurableExpenseDrawer';
 import { createPrivateExpenseRenderer, useExpenseEnrollment, canManagePrivateExpenses } from './features/expenses/mountPrivateExpenses';
+import { HomeownerPortalCard } from './features/work/PortalActivity';
 import { ExpenseWorkspace } from './features/expenses/ExpenseWorkspace';
 import { WorkPricingTools } from './features/work/WorkPricingTools';
 import { JobWorkspace, JobEditorHeader, SavedDocumentTools, SavedInvoiceTools, type WorkLocation } from './features/work/JobWorkspace';
@@ -12053,11 +12054,10 @@ function HomeownerDashboard({ profile, onSignOut }: { profile: Profile; onSignOu
       setRespondingServiceAgreementOfferId(null);
     }
   };
-
   const viewHomeownerInvoice = async (invoice: Invoice) => {
     if (!supabase) return;
     setViewingInvoiceId(current => current === invoice.id ? null : invoice.id);
-    if (invoice.status !== 'sent') return;
+    if (viewingInvoiceId === invoice.id || invoice.status !== 'sent') return;
     setUpdatingInvoiceId(invoice.id);
     setError('');
     try {
@@ -12072,7 +12072,6 @@ function HomeownerDashboard({ profile, onSignOut }: { profile: Profile; onSignOu
       setUpdatingInvoiceId(null);
     }
   };
-
   const fileEstimateToHomeRecords = async (estimate: Estimate, contractorName: string) => {
     if (!supabase) return;
     if (estimate.status !== 'accepted') {
@@ -12085,7 +12084,6 @@ function HomeownerDashboard({ profile, onSignOut }: { profile: Profile; onSignOu
     }
     const actionKey = `estimate-file:${estimate.id}`;
     if (!homeownerActionGuard.begin(actionKey)) return;
-
     setNotice('');
     setError('');
     setFilingEstimateId(estimate.id);
@@ -13485,6 +13483,7 @@ function HomeownerDashboard({ profile, onSignOut }: { profile: Profile; onSignOu
         data-record-title={invoice.title || 'Invoice'}
         className={homeownerRecordCardChrome(cardTone, isOpen)}
       >
+        <HomeownerPortalCard client={supabase} user={profile.id} doc={invoice} expanded={isOpen} />
         <div className="grid gap-3 md:grid-cols-[1fr_auto]">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
@@ -13663,6 +13662,7 @@ function HomeownerDashboard({ profile, onSignOut }: { profile: Profile; onSignOu
         data-record-title={estimate.title}
         className={homeownerRecordCardChrome(cardTone, isOpen)}
       >
+        <HomeownerPortalCard client={supabase} user={profile.id} doc={estimate} expanded={isOpen} />
         <div className="grid gap-3 md:grid-cols-[1fr_auto]">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
@@ -23440,7 +23440,6 @@ function ContractorDashboard({
       contractorActionGuard.end(actionKey);
     }
   };
-
   const sendInvoiceToHomeowner = async (invoice: Invoice) => {
     if (!supabase) return false;
     if (!canManageFinancialActions) {
@@ -24284,7 +24283,6 @@ function ContractorDashboard({
       </div>
     );
   };
-
   const sendEstimateToHomeowner = async (estimate: Estimate) => {
     if (!supabase) return;
     setNotice('');
@@ -37333,6 +37331,8 @@ function ContractorDashboard({
               {contractorTab === 'work' && (contractorWorkView === 'overview' || workHome) && (
                 workspace && supabase && contractor ? <JobWorkspace key={workOwner} client={supabase} contractor={contractor}
                   manager billing={canManageFinancialActions}
+                  sendEstimate={!createEstimateCapability.disabled ? sendEstimateToHomeowner : undefined}
+                  sendInvoice={canManageFinancialActions && !sendInvoiceCapability.disabled ? sendInvoiceToHomeowner : undefined}
                   renderExpenses={renderPrivateExpenses}
                   capabilities={effectiveDurableDraftCapabilities} jobs={inspections} estimates={estimates} invoices={invoices}
                   items={jobWorkItemsByJobId} logo={contractorLogoUrl(contractor.logo_url)} connections={connections} locals={localCustomerContext}
@@ -40498,7 +40498,7 @@ function ContractorDashboard({
                   launchEnabled={sharedDraftComposerEnabled && !SERVSYNC_DEMO_PRESENTATION_MODE}
                   onRefreshCapabilities={refreshEffectiveDurableDraftCapabilities}
                   onLoadOutput={loadDurableDraftOutput}
-                  documentTools={workspace ? {reload: loadContractor, renderSchedule: renderEstimatePaymentScheduleEditor, billing: canManageFinancialActions} : undefined}
+                  documentTools={workspace ? {reload: loadContractor, renderSchedule: renderEstimatePaymentScheduleEditor, estimateSend: !createEstimateCapability.disabled, invoiceSend: !sendInvoiceCapability.disabled, billing: canManageFinancialActions, locals: localCustomerContext, connections} : undefined}
                   renderPlanningExpenses={workspace && canViewPrivateExpenses && contractor ? id =>
                     <PricingExpenseAction key={id} client={supabase!} scope={{ kind:'draft', id }} recoveryKey={profile.id + ':' + contractor.id} /> : undefined}
                   onJobCreated={workspace ? ({draft}) => setDurableDraftOpenTarget({kind:'durable', draftId:draft.draftId}) : undefined}

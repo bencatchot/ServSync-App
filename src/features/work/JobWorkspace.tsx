@@ -30,7 +30,10 @@ import { billingDifference, canBillApprovedScope, workAnchor, nextScheduleRow, w
 export type WorkLocation = { owner: string; selected: string; search: string; filter: WorkFilter;
   editor?: { title: string; recoveryAliases?: string[]; invoiceId?: string; draftId?: string };
 };
+import { PortalActivity } from './PortalActivity';
 type Props = {
+  sendEstimate?: (doc:Estimate) => Promise<void>;
+  sendInvoice?: (doc:Invoice) => Promise<boolean>;
   renderExpenses: ReturnType<typeof createPrivateExpenseRenderer>;
   client: SupabaseClient;
   contractor: ContractorProfile;
@@ -87,6 +90,27 @@ export function JobWorkspace(p: Props) {
   const [drafts, setDrafts] = useState<DurableDraftListPresentation[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [sendProblem,setSendProblem] = useState('');
+  const [sending,setSending] = useState(false);
+  async function sendSaved(doc:Estimate|Invoice) {
+    const invoice = 'invoice_type' in doc;
+    if (sending || !doc.homeowner_user_id || doc.local_contact_id || doc.status !== 'draft' ||
+      !window.confirm('Send this saved ' + (invoice ? 'invoice' : 'estimate') + ' for ' + formatMoney(doc.total_cents) +
+        ' to ' + customer(doc).customerName + ' in ServSync?')) return;
+    setSending(true);
+    setSendProblem('');
+    try {
+      const {data,error} = await client.from(invoice ? 'invoices' : 'estimates')
+        .select('id,updated_at,status,homeowner_user_id,home_id,total_cents').eq('id',doc.id).eq('contractor_id',contractor.id).single();
+      if (error || data?.status !== 'draft' || data.updated_at !== doc.updated_at ||
+        data.homeowner_user_id !== doc.homeowner_user_id || data.home_id !== doc.home_id || data.total_cents !== doc.total_cents) {
+        setSendProblem('Could not confirm the saved version. Refresh this job before sending.');
+        return;
+      }
+      if (invoice) await p.sendInvoice?.(doc);
+      else await p.sendEstimate?.(doc);
+    } finally { setSending(false); }
+  }
   const [pdfError, setPdfError] = useState(false);
   const [confirmRow, setConfirmRow] = useState('');
   const readDrafts = manager && capabilities.canReadDrafts && capabilities.contractorId === contractor.id;
@@ -129,6 +153,7 @@ export function JobWorkspace(p: Props) {
       type="button"
       className={secondary}
       onClick={() => {
+        setSendProblem('');
         setPdfError(false);
         setConfirmRow('');
         navigate({ ...location, selected: '' });
@@ -299,7 +324,7 @@ export function JobWorkspace(p: Props) {
                 ) : (
                   <div className="space-y-2">
                     <p>
-                      Create a draft for {formatMoney(schedule.calculated_amount_cents)}? Nothing will be sent.
+                      Prepare an invoice for {formatMoney(schedule.calculated_amount_cents)}? Nothing will be sent.
                     </p>
                     <button
                       disabled={p.busy}
@@ -309,7 +334,7 @@ export function JobWorkspace(p: Props) {
                         void p.createInvoice(estimate, schedule.id);
                       }}
                     >
-                      Create draft invoice
+                      Prepare invoice
                     </button>
                     <button className={secondary} onClick={() => setConfirmRow('')}>
                       Cancel
@@ -319,14 +344,14 @@ export function JobWorkspace(p: Props) {
             </>
           ) : step.action === 'convert' && capabilities.canLaunchJob ? (
             <button className={primary} disabled={p.busy} onClick={() => p.convert(estimate)}>
-              Create job from accepted estimate
+              Start field work from accepted estimate
             </button>
           ) : (
             <p className="font-bold">{draft?.status === 'active' ? 'Add work details or prepare an estimate' : step.label}</p>
           )}
           {resume && (
             <button className={primary} onClick={resume}>
-              {row.unavailable ? 'Review draft' : 'Open draft'}
+              {row.unavailable ? 'Review saved work' : 'Open saved work'}
             </button>
           )}
           {job && (
@@ -339,19 +364,21 @@ export function JobWorkspace(p: Props) {
           )}
         </div>}
       </div>
+      {scope && p.renderExpenses(scope.kind, scope.id, p.contractor.id, row.aliases, true)}
       {summary && <section className={card + ' space-y-2'} aria-label="Approved pricing">
         <h3 className="font-bold">Approved estimate · {formatMoney(estimate.total_cents)}</h3>
         <p className="text-sm text-slate-600">Approval applies to this estimate. Invoice edits leave it unchanged.</p>
-        <p className="text-sm">Invoiced including drafts {formatMoney(summary.amountInvoicedCents)} · Paid {formatMoney(summary.amountPaidCents)}</p>
+        <p className="text-sm">Invoices including unsent {formatMoney(summary.amountInvoicedCents)} · Paid {formatMoney(summary.amountPaidCents)}</p>
         <p className="text-sm">Remaining after payments {formatMoney(summary.remainingEstimateCents)}</p>
         {!!estimate.payment_schedule_items?.length && <p className="text-sm">Unbilled schedule {formatMoney(summary.remainingScheduledCents)}</p>}
         {whole && <button className={secondary} disabled={p.busy} onClick={() => {
-          if (window.confirm('Create a draft invoice from the approved estimate? Nothing will be sent.')) void p.billEstimate(estimate);
+          if (window.confirm('Prepare an unsent invoice from the approved estimate? Nothing will be sent.')) void p.billEstimate(estimate);
         }}>Prepare invoice from approved estimate</button>}
       </section>}
       {estimates.length + invoices.length > 0 && (
         <div className={card}>
           <h3 className="font-bold">Documents</h3>
+          {sendProblem && <p role="alert">{sendProblem}</p>}
           {pdfError && <p role="alert">Couldn’t preview this document. Try again.</p>}
           {[...estimates, ...invoices].map((doc) => {
             const invoice = 'invoice_type' in doc;
@@ -366,9 +393,14 @@ export function JobWorkspace(p: Props) {
                   {doc.title || kind} · {formatMoney(doc.total_cents)}
                 </p>
                 <p className="text-sm capitalize text-slate-600">
-                  {doc.status.replace('_', ' ')} {invoice && doc.invoice_number}
+                  {doc.status === 'draft' ? 'Unsent' : !doc.homeowner_user_id && ['sent','viewed'].includes(doc.status) ? 'Issued' : doc.status.replace('_', ' ')} {invoice && doc.invoice_number}
                 </p>
+                <PortalActivity key={doc.id + doc.updated_at} client={client} doc={doc} />
                 <div className="flex flex-wrap gap-2">
+                  {doc.status === 'draft' && doc.homeowner_user_id && !doc.local_contact_id &&
+                    p.connections.some(c => c.homeowner_user_id === doc.homeowner_user_id && c.status === 'active') &&
+                    (invoice ? p.sendInvoice : p.sendEstimate) &&
+                    <button className={primary} disabled={sending || p.busy} onClick={() => void sendSaved(doc)}>Send as {invoice ? 'invoice' : 'estimate'}</button>}
                   <button className={secondary} onClick={() => void preview(doc, setPdfError)}>
                     <FileText size={16} />
                     {kind === 'deposit invoice' ? 'View ' : 'Preview '}
@@ -404,7 +436,6 @@ export function JobWorkspace(p: Props) {
           })}
         </div>
       )}
-      {scope && p.renderExpenses(scope.kind, scope.id, p.contractor.id, row.aliases)}
     </section>
   );
 }

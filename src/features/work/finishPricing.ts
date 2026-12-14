@@ -1,20 +1,28 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { DurableDraftLoadedOutput } from '../drafts/DurableDraftWorkspace';
 import type { Estimate, Invoice } from '../../types';
+import { requestFreeLocalEstimateUrl, requestFreeLocalInvoiceUrl } from '../../appLinks';
+import { createLocalEstimateDeliveryLink, sendLocalEstimateEmail } from '../estimates/requestFreeEstimateDelivery';
+import { createLocalInvoiceDeliveryLink } from '../invoices/requestFreeInvoiceDelivery';
 import { completeDurableOperation, durableOperationKey } from '../reliability/durableOperation';
 import { customerEstimate, customerInvoice, pricingError } from './pricingModel';
+import type { Consent, Review } from './DeliveryReview';
+import type { DocumentTools } from './PricingFields';
 
-import type { SharedDraftComposerDraft } from '../drafts/draftComposerTypes';
-
-export type DraftReview = {
-  kind: 'estimate' | 'invoice'; draft: SharedDraftComposerDraft; company: string; draftId: string;
-  customer: string; property: string;
-};
+export function canDeliver(review: Review, tools: DocumentTools) {
+  const { kind, draft, company } = review;
+  if (kind === 'invoice' ? !tools.billing || !tools.invoiceSend : !tools.estimateSend) return false;
+  if (draft.subject_type === 'connected') {
+    return tools.connections.some(c => c.status === 'active' && c.homeowner_user_id === draft.homeowner_user_id);
+  }
+  return tools.billing && tools.locals.some(c => c.id === draft.local_contact_id && c.contractor_id === company
+    && !c.claimed_at && !c.archived_at && c.homes?.some(h => h.id === draft.local_home_id && h.local_contact_id === c.id && !h.archived_at));
+}
 
 type Output = Exclude<DurableDraftLoadedOutput, {type:'job'}>;
-export type DraftSaveResult = { output: Output; message: string; retrySave?: boolean };
+export type DeliveryResult = { output: Output; message: string; url?: string; retrySave?: boolean };
 const normalize = (value?: string | null) => value?.trim() || '';
-function subjectMatches(doc: Estimate | Invoice, request: DraftReview) {
+function subjectMatches(doc: Estimate | Invoice, request: Consent) {
   const d = request.draft;
   return doc.contractor_id === request.company && doc.status === 'draft'
     && normalize(doc.service_request_id) === normalize(d.service_request_id)
@@ -35,7 +43,7 @@ function schedule(doc: Estimate | Invoice) {
     .map(r => [r.invoice_type, r.label.trim(), r.amount_type, r.amount_value, r.calculated_amount_cents, r.due_trigger.trim()]));
 }
 
-export function matchesReview(actual: Estimate | Invoice, expected: Estimate | Invoice, request: DraftReview) {
+export function matchesReview(actual: Estimate | Invoice, expected: Estimate | Invoice, request: Consent) {
   return subjectMatches(actual, request) && actual.title === expected.title && normalize(actual.scope) === normalize(expected.scope)
     && actual.subtotal_cents === expected.subtotal_cents && actual.total_cents === expected.total_cents
     && normalize(actual.terms) === normalize(expected.terms) && normalize(actual.notes) === normalize(expected.notes)
@@ -53,12 +61,12 @@ export function matchesReview(actual: Estimate | Invoice, expected: Estimate | I
 }
 
 // Only the fresh output of this confirmed launch is eligible. The durable
-// launch key protects document creation.
-export async function finishPricing(client: SupabaseClient, output: Output, request: DraftReview,
-  current: () => boolean): Promise<DraftSaveResult> {
-  const { kind, draft } = request;
+// launch key protects document creation. Delivery is never automatically retried.
+export async function finishPricing(client: SupabaseClient, output: Output, request: Consent,
+  tools: DocumentTools, current: () => boolean): Promise<DeliveryResult> {
+  const { kind, draft, method, email, days } = request;
   const { id, record } = output;
-  const stop = {output, message:'Check the saved draft. Its details could not be confirmed.'};
+  const stop = {output, message:'Delivery stopped. Check the saved document against your review before sending.'};
   const doc = kind === 'invoice' ? customerInvoice(draft) : customerEstimate(draft);
   if (!current() || kind !== output.type || id !== record.id || !subjectMatches(record,request)
     || pricingError(draft,kind) || record.title !== draft.title.trim() || record.subtotal_cents !== doc.subtotal_cents
@@ -120,7 +128,30 @@ export async function finishPricing(client: SupabaseClient, output: Output, requ
     else if (output.type === 'estimate' && !('invoice_type' in actual)) saved = {...output,record:actual};
     else return stop;
   } catch {
-    return {output, retrySave:true, message:'The document exists, but its final details could not be confirmed. Nothing was sent. Retry saving this same draft.'};
+    return {output, retrySave:true, message:'The document exists, but its final details could not be confirmed. Nothing was sent. Retry saving this same document.'};
   }
-  return {output:saved, message:'Draft saved in this job. Nothing was sent.'};
+  if (request.saveOnly || method === 'save') return {output:saved, message:'Document saved in this job. Nothing was sent.'};
+  if (!canDeliver(request, tools) || !current()) return {...stop,output:saved};
+  try {
+    if (method === 'portal' && record.homeowner_user_id) {
+      const {data,error} = invoice ? await client.rpc('servsync_send_invoice',{p_invoice_id:id})
+        : await client.rpc('servsync_send_estimate',{p_estimate_id:id});
+      if (error || data?.[kind + '_id'] !== id || data.status !== 'sent') throw new Error();
+      const sent = await readDraft();
+      if (sent.id !== id || sent.contractor_id !== request.company || sent.homeowner_user_id !== record.homeowner_user_id ||
+          sent.status === 'draft') throw new Error();
+      if (saved.type === 'invoice' && 'invoice_type' in sent) saved = {...saved,record:sent};
+      else if (saved.type === 'estimate' && !('invoice_type' in sent)) saved = {...saved,record:sent};
+      else throw new Error();
+    } else if (method === 'email' && !invoice && record.local_contact_id) {
+      await sendLocalEstimateEmail(client,id,email,days);
+    } else if (method === 'link' && record.local_contact_id) {
+      const {token} = invoice ? await createLocalInvoiceDeliveryLink(client,id,days) : await createLocalEstimateDeliveryLink(client,id,days);
+      return {output:saved, message:'Document issued. Copy this secure link now. No email or text was sent.',
+        url:invoice ? requestFreeLocalInvoiceUrl(token) : requestFreeLocalEstimateUrl(token)};
+    } else return {...stop,output:saved};
+    return { output:saved, message:invoice ? 'Invoice sent.' : 'Estimate sent.' };
+  } catch {
+    return {output:saved, message:'Delivery could not be confirmed. Your document is saved. Return to Job overview and check its status before trying again.'};
+  }
 }
