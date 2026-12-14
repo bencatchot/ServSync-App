@@ -33,8 +33,10 @@ import { billingDifference, canBillApprovedScope, workAnchor, nextScheduleRow, w
 export type WorkLocation = { owner: string; selected: string; search: string; filter: WorkFilter;
   editor?: { inlineId?: string; title: string; recoveryAliases?: string[]; invoiceId?: string; draftId?: string };
 };
+import type { PortalRefresh } from './documentActivity';
 import { PortalActivity } from './PortalActivity';
 type Props = {
+  portalRefresh: PortalRefresh;
   editing?: boolean;
   expenseHint?: React.ReactNode;
   sendEstimate?: (doc:Estimate) => Promise<void>;
@@ -443,7 +445,7 @@ export function JobWorkspace(p: Props) {
                 <p className="text-sm capitalize text-slate-600">
                   {doc.status === 'draft' ? 'Unsent' : !doc.homeowner_user_id && ['sent','viewed'].includes(doc.status) ? 'Issued' : doc.status.replace('_', ' ')} {invoice && doc.invoice_number}
                 </p>
-                <PortalActivity key={doc.id + doc.updated_at} client={client} doc={doc} />
+                <PortalActivity key={kind + doc.id + doc.updated_at} client={client} doc={doc} refresh={p.portalRefresh} />
                 <div className="flex flex-wrap gap-2">
                   {doc.status === 'draft' && doc.homeowner_user_id && !doc.local_contact_id &&
                     p.connections.some(c => c.homeowner_user_id === doc.homeowner_user_id && c.status === 'active') &&

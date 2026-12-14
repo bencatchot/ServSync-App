@@ -3,7 +3,7 @@ import { AccountDeletionOperator } from './features/privacy/AccountDeletionOpera
 import { DeletionAvailabilityNotice } from './features/privacy/DeletionAvailabilityNotice';
 import { SERVSYNC_POLICY_PAGES as LEGAL_PAGES, SERVSYNC_POLICY_OPERATOR, SERVSYNC_SUPPORT_EMAIL, policyEffectiveDate } from './features/privacy/servsyncLaunchPolicy';
 import { PolicySignupAcknowledgment } from './features/privacy/PolicySignupAcknowledgment';
-import { estimateActivityEvents, invoiceActivityEvents } from './features/work/documentActivity';
+import { estimateActivityEvents, invoiceActivityEvents, usePortalRefresh } from './features/work/documentActivity';
 import { createPlanningExpenseRenderer, createPrivateExpenseRenderer,
   useExpenseEnrollment, canManagePrivateExpenses, expenseAccessHint } from './features/expenses/mountPrivateExpenses';
 import { HomeownerPortalCard } from './features/work/PortalActivity';
@@ -31496,7 +31496,7 @@ function ContractorDashboard({
   };
   const canUsePractice = !SERVSYNC_DEMO_PRESENTATION_MODE && (durableDraftCapabilities.canLaunchEstimate || (!contractor?.id && !teamAccess));
   useContractorPracticeAccess(contractorTab, setContractorTab, canUsePractice, loading || durableDraftCapabilityLoading || Boolean(contractor?.id && practiceCapabilityResolvedFor !== contractor.id));
-
+  const portalRefresh = usePortalRefresh(ESTIMATE_WITH_LINES_SELECT, INVOICE_WITH_LINES_SELECT, setEstimates, setInvoices);
   const contractorMobileNavItems: MobileNavItem[] = [
     {
       id: 'discover',
@@ -31545,7 +31545,7 @@ function ContractorDashboard({
   const canSendSaved = !inlineDocument || (inlineInvoice ? JSON.stringify(invoiceDraft)===JSON.stringify(invoiceDraftFromInvoice(inlineInvoice))
     : workspaceEstimate && JSON.stringify(estimateDraft)===JSON.stringify(estimateDraftFromEstimate(workspaceEstimate))
       && JSON.stringify(estimatePaymentScheduleDraft)===JSON.stringify(estimatePaymentScheduleDraftFromEstimate(workspaceEstimate)));
-  const jobPane = workspace && supabase && contractor ? <JobWorkspace key={workOwner} client={supabase} contractor={contractor} manager editing={inlineDocument} expenseHint={expenseAccessHint(expenseAccess)} billing={canManageFinancialActions}
+  const jobPane = workspace && supabase && contractor ? <JobWorkspace portalRefresh={portalRefresh} key={workOwner} client={supabase} contractor={contractor} manager editing={inlineDocument} expenseHint={expenseAccessHint(expenseAccess)} billing={canManageFinancialActions}
     sendEstimate={canSendSaved && !createEstimateCapability.disabled ? sendEstimateToHomeowner : undefined}
     sendInvoice={canSendSaved && canManageFinancialActions && !sendInvoiceCapability.disabled ? sendInvoiceToHomeowner : undefined}
     renderExpenses={renderPrivateExpenses} capabilities={effectiveDurableDraftCapabilities} jobs={inspections} estimates={estimates} invoices={invoices}

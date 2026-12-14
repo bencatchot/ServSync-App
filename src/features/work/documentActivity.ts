@@ -1,3 +1,4 @@
+import { useMemo, type Dispatch, type SetStateAction } from 'react';
 import type { Estimate, Invoice } from '../../types';
 import type { WorkflowActivityTimelineEvent } from '../workflow/WorkflowActivityTimeline';
 
@@ -54,4 +55,26 @@ export function invoiceActivityEvents(invoice: Invoice): WorkflowActivityTimelin
     });
   }
   return events;
+}
+
+export type PortalRefresh = {
+  estimate: string;
+  invoice: string;
+  apply: (previous: Estimate | Invoice, latest: Estimate | Invoice) => void;
+};
+
+// Only replace the saved snapshot we observed. Leave any newer request,
+// the selected job and local editor state alone.
+export function usePortalRefresh(estimate: string, invoice: string,
+  setEstimates: Dispatch<SetStateAction<Estimate[]>>, setInvoices: Dispatch<SetStateAction<Invoice[]>>) {
+  return useMemo<PortalRefresh>(() => ({
+    estimate, invoice,
+    apply(previous, latest) {
+      if ('invoice_type' in latest) {
+        setInvoices(rows => rows.map(row => row === previous ? latest : row));
+      } else {
+        setEstimates(rows => rows.map(row => row === previous ? latest : row));
+      }
+    },
+  }), [estimate, invoice, setEstimates, setInvoices]);
 }
