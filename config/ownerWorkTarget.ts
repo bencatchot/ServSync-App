@@ -4,12 +4,22 @@ const production = 'https://uqgtheclhxqlnjpfmheq.supabase.co';
 
 const expenseBranch = 'codex/owner-work-expenses-1214';
 
+// The release source must be built separately for each environment.
+// This selects the discovery RPC only. Enrollment and roles remain server-side.
+const expenseRelease = 'codex/expense-web-rc-1214';
+
 export function isWorkPreview(environment?: string, branch?: string) {
-  return environment === 'preview' && (branch === 'codex/core-web-pilot-1213' || branch === 'codex/work-home-1214' || branch === expenseBranch);
+  return environment === 'preview' && (branch === 'codex/core-web-pilot-1213' || branch === 'codex/work-home-1214' || branch === expenseBranch || branch === expenseRelease);
 }
 
 export function expensePreviewEnabled(environment?: string, branch?: string, backend?: string) {
-  return environment === 'preview' && branch === expenseBranch && backend === sandbox;
+  return environment === 'preview' && (branch === expenseBranch || branch === expenseRelease) && backend === sandbox;
+}
+
+export function expenseDiscoveryTarget(environment?: string, branch?: string, backend?: string) {
+  if (expensePreviewEnabled(environment, branch, backend)) return sandbox;
+  if (environment === 'production' && branch === expenseRelease && backend === production) return production;
+  return '';
 }
 
 export function ownerWorkTarget(environment?: string, branch?: string, backend?: string) {

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { expensePreviewEnabled, isWorkPreview, ownerWorkTarget } from '../../config/ownerWorkTarget';
+import { expenseDiscoveryTarget, expensePreviewEnabled, isWorkPreview, ownerWorkTarget } from '../../config/ownerWorkTarget';
 import test from 'node:test';
 import { canOpenOwnerWorkspace, ownerWorkLanding, ownerWorkspaceMode } from '../../src/features/work/workspacePilot';
 import { contractorEstimateAddress } from '../../src/features/invoices/invoicePdfAddress';
@@ -83,7 +83,7 @@ test('owner Work, Practice resume and reloaded draft destinations have a single 
   }
 });
 
-test('only this protected Sandbox candidate adds expense discovery to the owner Work release', () => {
+test('the original Sandbox branch stays Preview-only', () => {
   const sandbox = 'https://zpzdkoaubyjtsomccxya.supabase.co';
   const live = 'https://uqgtheclhxqlnjpfmheq.supabase.co';
   const branch = 'codex/owner-work-expenses-1214';
@@ -98,4 +98,24 @@ test('only this protected Sandbox candidate adds expense discovery to the owner 
   }
   for (const url of [live, undefined, sandbox + '/']) assert.equal(expensePreviewEnabled('preview', branch, url), false);
   for (const url of [live,sandbox]) assert.equal(expensePreviewEnabled('production', branch, url), false);
+});
+
+test('expense release discovery requires the exact web branch, environment and backend', () => {
+  const sandbox = 'https://zpzdkoaubyjtsomccxya.supabase.co';
+  const live = 'https://uqgtheclhxqlnjpfmheq.supabase.co';
+  const release = 'codex/expense-web-rc-1214';
+  const previous = 'codex/owner-work-expenses-1214';
+  for (const env of ['production', 'preview', 'development', undefined]) {
+    for (const ref of [release, previous, 'main', 'codex/work-home-1214', release + '-other', undefined]) {
+      for (const url of [live, sandbox, live + '/', sandbox + '/', '', undefined]) {
+        const prodMatch = env === 'production' && ref === release && url === live;
+        const qaMatch = env === 'preview' && (ref === previous || ref === release) && url === sandbox;
+        const expected = prodMatch ? live : qaMatch ? sandbox : '';
+        assert.equal(expenseDiscoveryTarget(env, ref, url), expected);
+        if (expected) assert.equal(ownerWorkTarget(env, ref, url), expected);
+      }
+    }
+  }
+  assert.equal(isWorkPreview('preview', release), true);
+  assert.equal(ownerWorkTarget('preview', release, live), '');
 });
