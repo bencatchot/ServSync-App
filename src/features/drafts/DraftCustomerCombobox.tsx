@@ -170,8 +170,9 @@ export function DraftCustomerCombobox({
                   index === activeIndex ? 'bg-blue-50' : 'hover:bg-slate-50'
                 }`}
                 onMouseEnter={() => setActiveIndex(index)}
-                onPointerDown={event => {
-                  // Keep Safari from blurring the input and unmounting this option before click.
+                onMouseDown={event => {
+                  // Keep focus through the click. Canceling touch pointerdown suppresses
+                  // that click in WebKit and leaves the search text unselected.
                   if (event.button === 0) event.preventDefault();
                 }}
                 onClick={() => choose(option)}
