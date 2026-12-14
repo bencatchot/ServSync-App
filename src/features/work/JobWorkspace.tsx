@@ -1,3 +1,4 @@
+import type { ContractorWorkDashboardProps } from './ContractorWorkDashboard';
 import { useEffect, useLayoutEffect, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { ArrowLeft, ChevronRight, FileText, Plus } from 'lucide-react';
@@ -23,9 +24,9 @@ import { overviewPropertySource, readPlanningProperty, savedPropertySubject } fr
 import { contractorInvoiceServiceAddress } from '../invoices/invoicePdfAddress';
 import { isComposerDraftJob } from '../jobs/jobRecordSelectors';
 import { estimateBillingSummary } from '../estimates/depositWorkflow';
-import { billingDifference, canBillApprovedScope, workAnchor, nextScheduleRow, workRecords, workStep } from './workRecords';
+import { billingDifference, canBillApprovedScope, workAnchor, nextScheduleRow, workRecords, workStep, matchesWorkFilter, workFilters, type WorkFilter } from './workRecords';
 
-export type WorkLocation = { owner: string; selected: string; search: string; attention: boolean;
+export type WorkLocation = { owner: string; selected: string; search: string; filter: WorkFilter;
   editor?: { title: string };
 };
 type Props = {
@@ -44,6 +45,9 @@ type Props = {
   location: WorkLocation;
   navigate: (next: WorkLocation | null) => void;
   start: () => void;
+  tools: Pick<ContractorWorkDashboardProps, 'canUseTemplates' | 'canViewPriceBook' | 'canUseServicePlans'
+    | 'onOpenTemplates' | 'onOpenCustomPricing' | 'onOpenServicePlans'>;
+  manageDocument: (doc: Estimate | Invoice) => void;
   resume: (target: DurableDraftOpenTarget) => void;
   openJob: (job: Inspection) => void;
   convert: (estimate: Estimate) => void;
@@ -118,18 +122,18 @@ export function JobWorkspace(p: Props) {
     title.closest('main')?.scrollTo({ top: 0, behavior: 'instant' });
     window.scrollTo({ top: 0, behavior: 'instant' });
   }, [row?.key]);
-  const back = (
+  const back = location.selected && (
     <button
       type="button"
       className={secondary}
       onClick={() => {
         setPdfError(false);
         setConfirmRow('');
-        navigate(location.selected ? { ...location, selected: '' } : null);
+        navigate({ ...location, selected: '' });
       }}
     >
       <ArrowLeft size={16} />
-      {location.selected ? 'All jobs' : 'Work overview'}
+      {location.filter === 'all' && !location.search ? 'All jobs' : 'Back to results'}
     </button>
   );
   if (readDrafts && !drafts)
@@ -161,9 +165,9 @@ export function JobWorkspace(p: Props) {
       .map((r) => ({ r, step: workStep(r, p.items[r.job?.id ?? ''] ?? [], billing) }))
       .filter(
         ({ r, step }) =>
-          (!location.attention || step.attention) &&
+          matchesWorkFilter(r, step.attention, location.filter) &&
           [
-            r.title,
+            r.title, r.draft?.propertyLabel,
             describe(r),
             step.stage,
             ...r.estimates.map((e) => e.title),
@@ -175,35 +179,38 @@ export function JobWorkspace(p: Props) {
       );
     return (
       <section className="space-y-3" data-testid="job-workspace-list">
-        <div className="flex flex-wrap justify-between gap-2">
-          {back}
-          {readDrafts && capabilities.canPersistDraft && (
-            <button className={primary} onClick={p.start}>
-              <Plus size={16} />
-              New Job
-            </button>
-          )}
-        </div>
-        <div className={card}>
-          <h2 className="text-xl font-bold text-slate-950">Jobs</h2>
-          <p className="mt-1 text-sm text-slate-600">Plan work and save drafts here. Use regular Work or Financials for sending and payments.</p>
-          <div className="mt-3 flex flex-wrap gap-3">
-            <input
-              type="search"
-              value={location.search}
-              onChange={(e) => navigate({ ...location, search: e.target.value })}
-              aria-label="Search jobs"
-              placeholder="Search jobs, customers or invoices"
-              className="min-h-11 w-full min-w-0 flex-1 basis-64 rounded-xl border border-slate-300 px-3"
-            />
-            <label className="flex min-h-11 items-center gap-2 text-sm font-semibold">
-              <input
-                type="checkbox"
-                checked={location.attention}
-                onChange={(e) => navigate({ ...location, attention: e.target.checked })}
-              />
-              Needs attention
-            </label>
+        <div className={card + ' space-y-3'}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-xl font-bold text-slate-950">Jobs</h2>
+            {readDrafts && capabilities.canPersistDraft && (
+              <button type="button" className={primary} onClick={p.start}>
+                <Plus size={18} aria-hidden /> New Job
+              </button>
+            )}
+          </div>
+          <input type="search" value={location.search}
+            onChange={(e) => navigate({ ...location, search: e.target.value })}
+            aria-label="Search jobs" placeholder="Search jobs, customers or invoices"
+            className="min-h-11 w-full min-w-0 rounded-xl border border-slate-300 px-3" />
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter jobs">
+            {(Object.keys(workFilters) as WorkFilter[]).map(id =>
+              <button type="button" key={id} aria-pressed={location.filter === id}
+                onClick={() => navigate({ ...location, filter: id })}
+                className="min-h-11 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-semibold text-slate-700 hover:border-blue-400 aria-pressed:border-blue-700 aria-pressed:bg-blue-700 aria-pressed:text-white">
+                {workFilters[id]}
+              </button>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-1">
+            <span role="status" className="text-sm text-slate-600">{visible.length} {visible.length === 1 ? 'job' : 'jobs'}</span>
+            {(p.tools.canUseTemplates || p.tools.canViewPriceBook || p.tools.canUseServicePlans) && <details className="text-right">
+              <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold text-blue-700">Work tools</summary>
+              <div className="flex flex-wrap justify-end gap-2">
+                {p.tools.canUseTemplates && <button className={secondary} onClick={p.tools.onOpenTemplates}>Templates</button>}
+                {p.tools.canViewPriceBook && <button className={secondary} onClick={p.tools.onOpenCustomPricing}>Price Book</button>}
+                {p.tools.canUseServicePlans && <button className={secondary} onClick={p.tools.onOpenServicePlans}>Service Plans</button>}
+              </div>
+            </details>}
           </div>
         </div>
         {!visible.length && <p className={card}>No matching work.</p>}
@@ -380,6 +387,10 @@ export function JobWorkspace(p: Props) {
                     </button>
                   )}
                 </div>
+                <button type="button" className="min-h-11 text-sm font-semibold text-blue-700 hover:underline"
+                  onClick={() => p.manageDocument(doc)}>
+                  {invoice ? 'Open in Financials' : 'Manage estimate'}
+                </button>
                 {invoice && approved && billingDifference(estimate, doc) && (
                   <p className="text-sm text-slate-700">{billingDifference(estimate, doc)}</p>
                 )}

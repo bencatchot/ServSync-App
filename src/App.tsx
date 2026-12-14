@@ -332,7 +332,7 @@ import { DRAFT_JOB_UI_ENABLED } from './features/jobs/draftJobAvailability';
 import { ContractorJobSupplement } from './features/jobs/ContractorJobSupplement';
 import { CONTRACTOR_WORK_UI_ENABLED } from './features/work/contractorWorkAvailability';
 import { ContractorNeedsAttention, ContractorWorkDashboard } from './features/work/ContractorWorkDashboard';
-import { canOpenOwnerWorkspace, ownerWorkspaceMode } from './features/work/workspacePilot';
+import { canOpenOwnerWorkspace, ownerWorkLanding, ownerWorkspaceMode } from './features/work/workspacePilot';
 import { WorkspaceSectionTabs } from './features/navigation/WorkspaceSectionTabs';
 import { ContractorFinancialsDashboard, ContractorFinancialsNeedsAttention } from './features/financials/ContractorFinancialsDashboard';
 import {
@@ -30357,10 +30357,11 @@ function ContractorDashboard({
   const documentContext = contractor && {contractor,connections,locals:localCustomerContext,logo:contractorLogoUrl(contractor.logo_url)};
   const workspaceEstimate = workLocation && estimates.find(e=>e.id===editingEstimateId && e.contractor_id===contractor?.id);
   const workOwner = [profile.id,contractor?.id,currentContractorTeamRole].join(':');
-  const previewAllowed = canOpenOwnerWorkspace(
-    workspaceMode, contractor, profile.id, currentContractorTeamRole, effectiveDurableDraftCapabilities,
-  );
-  const workspace = previewAllowed && workLocation?.owner === workOwner ? workLocation : null;
+  const ownerWorkEnabled = canOpenOwnerWorkspace(workspaceMode, contractor, profile.id, currentContractorTeamRole, effectiveDurableDraftCapabilities);
+  const workHome = ownerWorkLanding(ownerWorkEnabled, contractorTab, contractorWorkView, inspectionView, Boolean(durableDraftOpenTarget));
+  const inWork = ownerWorkEnabled && contractorTab === 'work' && workLocation?.owner === workOwner;
+  const workspace: WorkLocation | null = inWork && (workHome || workLocation.selected || inspectionView === 'draft_job') ? workLocation
+    : workHome ? {owner:workOwner, selected:'', search:'', filter:workHome} : null;
   const returnToWorkspace = (selected = workspace?.selected ?? '') => {
     if (!workspace) return;
     setWorkLocation({...workspace,selected,editor:undefined});
@@ -30390,6 +30391,13 @@ function ContractorDashboard({
       ? CONTRACTOR_TEAM_ROLE_LABELS[currentContractorTeamRole]
       : 'Contractor';
   const canManageServiceAgreements = userCanManageServiceAgreementUi(contractorDraft, teamAccess, profile.id);
+  const workTools = {
+    canUseTemplates: canManageInspectionTemplates || canManageEstimateSettings,
+    canUseServicePlans: canManageServiceAgreements, canViewPriceBook: priceBookAccess.canView,
+    onOpenTemplates: () => {setWorkLocation(null); openContractorWorkHeaderTab('templates');},
+    onOpenServicePlans: () => {setWorkLocation(null); openContractorServicePlans();},
+    onOpenCustomPricing: () => {setWorkLocation(null); setInspectionView('list'); setContractorWorkViewAndScroll('custom_pricing');},
+  };
   const canSubmitContractorReferral = userCanSubmitContractorReferralUi(contractorDraft, teamAccess, profile.id);
   const canPrepareLocalCustomerClaimInvites = userCanPrepareLocalCustomerClaimInvitesUi(contractorDraft, teamAccess, profile.id);
   useEffect(() => {
@@ -31736,7 +31744,7 @@ function ContractorDashboard({
           } : undefined}
           canStartReal={sharedDraftComposerEnabled && !durableDraftCohortSafeHold && !createEstimateCapability.disabled}
           onStartReal={startCleanDraftFirstEstimateComposer}
-          onResumeReal={() => { setContractorTab('work'); setContractorWorkViewAndScroll('drafts'); setInspectionView('list'); }}
+          onResumeReal={() => { setWorkLocation(null); setContractorTab('work'); setContractorWorkViewAndScroll('drafts'); setInspectionView('list'); }}
           onBusiness={() => setContractorTab('profile')}
           onPrices={() => { setContractorTab('work'); setContractorWorkViewAndScroll('custom_pricing'); setInspectionView('list'); }}
           onCustomers={() => { setContractorTab('connections'); setHomeownerFilter('active'); }}
@@ -37272,13 +37280,13 @@ function ContractorDashboard({
 
       {(contractorTab === 'work' || (contractorTab === 'financials' && (canManageFinancialActions || Boolean(focusedInvoiceRecordId))) || (contractorTab === 'connections' && inspectionView === 'detail' && activeInspection)) && (
         <div className="space-y-5">
-          {workspace && (inspectionView === 'detail' || (inspectionView === 'list' && contractorWorkView !== 'overview')) &&
+          {workspace && !workHome && (inspectionView === 'detail' || inspectionView === 'list') &&
             <JobEditorHeader title={workspace.editor?.title} busy={savingInvoice || savingEstimate || savingInspection} back={()=>{
               setEstimateComposerOpen(false); setInvoiceComposerOpen(false); setEditingEstimateId(null); setEditingInvoiceId(null);
               returnToWorkspace();
             }}/>}
           {/* ── LIST VIEW ── */}
-          {inspectionView === 'list' && (
+          {(inspectionView === 'list' || workHome) && (
             <>
               {(() => {
                 if (workspace) return null;
@@ -37312,14 +37320,14 @@ function ContractorDashboard({
                 );
               })()}
 
-              {contractorTab === 'work' && contractorWorkView === 'overview' && previewAllowed && !workspace &&
-                <button type="button" className={buttonClass('secondary')} onClick={()=>setWorkLocation({owner:workOwner,selected:'',search:'',attention:false})}>Job workspace</button>}
-              {contractorTab === 'work' && contractorWorkView === 'overview' && (
+              {contractorTab === 'work' && (contractorWorkView === 'overview' || workHome) && (
                 workspace && supabase && contractor ? <JobWorkspace key={workOwner} client={supabase} contractor={contractor}
                   manager billing={canManageFinancialActions}
                   capabilities={effectiveDurableDraftCapabilities} jobs={inspections} estimates={estimates} invoices={invoices}
                   items={jobWorkItemsByJobId} logo={contractorLogoUrl(contractor.logo_url)} connections={connections} locals={localCustomerContext}
-                  location={workspace} navigate={setWorkLocation} start={()=>startCleanDraftJobComposer()}
+                  location={workspace} navigate={setWorkLocation} start={()=>{setWorkLocation({...workspace,filter:'all',search:''});startCleanDraftJobComposer();}}
+                  tools={workTools}
+                  manageDocument={doc=>{setWorkLocation(null);if ('invoice_type' in doc) openInvoiceRecord(doc);else openEstimateRecord(doc);}}
                   resume={target=>{setDurableDraftOpenTarget(target);setInspectionView('draft_job');setContractorWorkView('new_jobs');}}
                   openJob={job=>openInspection(job)} convert={estimate=>createJobFromAcceptedEstimate(estimate,true)}
                   editEstimate={openEstimateRecord} editInvoice={invoice=>openInvoiceRecord(invoice,true)}
@@ -37341,26 +37349,15 @@ function ContractorDashboard({
                     draftSummary={durableDraftSummary}
                     canReadDrafts={Boolean(supabase) && (durableDraftCapabilityLoading || Boolean(durableDraftCapabilityError) || effectiveDurableDraftCapabilities.canReadDrafts)}
                     canStartDraft={!SERVSYNC_DEMO_PRESENTATION_MODE && effectiveDurableDraftCapabilities.canPersistDraft}
-                    canUseTemplates={canManageInspectionTemplates || canManageEstimateSettings}
-                    canUseServicePlans={canManageServiceAgreements}
-                    canViewPriceBook={priceBookAccess.canView}
+                    {...workTools}
                     estimateCount={openFinancialRecords.length}
                     activeJobCount={openJobs.length}
                     needsAttentionCount={contractorWorkNeedsAttentionCount}
                     onViewNeedsAttention={() => setContractorWorkViewAndScroll('needs_attention')}
                     onViewDrafts={() => setContractorWorkViewAndScroll('drafts')}
                     onViewEstimates={() => setContractorWorkViewAndScroll('open_estimates')}
-                    onViewActiveJobs={() => {
-                      setContractorWorkViewAndScroll('open_jobs');
-                      setInspectionView('list');
-                    }}
+                    onViewActiveJobs={() => {setContractorWorkViewAndScroll('open_jobs'); setInspectionView('list');}}
                     onStartNewDraft={startCleanDraftJobComposer}
-                    onOpenTemplates={() => {
-                      setContractorWorkViewAndScroll('templates');
-                      setShowTemplateLibrary(true);
-                    }}
-                    onOpenServicePlans={openContractorServicePlans}
-                    onOpenCustomPricing={() => setContractorWorkViewAndScroll('custom_pricing')}
                   />
                 ) : null
               )}
@@ -37378,7 +37375,7 @@ function ContractorDashboard({
                 />
               )}
 
-              {contractorTab === 'work' && contractorWorkView === 'drafts' && sharedDraftComposerEnabled && supabase ? (
+              {contractorTab === 'work' && contractorWorkView === 'drafts' && !workHome && sharedDraftComposerEnabled && supabase ? (
                 <section data-testid="contractor-jobs-drafts-destination" className="space-y-4 rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <button type="button" onClick={() => setContractorWorkViewAndScroll('overview')} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700 hover:border-blue-400 hover:bg-blue-50">
@@ -40472,7 +40469,7 @@ function ContractorDashboard({
           )}
 
           {/* ── DRAFT JOB COMPOSER VIEW ── */}
-          {DRAFT_JOB_UI_ENABLED && inspectionView === 'draft_job' && (!sharedDraftComposerEnabled || Boolean(supabase)) && (
+          {DRAFT_JOB_UI_ENABLED && !workHome && inspectionView === 'draft_job' && (!sharedDraftComposerEnabled || Boolean(supabase)) && (
             durableDraftCohortSafeHold ? (
               <Card title="Jobs" icon={<Plus size={18} />}>
                 <div

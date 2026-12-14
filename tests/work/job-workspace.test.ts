@@ -5,7 +5,7 @@ import type { DurableDraftSupabaseClient } from '../../src/features/drafts/durab
 import type { Estimate, Inspection, Invoice, JobWorkItem } from '../../src/types';
 import type { DurableDraftListPresentation } from '../../src/features/drafts/durableDraftMappings';
 import { estimateBillingSummary } from '../../src/features/estimates/depositWorkflow';
-import { billingDifference, canBillApprovedScope, workAnchor, nextScheduleRow, workRecords, workStep } from '../../src/features/work/workRecords';
+import { billingDifference, canBillApprovedScope, workAnchor, nextScheduleRow, workRecords, workStep, matchesWorkFilter } from '../../src/features/work/workRecords';
 
 const base = { contractor_id: 'office', local_home_id: 'same-property', title: 'Valve' };
 const job = { ...base, id: 'j', estimate_id: 'e', job_status: 'completed', name: 'Valve' } as Inspection;
@@ -236,4 +236,35 @@ test('converted connected work uses only the selected, currently shared property
   assert.deepEqual(await read({ ...active, homes: [active.homes[0]] }), hidden);
   assert.deepEqual(await read({ ...active, homes: [{ ...rental, share_home_overview: false }] }), hidden);
   assert.deepEqual(await read(active, { message: 'denied' }), hidden);
+});
+
+test('Work filters preserve one linked job, open planning drafts and exact identities', () => {
+  const active = {...job, job_status:'scheduled' as const};
+  const recent = {...draft, updatedAt:'2026-12-14T01:00:00Z'};
+  const other = {...draft, draftId:'foreign', contractorId:'elsewhere'};
+  const rows = workRecords('office', [recent,other], [active], [estimate], [paid]);
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].draft?.draftId, recent.draftId);
+  assert.ok(matchesWorkFilter(rows[0], false, 'drafts'));
+  assert.ok(!matchesWorkFilter(rows[0], false, 'active'));
+  assert.ok(matchesWorkFilter(rows[1], false, 'active'));
+  assert.ok(matchesWorkFilter(rows[1], false, 'estimates'));
+  assert.ok(!matchesWorkFilter(rows[1], false, 'drafts'));
+  assert.ok(!matchesWorkFilter(rows[1], false, 'attention'));
+  const [complete] = workRecords('office', [], [job], [estimate], [paid]);
+  assert.ok(!matchesWorkFilter(complete, true, 'active'));
+  assert.ok(matchesWorkFilter(complete, workStep(complete, [], true).attention, 'attention'));
+  assert.ok(matchesWorkFilter({...complete, invoices:[{...paid,status:'draft'}]}, true, 'drafts'));
+  assert.ok(matchesWorkFilter({...complete, estimates:[{...estimate,status:'draft'}]}, false, 'drafts'));
+});
+
+test('importing legacy work keeps the draft once without hiding a different same-title draft', () => {
+  const legacy = {...job, id:'earlier', job_origin:'draft_composer', status:'draft', job_status:'draft'} as Inspection;
+  const [before] = workRecords('office', [], [legacy], [], []);
+  assert.ok(matchesWorkFilter(before, false, 'drafts'));
+  assert.ok(!matchesWorkFilter(before, false, 'active'));
+  const after = workRecords('office', [{...draft, legacyInspectionId:legacy.id}, {...draft,draftId:'other'}], [legacy], [], []);
+  assert.deepEqual(after.map(row=>row.key), ['draft:source','draft:other']);
+  assert.ok(after.every(row => !row.legacy));
+  assert.ok(workStep(workRecords('office', [], [job], [], [])[0], [], true).attention);
 });

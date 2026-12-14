@@ -1,0 +1,11 @@
+# Work home regression checks
+
+Use an isolated contractor with draft access, two local properties and fictional documents. Run at desktop width and in narrow WebKit. Disable outbound delivery in the test harness. Do not create, approve, issue or pay any customer document during navigation checks.
+
+1. Enter Work from Dashboard, leave and return. Expect a single Jobs list with New Job. The root must have no Job workspace, Work overview back button, or Start New Draft. Change filters, open a result and return. The selected filter and search must survive.
+2. From Practice choose Resume saved Drafts. Expect this same list filtered to Drafts. Reload and verify no duplicate composer. A reload that restores the new_jobs destination without an editor target must also recover the saved list.
+3. Start New Job. Select the two-property contact, explicitly select Rental, try a title suggestion and edit it. Enter scope and create. Expect one active planning record, no output, and Scope & Pricing immediately. Save a line, then find that same job in Drafts. Confirm Rental, scope, line, price, Price Book and Use template.
+4. Open an earlier draft created by the legacy composer. Only the explicit Open draft action may import it. Check the saved source ID, then reopen the imported work. Expect one result before and after, including on reload. A same-title draft with a different ID must remain independent.
+5. Open a completed job with a $1,000 accepted estimate, $200 paid deposit and $800 final draft. Preview all three documents, close each to the same job, and verify the service address and amounts. No new invoice or payment may appear. Open the existing payment history from Financials and the existing estimate management route without sending.
+6. Open Templates, Price Book and Service Plans where authorized. Check a second owner and regular staff routes. Verify no new access to other contractors or documents.
+7. For rollback, run the previous core web artifact against the same isolated backend. Check the same saved records through regular Work and the prior workspace. Never delete or reverse saved jobs, draft imports, documents or payments as part of a UI rollback. Return to the candidate and compare IDs and counts.
