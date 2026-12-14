@@ -563,7 +563,7 @@ export function ContractorDraftComposer({
   return (
     <div ref={validation.root} className={'draft-editor [&_input]:scroll-mt-40 [&_textarea]:scroll-mt-40 [&_select]:scroll-mt-40 ' + (pricing ? 'pricing-editor space-y-3' : 'space-y-5')} data-testid="shared-draft-composer">
       {pricing && <div className="flex items-center justify-between gap-2">
-        <button type="button" disabled={saving || interactionDisabled} className="min-h-11 text-sm font-semibold text-blue-700" onClick={onBack} aria-label="Job overview">‹ Job overview</button>
+        <button type="button" disabled={saving || interactionDisabled} className="min-h-11 text-sm font-semibold text-blue-700" onClick={onBack} aria-label="Back to Work">‹ Back to Work</button>
       </div>}
       {!estimatePracticeOnly && !pricing && <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
         <p className="max-w-2xl text-sm leading-6 text-slate-600">Describe the work, then choose your next step. Nothing is sent from this Draft.</p>

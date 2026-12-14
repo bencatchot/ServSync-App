@@ -1940,7 +1940,7 @@ export function DurableDraftWorkspace({
         onSave={() => void handleSave()}
         onLaunch={() => handleOpenLaunchConfirmation()}
         onDiscardPreparedLaunch={launchState.phase === 'preparing' && launchState.idempotencyKey ? handleDiscardPreparedLaunch : undefined}
-        backLabel={onJobCreated && canonical?.draft.draftId ? 'Job overview' : undefined}
+        backLabel={onJobCreated && canonical?.draft.draftId ? 'Back to Work' : undefined}
         onBack={handleBack}
         onRemovePersistedLine={id => setRemovedItemIds(previous => previous.includes(id) ? previous : [...previous, id])}
       />

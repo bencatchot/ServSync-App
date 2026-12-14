@@ -28,7 +28,7 @@ export function createPrivateExpenseRenderer(client:SupabaseClient|null, workspa
 
 // This controls discovery only. Every ledger operation independently checks enrollment.
 export function useExpenseEnrollment(client: SupabaseClient | null, backend: string | undefined, company: string | undefined, user: string) {
-  return useExpenseDiscovery(privateExpensesEnabled(backend) ? client : null, company, user);
+  return { ...useExpenseDiscovery(privateExpensesEnabled(backend) ? client : null, company, user), configured: privateExpensesEnabled(backend) };
 }
 
 type Access = 'checking' | 'allowed' | 'unavailable' | 'failed';
@@ -81,13 +81,17 @@ export function createPlanningExpenseRenderer(
   access: ReturnType<typeof useExpenseEnrollment>, client: SupabaseClient | null,
   company: string, user: string, role: TradeSectionContractorRole,
 ) {
-  if (!client || !canManagePrivateExpenses(role) || access.state === 'unavailable') return undefined;
+  if (!client || !canManagePrivateExpenses(role)) return undefined;
   return (id:string) => access.enabled
     ? <PricingExpenseAction key={id} client={client} scope={{kind:'draft',id}} recoveryKey={user+':'+company} />
     : expenseAccessHint(access);
 }
 
-function expenseAccessHint(access:ReturnType<typeof useExpenseEnrollment>) {
+export function expenseAccessHint(access:ReturnType<typeof useExpenseEnrollment>) {
+  if (access.state === 'unavailable') return <span role="status" className="col-span-full text-sm font-medium text-slate-700">
+    {access.configured === false ? 'Expenses are unavailable in this build.' :
+      'Expenses are unavailable for this account in this workspace. Check the business and account you’re using.'}
+  </span>;
   if (access.state === 'checking') return <span role="status"
     className="inline-flex min-h-11 items-center justify-center px-1 text-sm text-slate-600">Checking expense access…</span>;
   if (access.state !== 'failed') return null;

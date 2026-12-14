@@ -126,24 +126,50 @@ export function DurableExpenseDrawer({client,scope,recoveryKey,recoveryAliases,i
 export function PricingExpenseAction(props: DrawerProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [saved,setSaved] = useState(false);
+  const [adding,setAdding] = useState(false);
+  const [count,setCount] = useState<string>();
+  const history = useRef<HTMLButtonElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
+  const {client,scope} = props;
+  useEffect(() => {
+    if (open) return;
+    let live = true;
+    setCount(undefined);
+    void expenseRpc(client,{kind:scope.kind,id:scope.id}).read().then(view => {
+      if (live && view.kind === 'manage') setCount(view.entries.length === 25 ? '25+' : String(view.entries.length));
+    }).catch(() => { /* Opening the dialog retries. Never report a false zero. */ });
+    return () => { live = false; };
+  }, [client,scope.kind,scope.id,open]);
+  function show(add:boolean) {
+    setAdding(add);
+    setSaved(false);
+    setOpen(true);
+    dialog.current?.showModal();
+  }
   return <>
     <button ref={trigger} type="button" aria-haspopup="dialog" aria-description="Private job expense. Never added to customer prices."
       className="inline-flex min-h-11 items-center justify-center gap-1 rounded-lg bg-[#223D67] px-1 text-sm font-semibold text-white shadow-sm hover:bg-slate-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 sm:px-3"
-      onClick={() => { setSaved(false); setOpen(true); dialog.current?.showModal(); }}>
+      onClick={() => show(true)}>
       <Plus size={16} aria-hidden="true"/> Add expense
       <LockKeyhole size={14} aria-hidden="true" className="ml-1 hidden sm:block"/>
     </button>
-    {saved && !open && <p role="status" className="col-span-full text-sm font-semibold text-emerald-800">Expense saved to this job. View it on Job overview.</p>}
+    <div className="col-span-full flex flex-wrap items-center gap-x-3">
+      <button type="button" aria-haspopup="dialog" aria-label="View job expenses" ref={history}
+        className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-blue-700 underline underline-offset-2"
+        onClick={()=>show(false)}>
+        <LockKeyhole size={14} aria-hidden/> View job expenses{count !== undefined && ' (' + count + ')'}
+      </button>
+      {saved && !open && <p role="status" className="text-sm font-semibold text-emerald-800">Expense saved to this job.</p>}
+    </div>
     <dialog aria-label="Private expenses" ref={dialog} onClose={event => {
       // React also forwards close events from the nested receipt preview.
       if (event.target !== event.currentTarget) return;
       setOpen(false);
-      trigger.current?.focus({preventScroll:true});
+      (adding ? trigger : history).current?.focus({preventScroll:true});
     }}
       className="ex-embedded m-auto max-h-[85dvh] w-[min(95vw,36rem)] overflow-y-auto overscroll-contain rounded-2xl bg-white p-3 backdrop:bg-slate-950/40">
-      {open && <OpenExpenseDrawer {...props} onRecorded={() => setSaved(true)} startAdding close={() => dialog.current?.close()} />}
+      {open && <OpenExpenseDrawer {...props} onRecorded={() => setSaved(true)} startAdding={adding} close={() => dialog.current?.close()} />}
     </dialog>
   </>;
 }

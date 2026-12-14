@@ -34,6 +34,13 @@ test('closing a receipt leaves the expense panel usable, and closing the panel r
   }
   await panel.getByRole('button',{name:'Close expenses'}).click();
   await expect(add).toBeFocused();
+  const history = page.getByRole('button',{name:'View job expenses'});
+  await expect(history).toContainText('(1)');
+  await history.click();
+  await expect(panel.getByRole('button',{name:'View receipt'})).toBeVisible();
+  await expect(panel.getByLabel(/Amount/)).toHaveCount(0);
+  await panel.getByRole('button',{name:'Close expenses'}).click();
+  await expect(history).toBeFocused();
 });
 
 test('expense discovery distinguishes delay, failure, retry, revocation and stale company replies', async ({page,baseURL})=>{
@@ -92,6 +99,7 @@ test('expense discovery distinguishes delay, failure, retry, revocation and stal
   await expect(btn('Add expense')).toHaveCount(0);
   await btn('deny').click();
   await expect(state).toHaveText('unavailable');
+  await expect(page.getByText(/unavailable for this account/)).toHaveCount(1);
   await expect(btn('Retry expense access')).toHaveCount(0);
   await expect(btn('Add expense')).toHaveCount(0);
   await expect(page.getByLabel('Unsaved work')).toHaveValue('Unpriced line');
@@ -123,4 +131,42 @@ test('job overview starts a private entry directly and still opens history separ
   await btn('View job expenses').click();
   await expect(btn('Add expense')).toBeVisible();
   await expect(page.getByLabel(/Amount/)).toHaveCount(0);
+});
+
+test('Work opens the selected active plan directly and keeps identical titles separate',async({page,baseURL})=>{
+  test.skip(!baseURL || !/^http:\/\/(localhost|127\.0\.0\.1):/.test(baseURL),'Local Vite only');
+  await page.route('**/*',route=>new URL(route.request().url()).origin===new URL(baseURL!).origin
+    ? route.continue() : route.abort());
+  await page.goto('/');
+  await page.evaluate(async()=>{
+    const load=new Function('path','return import(path)');
+    const react=(await load('/node_modules/.vite/deps/react.js')).default as typeof import('react');
+    const dom=(await load('/node_modules/.vite/deps/react-dom_client.js')).default as typeof import('react-dom/client');
+    const {JobWorkspace}=await load('/src/features/work/JobWorkspace.tsx');
+    const company=crypto.randomUUID();
+    const data=['Main','Rental'].map(property=>({
+      id:crypto.randomUUID(),contractor_id:company,subject_type:'local_contact',title:'Repair',
+      property_display_snapshot:property,subject_display_name_snapshot:'Fictional '+property,
+      status:'active',intended_output:null,work_format:'standard',legacy_inspection_id:null,
+      launched_output_type:null,launched_estimate_id:null,launched_job_id:null,launched_invoice_id:null,
+      launched_estimate_id_snapshot:null,launched_job_id_snapshot:null,launched_invoice_id_snapshot:null,
+      launched_at:null,created_at:'2026-10-01T00:00:00Z',updated_at:'2026-10-01T00:00:00Z',
+    }));
+    const query={select:()=>query,in:()=>query,order:()=>query,data};
+    const client={from:(table:string)=>{if(table!=='contractor_work_drafts') throw Error();return query;}};
+    const el=react.createElement;
+    const node=document.body.appendChild(document.createElement('div'));
+    const renderer=dom.createRoot(node);
+    const resume=(target:{draftId:string})=>renderer.render(
+      el('p',null,target.draftId===data[1].id?'Editing Rental':'Wrong job'));
+    function navigate(location:{selected:string; search:string; filter:string}){
+      renderer.render(el(JobWorkspace,{location,navigate,resume,client,contractor:{id:company},
+        tools:{},manager:true,billing:true,capabilities:{contractorId:company,canReadDrafts:true,canPersistDraft:true},
+        jobs:[],invoices:[],estimates:[],items:{},connections:[],locals:[]}));
+    }
+    navigate({selected:'',search:'',filter:'all'});
+  });
+  await page.getByRole('button',{name:/Fictional Rental/}).click();
+  await expect(page.getByText('Editing Rental')).toBeVisible();
+  await expect(page.getByRole('button',{name:'Scope & Pricing'})).toHaveCount(0);
 });
