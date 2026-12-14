@@ -1,4 +1,5 @@
 import type { ContractorWorkDashboardProps } from './ContractorWorkDashboard';
+import type { createPrivateExpenseRenderer } from '../expenses/mountPrivateExpenses';
 import { useEffect, useLayoutEffect, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { ArrowLeft, ChevronRight, FileText, Plus } from 'lucide-react';
@@ -27,9 +28,10 @@ import { estimateBillingSummary } from '../estimates/depositWorkflow';
 import { billingDifference, canBillApprovedScope, workAnchor, nextScheduleRow, workRecords, workStep, matchesWorkFilter, workFilters, type WorkFilter } from './workRecords';
 
 export type WorkLocation = { owner: string; selected: string; search: string; filter: WorkFilter;
-  editor?: { title: string };
+  editor?: { title: string; recoveryAliases?: string[]; invoiceId?: string; draftId?: string };
 };
 type Props = {
+  renderExpenses: ReturnType<typeof createPrivateExpenseRenderer>;
   client: SupabaseClient;
   contractor: ContractorProfile;
   logo: string | null | undefined;
@@ -329,7 +331,7 @@ export function JobWorkspace(p: Props) {
           )}
           {job && (
             <button className={secondary} onClick={() => {
-              navigate({ ...location, editor: { title: row.title } });
+              navigate({ ...location, editor: { title: row.title, recoveryAliases: row.aliases } });
               p.openJob(job);
             }}>
               Job details
@@ -378,6 +380,9 @@ export function JobWorkspace(p: Props) {
                       onClick={() => {
                         navigate({ ...location, editor: {
                           title: row.title,
+                          recoveryAliases: row.aliases,
+                          invoiceId: invoice ? doc.id : undefined,
+                          draftId: invoice && scope?.kind === 'draft' ? scope.id : undefined,
                         } });
                         if (invoice) p.editInvoice(doc);
                         else p.editEstimate(doc);
@@ -399,6 +404,7 @@ export function JobWorkspace(p: Props) {
           })}
         </div>
       )}
+      {scope && p.renderExpenses(scope.kind, scope.id, p.contractor.id, row.aliases)}
     </section>
   );
 }
@@ -476,9 +482,11 @@ function savedDocuments(p: DocumentContext) {
 
 export function SavedDocumentTools({
   doc,
+  children,
   context,
 }: {
   doc: Estimate | Invoice;
+  children?: React.ReactNode;
   context: DocumentContext;
 }) {
   const [error, setError] = useState(false);
@@ -495,20 +503,23 @@ export function SavedDocumentTools({
       <p className="text-sm text-slate-600">
         Preview shows the last saved version.
       </p>
+      {children}
       {error && <p role="alert">Couldn’t preview this document. Try again.</p>}
     </aside>
   );
 }
 
 
-export function SavedInvoiceTools({context: documentContext, invoices, editingInvoiceId,
-  invoiceDraft, operationalInspections, estimates}: {
+export function SavedInvoiceTools({context: documentContext, workspace, invoices, editingInvoiceId,
+  invoiceDraft, operationalInspections, estimates, renderPrivateExpenses}: {
     context: DocumentContext;
+    workspace: WorkLocation;
     invoices: Invoice[];
     editingInvoiceId: string | null;
     invoiceDraft: {job_id: string; estimate_id: string};
     operationalInspections: Inspection[];
     estimates: Estimate[];
+    renderPrivateExpenses: ReturnType<typeof createPrivateExpenseRenderer>;
 }) {
   const { contractor } = documentContext;
   const saved = invoices.find(i=>i.id===editingInvoiceId && i.contractor_id===contractor.id);
@@ -516,5 +527,10 @@ export function SavedInvoiceTools({context: documentContext, invoices, editingIn
   const job = operationalInspections.find(j=>j.id===saved.job_id && j.contractor_id===contractor.id);
   const source = estimates.find(e=>e.id===saved.estimate_id && e.contractor_id===contractor.id);
   if (saved.job_id && saved.estimate_id && !(source?.status==='accepted' && job && source.inspection_id===job.id && job.estimate_id===source.id)) return null;
-  return <SavedDocumentTools doc={saved} context={documentContext} />;
+  return <SavedDocumentTools doc={saved} context={documentContext}>
+    {job ? renderPrivateExpenses('job',job.id,contractor.id) : source ? renderPrivateExpenses('estimate',source.id,contractor.id) :
+      !saved.job_id && !saved.estimate_id && workspace.editor?.invoiceId===saved.id && workspace.editor.draftId
+        ? renderPrivateExpenses('draft',workspace.editor.draftId,contractor.id)
+        : null}
+  </SavedDocumentTools>;
 }

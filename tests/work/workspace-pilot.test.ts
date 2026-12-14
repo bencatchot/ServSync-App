@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { ownerWorkTarget } from '../../config/ownerWorkTarget';
+import { expensePreviewEnabled, isWorkPreview, ownerWorkTarget } from '../../config/ownerWorkTarget';
 import test from 'node:test';
 import { canOpenOwnerWorkspace, ownerWorkLanding, ownerWorkspaceMode } from '../../src/features/work/workspacePilot';
 import { contractorEstimateAddress } from '../../src/features/invoices/invoicePdfAddress';
@@ -81,4 +81,21 @@ test('owner Work, Practice resume and reloaded draft destinations have a single 
     assert.equal(ownerWorkLanding(false,'work',route,'list',false), null);
     assert.equal(ownerWorkLanding(true,'financials',route,'list',false), null);
   }
+});
+
+test('only this protected Sandbox candidate adds expense discovery to the owner Work release', () => {
+  const sandbox = 'https://zpzdkoaubyjtsomccxya.supabase.co';
+  const live = 'https://uqgtheclhxqlnjpfmheq.supabase.co';
+  const branch = 'codex/owner-work-expenses-1214';
+  assert.ok(isWorkPreview('preview', branch));
+  assert.equal(ownerWorkTarget('preview', branch, sandbox), sandbox);
+  assert.equal(ownerWorkTarget('preview', branch, live), '');
+  assert.ok(expensePreviewEnabled('preview', branch, sandbox));
+  assert.equal(ownerWorkTarget('preview', 'codex/work-home-1214', sandbox), sandbox);
+  assert.equal(ownerWorkTarget('production', branch, live), live);
+  for (const ref of ['codex/work-home-1214','codex/core-web-pilot-1213','other',undefined]) {
+    assert.equal(expensePreviewEnabled('preview', ref, sandbox), false);
+  }
+  for (const url of [live, undefined, sandbox + '/']) assert.equal(expensePreviewEnabled('preview', branch, url), false);
+  for (const url of [live,sandbox]) assert.equal(expensePreviewEnabled('production', branch, url), false);
 });

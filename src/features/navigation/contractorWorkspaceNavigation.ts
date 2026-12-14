@@ -30,6 +30,7 @@ export type ContractorWorkView =
   | 'service_agreements';
 
 export type ContractorFinancialsView =
+  | 'expenses'
   | 'overview'
   | 'needs_attention'
   | 'new_invoices'
@@ -37,7 +38,7 @@ export type ContractorFinancialsView =
   | 'closed_invoices';
 
 export type ContractorWorkHeaderTab = 'overview' | 'estimates' | 'jobs_reports' | 'templates';
-export type ContractorFinancialsHeaderTab = 'overview' | 'invoices';
+export type ContractorFinancialsHeaderTab = 'overview' | 'invoices' | 'expenses';
 
 type StorageReader = Pick<Storage, 'getItem'>;
 
@@ -99,6 +100,7 @@ const WORK_VIEWS: readonly ContractorWorkView[] = [
 ];
 
 const FINANCIALS_VIEWS: readonly ContractorFinancialsView[] = [
+  'expenses',
   'overview',
   'needs_attention',
   'new_invoices',
@@ -205,7 +207,7 @@ export function workHeaderTabForView(view: ContractorWorkView): ContractorWorkHe
 }
 
 export function financialsHeaderTabForView(view: ContractorFinancialsView): ContractorFinancialsHeaderTab {
-  return view === 'overview' ? 'overview' : 'invoices';
+  return view === 'expenses' ? 'expenses' : view === 'overview' ? 'overview' : 'invoices';
 }
 
 export function estimateWorkViewForStatus(status: string): ContractorWorkView {
