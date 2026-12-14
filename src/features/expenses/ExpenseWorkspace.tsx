@@ -1,3 +1,4 @@
+import { useDirectJobs, type Snapshot } from '../work/directJobStatus';
 import { useEffect, useState, type ReactNode } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { listContractorWorkDrafts } from '../drafts/durableDraftLaunchApi';
@@ -6,7 +7,7 @@ import type { Estimate, Inspection, Invoice } from '../../types';
 import { workRecords, workAnchor, workStep, type WorkRecord } from '../work/workRecords';
 import { formatMoney } from '../../utils/format';
 import { expenseRpc } from './durableGateway';
-import { jobMargins } from './jobMargins';
+import { jobMargins, jobClosed } from './jobMargins';
 
 type Props = {
   contractorId:string; estimates:Estimate[]; jobs:Inspection[]; invoices:Invoice[];
@@ -17,7 +18,7 @@ type Props = {
 const button='min-h-11 rounded-xl border border-slate-200 px-3 text-sm font-semibold text-blue-800 aria-pressed:bg-blue-700 aria-pressed:text-white';
 const money = (n:number|null) => n===null ? '—' : formatMoney(n);
 
-function MarginCard({row,client,renderExpenses,contractorId,openWork}: Props & {row:WorkRecord}) {
+function MarginCard({row,snapshot,client,renderExpenses,contractorId,openWork}: Props & {row:WorkRecord;snapshot?:Snapshot}) {
   const [costs,setCosts]=useState<number|null>();
   const [show,setShow]=useState(false);
   const [retry,setRetry]=useState(0);
@@ -33,14 +34,15 @@ function MarginCard({row,client,renderExpenses,contractorId,openWork}: Props & {
     return ()=>{current=false;};
   },[client,id,kind,retry,show]);
   if (!anchor) return null;
-  const report=jobMargins(row,costs??null);
+  const report=jobMargins(row,costs??null,snapshot);
+  const {closed}=report;
   const stage=workStep(row,[],true).stage;
   const profit=(value:typeof report.projection)=>value
     ? money(value.profit) + (value.percent===null?'':' · '+value.percent.toFixed(1)+'%') : '—';
   return <article className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
     <div className="flex flex-wrap items-center justify-between gap-1">
       <h3 className="break-words font-bold text-slate-950">{row.title || 'Untitled job'}</h3>
-      <span className="text-xs font-semibold text-blue-800">{report.closed?'Closed':'Open'} · {stage}</span>
+      <span className="text-xs font-semibold text-blue-800">{closed===null?'Status unavailable':closed?'Closed':'Open'} · {stage}</span>
     </div>
     {!show && <dl className="grid grid-cols-2 gap-3 text-sm tabular-nums lg:grid-cols-3">
       {[
@@ -48,8 +50,8 @@ function MarginCard({row,client,renderExpenses,contractorId,openWork}: Props & {
         ['Paid on invoices incl. tax',money(report.collected)],
         ['Accepted estimate',money(report.projected)],
         ['Projected profit · margin',profit(report.projection)],
-        ['Invoiced after discounts',money(report.billed)],
-        ['Invoiced profit · margin',profit(report.invoiced)],
+        ['Invoiced to date after discounts',money(report.billed)],
+        ['Invoiced profit · margin to date',profit(report.invoiced)],
       ].map(([title,value])=><div key={title}><dt className="text-slate-600">{title}</dt><dd className="break-words font-semibold">{value}</dd></div>)}
     </dl>}
     {!show && costs===null && <button className={button} onClick={()=>setRetry(v=>v+1)}>Costs unavailable · Retry</button>}
@@ -82,24 +84,29 @@ export function ExpenseWorkspace(props:Props) {
   }, [planningClient, contractorId, retry]);
 
   const rows=workRecords(contractorId,planningClient ? plans??[] : [],jobs,estimates,invoices);
+  const direct=useDirectJobs(props.client,contractorId,rows);
+  const closed=(row:WorkRecord)=>jobClosed(row,direct.data);
   const visible=rows.filter(row=>workAnchor(row) &&
-    (filter==='All'||jobMargins(row,null).closed===(filter==='Closed')) &&
+    (filter==='All'||closed(row)===(filter==='Closed')) &&
     row.title.toLowerCase().includes(search.trim().toLowerCase()));
   return <section className="space-y-3" data-testid="contractor-expenses-workspace">
     <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
       <h2 className="text-xl font-bold">Job margins</h2>
       <p className="text-sm text-slate-600">Each margin subtracts recorded direct costs from its own pre-tax basis. Projected uses the accepted estimate. Invoiced uses issued invoices only. Payments are shown separately.</p>
-      <p className="text-xs text-slate-600">A dash means unavailable. Planning work is open until field work closes. Excludes business overhead. This is not a tax or net profit report.</p>
+      <p className="text-xs text-slate-600">A dash means unavailable. Payment does not close a job. Invoiced margin compares billing to date with all recorded costs. Excludes business overhead. This is not a tax or net profit report.</p>
       <input type="search" value={search} onChange={e=>{setSearch(e.target.value);setLimit(8);}} aria-label="Find work" className="block w-full rounded-lg border border-slate-300 p-3" placeholder="Search jobs" />
       <div className="flex flex-wrap items-center gap-2">
         {['All','Open','Closed'].map(f=><button key={f} type="button" aria-pressed={f===filter} className={button} onClick={()=>{setFilter(f);setLimit(8);}}>{f}</button>)}
       </div>
+      {rows.some(r=>closed(r)===null) && (direct.failed || direct.data
+        ? <p role="status">Some jobs have unconfirmed status. See All until refreshed. <button className={button} onClick={direct.refresh}>Refresh status</button></p>
+        : <p role="status">Checking job status…</p>)}
       {failed && <p role="alert">Some planning records are unavailable. <button className={button} onClick={()=>setRetry(n=>n+1)}>Retry</button></p>}
       {rows.some(row=>!workAnchor(row)) && <p className="text-xs text-slate-600">Records without a verified cost link remain in Work.</p>}
     </div>
     {planningClient && !plans && !failed ? <p role="status">Loading jobs…</p> : <>
       {!visible.length && <p>No matching jobs.</p>}
-      {visible.slice(0,limit).map(row=><MarginCard key={row.key+':'+workAnchor(row)?.id} {...props} row={row}/>)}
+      {visible.slice(0,limit).map(row=><MarginCard key={row.key+':'+workAnchor(row)?.id} {...props} row={row} snapshot={direct.data}/>)}
       {visible.length>limit && <button type="button" className={button} onClick={()=>setLimit(n=>n+8)}>Show more jobs</button>}
     </>}
   </section>;

@@ -36,3 +36,21 @@ test('no estimate, unpriced work and an intentional zero have distinct meanings'
   const [zero]=workRecords('fixture',[],[job],[estimate],[invoice('zero',0,0,'sent')]);
   assert.deepEqual(jobMargins(zero,500).invoiced,{profit:-500,percent:null});
 });
+
+test('direct invoice completion follows only the saved plan and exact output, independently of payment',()=>{
+  const doc={...invoice('direct',20000,20000,'paid'),job_id:null,estimate_id:null};
+  const launch={contractorId:'fixture',draftId:'plan',status:'consumed',outputAvailable:true,
+    launchedOutputType:'invoice',liveOutputId:doc.id,outputIdSnapshot:doc.id} as Parameters<typeof workRecords>[1][number];
+  const rows=workRecords('fixture',[launch],[],[],[doc,doc]);
+  assert.equal(rows.length,1);
+  const [row]=rows;
+  const status={draft:'plan',invoice:'direct',revision:null,closed:false};
+  const before={can_change:true,jobs:[status]};
+  const after={can_change:false,jobs:[{...status,revision:'v1',closed:true}]};
+  assert.equal(jobMargins(row,1234).closed,null);
+  assert.equal(jobMargins(row,1234,before).closed,false);
+  assert.equal(jobMargins(row,1234,after).closed,true);
+  assert.equal(jobMargins(row,1234,after).invoiced?.profit,18766);
+  assert.equal(jobMargins(row,1234,{...after,jobs:[{...after.jobs[0],invoice:'other'}]}).closed,null);
+  assert.equal(jobMargins(row,1234,{...after,jobs:[{...after.jobs[0],draft:'other'}]}).closed,null);
+});

@@ -1,3 +1,4 @@
+import { directInvoice, directState, type Snapshot } from '../work/directJobStatus';
 import { inspectionIsClosedJob } from '../jobs/status';
 import type { WorkRecord } from '../work/workRecords';
 import type { Estimate, Invoice } from '../../types';
@@ -14,9 +15,14 @@ export function margin(revenue:number|null,costs:number|null) {
   return {profit, percent: revenue > 0 ? profit / revenue * 100 : null};
 }
 
-export function jobMargins(row:WorkRecord, costs:number|null) {
+export function jobClosed(row:WorkRecord, snapshot?:Snapshot) {
+  if (directInvoice(row)) return directState(row,snapshot)?.closed ?? null;
+  return Boolean(row.job && inspectionIsClosedJob(row.job));
+}
+
+export function jobMargins(row:WorkRecord, costs:number|null, snapshot?:Snapshot) {
   const estimate = row.estimates.find(e=>e.status==='accepted');
-  const closed = Boolean(row.job && inspectionIsClosedJob(row.job));
+  const closed = jobClosed(row,snapshot);
   const issued = row.invoices.filter(i=>['sent','viewed','partially_paid','overdue','paid'].includes(i.status));
   const known = !row.unavailable && issued.length>0;
   const projected = !row.unavailable && estimate && priced(estimate) ? estimate.subtotal_cents : null;

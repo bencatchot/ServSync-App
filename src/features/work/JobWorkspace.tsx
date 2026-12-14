@@ -1,3 +1,4 @@
+import { directInvoice, directState, useDirectJobs } from './directJobStatus';
 import type { ContractorWorkDashboardProps } from './ContractorWorkDashboard';
 import type { createPrivateExpenseRenderer } from '../expenses/mountPrivateExpenses';
 import { useEffect, useLayoutEffect, useState } from 'react';
@@ -139,6 +140,7 @@ export function JobWorkspace(p: Props) {
     manager ? p.estimates : [],
     billing ? p.invoices : [],
   );
+  const direct = useDirectJobs(client,contractor.id,rows);
   const row = rows.find((r) => r.aliases.includes(location.selected));
   const { customer, preview } = savedDocuments(p);
   useLayoutEffect(() => {
@@ -248,7 +250,7 @@ export function JobWorkspace(p: Props) {
             onClick={() => navigate({ ...location, selected: r.key })}
           >
             <span className="grid min-w-0 gap-1 break-words">
-              <span className={stageClass}>{step.stage}</span>
+              <span className={stageClass}>{directState(r,direct.data)?.closed && 'Closed · '}{step.stage}</span>
               <strong>{r.title || 'Untitled work'}</strong>
               <span className="text-sm text-slate-600">
                 {describe(r)}
@@ -263,6 +265,7 @@ export function JobWorkspace(p: Props) {
     );
   }
   const { job, estimates, invoices, draft, legacy } = row;
+  const decision = directState(row,direct.data);
   const planning = draft?.status === 'active' && !draft.intendedOutput && capabilities.canPersistDraft;
   const estimate = estimates[0];
   const step = workStep(row, p.items[job?.id ?? ''] ?? [], billing);
@@ -303,6 +306,19 @@ export function JobWorkspace(p: Props) {
         {row.unavailable && (
           <p role="status">A saved link is missing or inconsistent. Related work has been kept separate.</p>
         )}
+        {directInvoice(row) && <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+          {decision ? <>
+            <span role="status" className="text-sm font-bold">{decision.closed?'Job closed':'Job open'}</span>
+            {direct.data?.can_change && <button type="button" className={secondary} disabled={direct.saving || p.busy}
+              onClick={()=>{
+                if (window.confirm((decision.closed?'Reopen':'Close') + ' this job? Invoice, payment and expense records will stay unchanged.'))
+                  void direct.change(decision);
+              }}>{direct.saving?'Saving…':decision.closed?'Reopen job':'Close job'}</button>}
+          </> : direct.failed || direct.data ? <>
+            <span role="status" className="text-sm">Job status unavailable.</span>
+            <button type="button" className={secondary} onClick={direct.refresh}>Refresh status</button>
+          </> : <span role="status">Checking job status…</span>}
+        </div>}
         {planning && draft ? (
           <div className="mt-4">
             <button type="button" className={primary + ' w-full sm:w-auto'}
@@ -319,12 +335,12 @@ export function JobWorkspace(p: Props) {
               {p.canCreateInvoice &&
                 (confirmRow !== schedule.id ? (
                   <button className={primary} onClick={() => setConfirmRow(schedule.id)}>
-                    Review scheduled amount
+                    Review {schedule.invoice_type === 'total' ? '' : schedule.invoice_type + ' '}invoice
                   </button>
                 ) : (
                   <div className="space-y-2">
                     <p>
-                      Prepare an invoice for {formatMoney(schedule.calculated_amount_cents)}? Nothing will be sent.
+                      Create an unsent invoice for {formatMoney(schedule.calculated_amount_cents)}? Nothing will be sent.
                     </p>
                     <button
                       disabled={p.busy}
@@ -334,7 +350,7 @@ export function JobWorkspace(p: Props) {
                         void p.createInvoice(estimate, schedule.id);
                       }}
                     >
-                      Prepare invoice
+                      Create unsent invoice
                     </button>
                     <button className={secondary} onClick={() => setConfirmRow('')}>
                       Cancel
@@ -372,8 +388,8 @@ export function JobWorkspace(p: Props) {
         <p className="text-sm">Remaining after payments {formatMoney(summary.remainingEstimateCents)}</p>
         {!!estimate.payment_schedule_items?.length && <p className="text-sm">Unbilled schedule {formatMoney(summary.remainingScheduledCents)}</p>}
         {whole && <button className={secondary} disabled={p.busy} onClick={() => {
-          if (window.confirm('Prepare an unsent invoice from the approved estimate? Nothing will be sent.')) void p.billEstimate(estimate);
-        }}>Prepare invoice from approved estimate</button>}
+          if (window.confirm('Create an unsent invoice from the approved estimate? Nothing will be sent.')) void p.billEstimate(estimate);
+        }}>Create invoice from approved estimate</button>}
       </section>}
       {estimates.length + invoices.length > 0 && (
         <div className={card}>
