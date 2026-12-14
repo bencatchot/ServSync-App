@@ -5,7 +5,7 @@ import {
   estimatePaymentScheduleDisplayWarning,
   sortedEstimatePaymentScheduleRows,
 } from '../estimates/paymentSchedule';
-import { inspectionJobStatus, inspectionJobStatusLabel } from '../jobs/status';
+import { inspectionIsOpenJob, inspectionJobStatus, inspectionJobStatusLabel } from '../jobs/status';
 import { isComposerDraftJob } from '../jobs/jobRecordSelectors';
 import { jobWorkItemCanInvoice } from '../jobs/workItemSummary';
 type WorkAnchor = { kind: 'job' | 'estimate' | 'draft'; id: string };
@@ -100,7 +100,26 @@ export function workRecords(
       row.unavailable = draft.status === 'consumed';
     }
   }
-  return rows;
+  // Recent planning work should be findable alongside older operational jobs.
+  const updated = (row: WorkRecord) => Math.max(0, Date.parse(row.draft?.updatedAt ?? '') || 0,
+    ...[row.legacy, row.job, ...row.estimates, ...row.invoices].map(d => Date.parse(d?.updated_at ?? '') || 0));
+  return rows.map(row => ({row, time:updated(row)})).sort((a,b) => b.time - a.time).map(({row})=>row);
+}
+
+export const workFilters = {
+  all: 'All jobs', attention: 'Needs attention', drafts: 'Drafts', estimates: 'Estimates', active: 'Active jobs',
+} as const;
+export type WorkFilter = keyof typeof workFilters;
+
+export function matchesWorkFilter(row: WorkRecord, attention: boolean, filter: WorkFilter) {
+  switch (filter) {
+    case 'all': return true;
+    case 'attention': return attention;
+    case 'drafts': return Boolean(row.legacy || row.draft || row.estimates.some(e => e.status === 'draft')
+      || row.invoices.some(i => i.status === 'draft'));
+    case 'estimates': return row.estimates.length > 0;
+    case 'active': return Boolean(row.job && inspectionIsOpenJob(row.job));
+  }
 }
 
 export function workAnchor(row: WorkRecord): WorkAnchor | null {
@@ -190,6 +209,8 @@ export function workStep(row: WorkRecord, items: JobWorkItem[], billing: boolean
     ) {
       return step('Review unbilled items', 'job', true);
     }
+    if (status === 'completed' && billing && !items.length && !estimate?.payment_schedule_items?.length &&
+      !invoices.some(i => i.status !== 'void')) return step('Review completed work for billing', 'job', true);
     if (!completed) return step('Continue job', 'job');
   }
   if (billing && invoices.some((i) => i.status === 'draft')) return step('Edit draft invoice', 'invoice', true);

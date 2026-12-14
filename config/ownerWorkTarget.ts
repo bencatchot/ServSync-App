@@ -4,6 +4,6 @@ const production = 'https://uqgtheclhxqlnjpfmheq.supabase.co';
 
 export function ownerWorkTarget(environment?: string, branch?: string, backend?: string) {
   if (environment === 'production' && backend === production) return production;
-  if (environment === 'preview' && branch === 'codex/core-web-pilot-1213' && backend === sandbox) return sandbox;
+  if (environment === 'preview' && (branch === 'codex/core-web-pilot-1213' || branch === 'codex/work-home-1214') && backend === sandbox) return sandbox;
   return '';
 }

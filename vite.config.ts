@@ -2,7 +2,7 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { ownerWorkTarget } from './config/ownerWorkTarget';
 
-const jobPreview = process.env.VERCEL_ENV === 'preview' && process.env.VERCEL_GIT_COMMIT_REF === 'codex/core-web-pilot-1213';
+const jobPreview = process.env.VERCEL_ENV === 'preview' && (process.env.VERCEL_GIT_COMMIT_REF === 'codex/core-web-pilot-1213' || process.env.VERCEL_GIT_COMMIT_REF === 'codex/work-home-1214');
 const target = ownerWorkTarget(process.env.VERCEL_ENV, process.env.VERCEL_GIT_COMMIT_REF, process.env.VITE_SUPABASE_URL);
 
 export default defineConfig({

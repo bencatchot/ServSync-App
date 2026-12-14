@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { ownerWorkTarget } from '../../config/ownerWorkTarget';
 import test from 'node:test';
-import { canOpenOwnerWorkspace, ownerWorkspaceMode } from '../../src/features/work/workspacePilot';
+import { canOpenOwnerWorkspace, ownerWorkLanding, ownerWorkspaceMode } from '../../src/features/work/workspacePilot';
 import { contractorEstimateAddress } from '../../src/features/invoices/invoicePdfAddress';
 import type { ContractorConnectedHomeowner, ContractorLocalContact } from '../../src/types';
 
@@ -14,6 +14,8 @@ test('web builds require the intended environment and backend, plus existing ses
   const sandbox = 'https://zpzdkoaubyjtsomccxya.supabase.co';
   assert.equal(ownerWorkTarget('production', undefined, live), live);
   assert.equal(ownerWorkTarget('preview', branch, sandbox), sandbox);
+  assert.equal(ownerWorkTarget('preview', 'codex/work-home-1214', sandbox), sandbox);
+  assert.equal(ownerWorkTarget('preview', 'codex/work-home-1214', live), '');
   assert.equal(ownerWorkTarget('preview', branch, live), '');
   assert.equal(ownerWorkTarget('preview', 'other', sandbox), '');
   assert.equal(ownerWorkTarget('production', branch, sandbox), '');
@@ -64,4 +66,19 @@ test('requires exact owner identity, active owner role and matching draft entitl
     assert.ok(!canOpenOwnerWorkspace('workspace',contractor,b,role,drafts));
   assert.ok(!canOpenOwnerWorkspace('workspace',contractor,b,'owner',{...drafts,contractorId:b}));
   assert.ok(!canOpenOwnerWorkspace('workspace',contractor,b,'owner',{...drafts,canReadDrafts:false}));
+});
+
+test('owner Work, Practice resume and reloaded draft destinations have a single landing', () => {
+  assert.equal(ownerWorkLanding(true,'work','overview','list',false), 'all');
+  assert.equal(ownerWorkLanding(true,'work','drafts','list',true), 'drafts');
+  assert.equal(ownerWorkLanding(true,'work','new_jobs','draft_job',false), 'drafts');
+  assert.equal(ownerWorkLanding(true,'work','new_jobs','draft_job',true), null);
+  assert.equal(ownerWorkLanding(true,'work','open_jobs','detail',false), null);
+  for (const route of ['templates','custom_pricing','service_agreements','new_estimates','open_estimates','open_jobs']) {
+    assert.equal(ownerWorkLanding(true,'work',route,'list',false), null);
+  }
+  for (const route of ['overview','drafts','new_jobs']) {
+    assert.equal(ownerWorkLanding(false,'work',route,'list',false), null);
+    assert.equal(ownerWorkLanding(true,'financials',route,'list',false), null);
+  }
 });
