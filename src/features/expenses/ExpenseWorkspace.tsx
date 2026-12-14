@@ -2,21 +2,76 @@ import { useEffect, useState, type ReactNode } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { listContractorWorkDrafts } from '../drafts/durableDraftLaunchApi';
 import { durableDraftListRowsToPresentation, type DurableDraftListPresentation } from '../drafts/durableDraftMappings';
-import type { Estimate, Inspection } from '../../types';
+import type { Estimate, Inspection, Invoice } from '../../types';
+import { workRecords, workAnchor, workStep, type WorkRecord } from '../work/workRecords';
+import { formatMoney } from '../../utils/format';
+import { expenseRpc } from './durableGateway';
+import { jobMargins } from './jobMargins';
 
-export function ExpenseWorkspace({contractorId,estimates,jobs,renderExpenses,planningClient}:{
-  contractorId:string; estimates:Estimate[]; jobs:Inspection[];
-  planningClient?: SupabaseClient | null;
-  renderExpenses:(kind:'job'|'estimate'|'draft',id:string,contractorId:string)=>ReactNode;
-}) {
-  const [selected,setSelected]=useState('');
+type Props = {
+  contractorId:string; estimates:Estimate[]; jobs:Inspection[]; invoices:Invoice[];
+  planningClient?: SupabaseClient | null; client:SupabaseClient;
+  renderExpenses:(kind:'job'|'estimate'|'draft',id:string,contractorId:string,aliases?:string[])=>ReactNode;
+  openWork?:(key:string)=>void;
+};
+const button='min-h-11 rounded-xl border border-slate-200 px-3 text-sm font-semibold text-blue-800 aria-pressed:bg-blue-700 aria-pressed:text-white';
+const money = (n:number|null) => n===null ? '—' : formatMoney(n);
+
+function MarginCard({row,client,renderExpenses,contractorId,openWork}: Props & {row:WorkRecord}) {
+  const [costs,setCosts]=useState<number|null>();
+  const [show,setShow]=useState(false);
+  const [retry,setRetry]=useState(0);
+  const anchor=workAnchor(row);
+  const kind=anchor?.kind, id=anchor?.id;
+  useEffect(()=>{
+    if (!kind || !id || show) return;
+    let current=true;
+    setCosts(undefined);
+    void expenseRpc(client,{kind,id}).read().then(view=>{
+      if(current) setCosts(view.kind==='manage'?view.costsCents:null);
+    }).catch(()=>{if(current) setCosts(null);});
+    return ()=>{current=false;};
+  },[client,id,kind,retry,show]);
+  if (!anchor) return null;
+  const report=jobMargins(row,costs??null);
+  const stage=workStep(row,[],true).stage;
+  const profit=(value:typeof report.projection)=>value
+    ? money(value.profit) + (value.percent===null?'':' · '+value.percent.toFixed(1)+'%') : '—';
+  return <article className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+    <div className="flex flex-wrap items-center justify-between gap-1">
+      <h3 className="break-words font-bold text-slate-950">{row.title || 'Untitled job'}</h3>
+      <span className="text-xs font-semibold text-blue-800">{report.closed?'Closed':'Open'} · {stage}</span>
+    </div>
+    {!show && <dl className="grid grid-cols-2 gap-3 text-sm tabular-nums lg:grid-cols-3">
+      {[
+        ['Direct costs',costs===undefined?'Loading…':money(costs)],
+        ['Paid on invoices incl. tax',money(report.collected)],
+        ['Accepted estimate',money(report.projected)],
+        ['Projected profit · margin',profit(report.projection)],
+        ['Invoiced after discounts',money(report.billed)],
+        ['Invoiced profit · margin',profit(report.invoiced)],
+      ].map(([title,value])=><div key={title}><dt className="text-slate-600">{title}</dt><dd className="break-words font-semibold">{value}</dd></div>)}
+    </dl>}
+    {!show && costs===null && <button className={button} onClick={()=>setRetry(v=>v+1)}>Costs unavailable · Retry</button>}
+    <div className="flex flex-wrap gap-2">
+      <button type="button" className={button} aria-expanded={show} onClick={()=>setShow(!show)}>{show?'Back to margin':'Expenses'}</button>
+      {openWork && <button type="button" className={button} onClick={()=>openWork(row.key)}>Job overview</button>}
+    </div>
+    {show && renderExpenses(anchor.kind,anchor.id,contractorId,row.aliases)}
+  </article>;
+}
+
+export function ExpenseWorkspace(props:Props) {
+  const {contractorId,estimates,jobs,invoices,planningClient}=props;
+  const [filter,setFilter]=useState('All');
+  const [limit,setLimit]=useState(8);
   const [search,setSearch]=useState('');
-  const [plans, setPlans] = useState<DurableDraftListPresentation[]>([]);
-  const [failed, setFailed] = useState(false);
-  const [retry, setRetry] = useState(0);
+  const [plans,setPlans]=useState<DurableDraftListPresentation[]>();
+  const [failed,setFailed]=useState(false);
+  const [retry,setRetry]=useState(0);
   useEffect(() => {
     let current = true;
-    setPlans([]);
+    setPlans(undefined);
     setFailed(false);
     if (planningClient) {
       void listContractorWorkDrafts(planningClient, { statuses: ['active', 'consumed'] })
@@ -26,28 +81,26 @@ export function ExpenseWorkspace({contractorId,estimates,jobs,renderExpenses,pla
     return () => { current = false; };
   }, [planningClient, contractorId, retry]);
 
-  const options=[
-    ...jobs.filter(j=>j.contractor_id===contractorId).map(j=>({kind:'job' as const,id:j.id,label:`Job · ${j.name || 'Untitled job'}`})),
-    ...estimates.filter(e=>e.contractor_id===contractorId).map(e=>({kind:'estimate' as const,id:e.id,label:`Estimate · ${e.title || 'Untitled estimate'}`})),
-    // An active plan or direct invoice may never have an estimate or field job.
-    // Read the original draft scope, never infer a link from its display title.
-    ...(planningClient ? plans : []).filter(d => d.contractorId === contractorId &&
-      (d.status === 'active' || (d.status === 'consumed' && d.launchedOutputType === 'invoice' &&
-        d.liveOutputId && d.liveOutputId === d.outputIdSnapshot)))
-      .map(d => ({kind:'draft' as const, id:d.draftId,
-        label:(d.status === 'active' ? 'Planning · ' : 'Invoice source · ') + d.title})),
-  ];
-  const active=options.find(o=>`${o.kind}:${o.id}`===selected);
-  return <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-4" data-testid="contractor-expenses-workspace">
-    <h2 className="text-xl font-bold">Expenses</h2>
-    <p className="text-sm text-slate-600">Choose saved work to record private direct costs and receipt photos. Linked accepted estimates and jobs share the same expenses.</p>
-    <label className="block text-sm font-semibold">Find work<input type="search" value={search} onChange={e=>setSearch(e.target.value)} className="mt-1 block w-full rounded-lg border border-slate-300 p-3" placeholder={planningClient ? 'Job, estimate or draft name' : 'Job or estimate name'} /></label>
-    <label className="block text-sm font-semibold">Job or estimate{planningClient ? ' or draft' : ''}<select value={selected} onChange={e=>setSelected(e.target.value)} className="mt-1 block w-full rounded-lg border border-slate-300 p-3">
-      <option value="">Select work</option>
-      {options.filter(o=>`${o.kind}:${o.id}`===selected || o.label.toLowerCase().includes(search.toLowerCase())).map(o=><option key={`${o.kind}:${o.id}`} value={`${o.kind}:${o.id}`}>{o.label}</option>)}
-    </select></label>
-    {planningClient && failed && <p role="alert">Saved drafts could not be loaded. <button type="button" onClick={() => setRetry(n => n + 1)} className="min-h-11 font-semibold underline">Retry</button></p>}
-    {options.length===0 && <p>No saved jobs or estimates are available. Create work first, then add its expenses here.</p>}
-    {active && renderExpenses(active.kind,active.id,contractorId)}
+  const rows=workRecords(contractorId,planningClient ? plans??[] : [],jobs,estimates,invoices);
+  const visible=rows.filter(row=>workAnchor(row) &&
+    (filter==='All'||jobMargins(row,null).closed===(filter==='Closed')) &&
+    row.title.toLowerCase().includes(search.trim().toLowerCase()));
+  return <section className="space-y-3" data-testid="contractor-expenses-workspace">
+    <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
+      <h2 className="text-xl font-bold">Job margins</h2>
+      <p className="text-sm text-slate-600">Each margin subtracts recorded direct costs from its own pre-tax basis. Projected uses the accepted estimate. Invoiced uses issued invoices only. Payments are shown separately.</p>
+      <p className="text-xs text-slate-600">A dash means unavailable. Planning work is open until field work closes. Excludes business overhead. This is not a tax or net profit report.</p>
+      <input type="search" value={search} onChange={e=>{setSearch(e.target.value);setLimit(8);}} aria-label="Find work" className="block w-full rounded-lg border border-slate-300 p-3" placeholder="Search jobs" />
+      <div className="flex flex-wrap items-center gap-2">
+        {['All','Open','Closed'].map(f=><button key={f} type="button" aria-pressed={f===filter} className={button} onClick={()=>{setFilter(f);setLimit(8);}}>{f}</button>)}
+      </div>
+      {failed && <p role="alert">Some planning records are unavailable. <button className={button} onClick={()=>setRetry(n=>n+1)}>Retry</button></p>}
+      {rows.some(row=>!workAnchor(row)) && <p className="text-xs text-slate-600">Records without a verified cost link remain in Work.</p>}
+    </div>
+    {planningClient && !plans && !failed ? <p role="status">Loading jobs…</p> : <>
+      {!visible.length && <p>No matching jobs.</p>}
+      {visible.slice(0,limit).map(row=><MarginCard key={row.key+':'+workAnchor(row)?.id} {...props} row={row}/>)}
+      {visible.length>limit && <button type="button" className={button} onClick={()=>setLimit(n=>n+8)}>Show more jobs</button>}
+    </>}
   </section>;
 }

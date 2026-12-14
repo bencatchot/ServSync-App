@@ -30495,7 +30495,6 @@ function ContractorDashboard({
       && estimate.status !== 'draft'
     )
   );
-
   useEffect(() => {
     const inspectionIds = operationalJobsFrom(inspections)
       .filter(jobHasHomeownerVisibleWorkflowThread)
@@ -37387,7 +37386,8 @@ function ContractorDashboard({
                 />
               )}
 
-              {contractorTab === 'financials' && contractorFinancialsView === 'expenses' && canViewPrivateExpenses && contractor && <ExpenseWorkspace key={workOwner} planningClient={canReadPlanningCosts ? supabase : null} contractorId={contractor.id} estimates={estimates} jobs={inspections} renderExpenses={renderPrivateExpenses} />}
+              {contractorTab === 'financials' && contractorFinancialsView === 'expenses' && canViewPrivateExpenses && contractor && supabase && <ExpenseWorkspace key={workOwner} client={supabase} invoices={canManageFinancialActions ? invoices : []}
+                openWork={ownerWorkEnabled ? selected=>{setWorkLocation({owner:workOwner,selected,search:'',filter:'all'});setContractorTab('work');setInspectionView('list');setContractorWorkViewAndScroll('overview');} : undefined} planningClient={canReadPlanningCosts ? supabase : null} contractorId={contractor.id} estimates={estimates} jobs={inspections} renderExpenses={renderPrivateExpenses} />}
               {contractorTab === 'work' && contractorWorkView === 'drafts' && !workHome && sharedDraftComposerEnabled && supabase ? (
                 <section data-testid="contractor-jobs-drafts-destination" className="space-y-4 rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
                   <div className="flex flex-wrap items-center justify-between gap-2">
