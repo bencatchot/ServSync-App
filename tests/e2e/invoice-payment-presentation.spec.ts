@@ -217,10 +217,9 @@ test.describe('Invoice payment presentation', () => {
     expect(appSource).not.toContain("status === 'Overdue'");
     expect(appSource).not.toContain("status === 'Void'");
     expect(pdfSource).toContain('function invoiceBalanceDueCents');
-    expect(pdfSource).toContain("pdf.text('PAID'");
-    expect(pdfSource).toContain("moneyRow('Invoice Total'");
-    expect(pdfSource).toContain("moneyRow('Amount Paid'");
-    expect(pdfSource).toContain("moneyRow('Balance Due'");
+    expect(pdfSource).toContain("invoice.status === 'paid' ? `Paid in full");
+    expect(pdfSource).toContain("moneyRows.push(['Invoice Total', invoice.total_cents");
+    expect(pdfSource).toContain("if (!context.planningPreview) moneyRows.push(['Amount Paid', invoice.amount_paid_cents], ['Balance Due', balanceDue");
     expect(pdfSource).toContain('formatPdfDate(invoice.paid_at)');
     expect(pdfSource).not.toContain('InvoicePaymentSummary');
     expect(dateSource).not.toContain('invoicePayment');
@@ -230,4 +229,35 @@ test.describe('Invoice payment presentation', () => {
     expect(helperSource).not.toContain('localStorage');
     expect(helperSource).not.toContain('sessionStorage');
   });
+});
+
+test('job payment actions keep deposit and final separate and require billing controls',async({page,baseURL})=>{
+  test.skip(!baseURL || !/^http:\/\/(localhost|127\.0\.0\.1):/.test(baseURL),'Local Vite only');
+  await page.route('**/*',route=>new URL(route.request().url()).origin===new URL(baseURL!).origin
+    ? route.continue() : route.abort());
+  await page.goto('/');
+  await page.evaluate(async()=>{
+    const load=new Function('path','return import(path)');
+    const react=(await load('/node_modules/.vite/deps/react.js')).default as typeof import('react');
+    const dom=(await load('/node_modules/.vite/deps/react-dom_client.js')).default as typeof import('react-dom/client');
+    const {JobDocumentActions}=await load('/src/features/work/JobDocumentActions.tsx');
+    const out=document.createElement('output');
+    const root=document.createElement('div');
+    document.body.replaceChildren(root,out);
+    function row(id:string,paid=false,billing=true,disabled=false,company='fixture'){
+      return react.createElement(JobDocumentActions,{key:id,company:'fixture',disabled,
+        doc:{id,contractor_id:company,status:paid?'paid':'draft',total_cents:paid?20000:80000,
+          amount_paid_cents:paid?20000:0,invoice_type:paid?'deposit':'final'},
+        controls:billing?{payment:(invoice:Invoice)=>out.textContent=invoice.id}:undefined});
+    }
+    dom.createRoot(root).render(react.createElement('section',null,row('deposit',true),row('final'),
+      row('forbidden',true,false),row('wrong',true,true,false,'other'),row('editing',false,true,true)));
+  });
+  await page.getByRole('button',{name:'Payment history'}).click();
+  await expect(page.locator('output')).toHaveText('deposit');
+  const mark=page.getByRole('button',{name:'Mark Paid'});
+  await expect(mark).toHaveCount(2);
+  await expect(mark.last()).toBeDisabled();
+  await mark.first().click();
+  await expect(page.locator('output')).toHaveText('final');
 });

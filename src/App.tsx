@@ -23480,8 +23480,10 @@ function ContractorDashboard({
     }
   };
 
+  const historyRequest = useRef(0);
   const loadInvoiceOfflinePaymentHistory = async (invoice: Invoice) => {
     if (!supabase) return;
+    const request = ++historyRequest.current;
     setRecordPaymentHistoryLoading(true);
     setRecordPaymentHistoryError('');
     try {
@@ -23489,16 +23491,17 @@ function ContractorDashboard({
         supabase.rpc('servsync_list_invoice_offline_payments', { p_invoice_id: invoice.id }),
         supabase.rpc('servsync_list_invoice_online_payments', { p_invoice_id: invoice.id }),
       ]);
-      if (offline.error) throw offline.error;
-      if (online.error) throw online.error;
+      if (request !== historyRequest.current) return;
+      if (offline.error || online.error) throw offline.error || online.error;
       setRecordPaymentHistory(normalizeOfflinePaymentRecords(offline.data));
       setRecordOnlinePaymentHistory(normalizeOnlinePaymentRecords(online.data));
     } catch (err) {
+      if (request !== historyRequest.current) return;
       setRecordPaymentHistory([]);
       setRecordOnlinePaymentHistory([]);
       setRecordPaymentHistoryError(readableError(err, 'Payment history could not be loaded.'));
     } finally {
-      setRecordPaymentHistoryLoading(false);
+      if (request === historyRequest.current) setRecordPaymentHistoryLoading(false);
     }
   };
 
@@ -29875,6 +29878,8 @@ function ContractorDashboard({
         : event
       ));
       const syncedWorkItems = await syncJobWorkItemsForWorkflow(completedJob);
+      if (workspace && (completedJob.estimate_id || invoices.some(i=>i.job_id===completedJob.id && i.status!=='void')))
+        return returnToWorkspace('job:'+completedJob.id);
       if (syncedWorkItems.length > 0) {
         const readyCount = syncedWorkItems.filter(jobWorkItemCanInvoice).length;
         setNotice(readyCount > 0
@@ -30025,7 +30030,7 @@ function ContractorDashboard({
     persistFieldWorkState({ inspectionId: insp.id, view: 'detail', subTab: nextSubTab, selectedRoom: nextSelectedRoom });
   };
 
-  const reopenJobFromInvoice = async (jobId: string) => {
+  const reopenJobFromInvoice = async (jobId: string, saved?: Inspection) => {
     if (!supabase) return;
     if (!canManageJobOperations) {
       setError('This Job is read-only for your role.');
@@ -30039,20 +30044,15 @@ function ContractorDashboard({
     setNotice('');
     setError('');
     try {
-      const { data, error: updateError } = await supabase
-        .from('inspections')
-        .update({
-          job_status: 'in_progress',
-          completed_at: null,
-          closed_at: null,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', jobId)
-        .select('*')
-        .single();
+      const update = supabase.from('inspections').update({
+        job_status: 'in_progress', completed_at: null, closed_at: null, updated_at: new Date().toISOString(),
+      }).eq('id',jobId);
+      if (saved) update.eq('contractor_id',saved.contractor_id).eq('status','draft').eq('job_status','completed').eq('updated_at',saved.updated_at);
+      const { data, error: updateError } = await update.select('*').single();
       if (updateError) throw updateError;
       const reopenedJob = data as Inspection;
       setInspections(prev => [reopenedJob, ...prev.filter(item => item.id !== reopenedJob.id)]);
+      if (saved) return;
       setInvoiceComposerOpen(false);
       setEditingInvoiceId(null);
       setInvoiceDraft(createBlankInvoiceDraft());
@@ -31551,7 +31551,10 @@ function ContractorDashboard({
     renderExpenses={renderPrivateExpenses} capabilities={effectiveDurableDraftCapabilities} jobs={inspections} estimates={estimates} invoices={invoices}
     items={jobWorkItemsByJobId} logo={contractorLogoUrl(contractor.logo_url)} connections={connections} locals={localCustomerContext}
     location={workspace} navigate={setWorkLocation} start={()=>{setWorkLocation({...workspace,filter:'all',search:''});startCleanDraftJobComposer();}}
-    tools={workTools} manageDocument={doc=>{setWorkLocation(null);if ('invoice_type' in doc) openInvoiceRecord(doc);else openEstimateRecord(doc);}}
+    tools={workTools} reopen={canManageJobOperations ? job=>reopenJobFromInvoice(job.id,job) : undefined}
+    documents={canManageFinancialActions ? {payment:openRecordInvoicePayment,paymentBusy:recordingInvoicePayment,reload:loadContractor,
+      estimateDisabled:createEstimateCapability.disabled ? createEstimateCapability.reason : '',
+      invoiceDisabled:sendInvoiceCapability.disabled ? sendInvoiceCapability.reason : ''} : undefined}
     resume={target=>{setDurableDraftOpenTarget(target);setInspectionView('draft_job');setContractorWorkView('new_jobs');}}
     openJob={openInspection} convert={estimate=>createJobFromAcceptedEstimate(estimate,true)}
     editEstimate={openEstimateRecord} editInvoice={invoice=>openInvoiceRecord(invoice,true)} busy={Boolean(creatingInvoiceSourceId || convertingEstimateId || savingInvoice || savingEstimate)} canCreateInvoice={!createInvoiceCapability.disabled}
@@ -41050,6 +41053,7 @@ function ContractorDashboard({
               ? estimates.find(estimate => estimate.id === activeInspection.estimate_id) ?? null
               : null;
             const linkedInvoiceForJob = contractorWorkLinkedNonVoidInvoiceForJob(activeInspection, invoices);
+            const jobDocuments = workspace && (linkedInvoiceForJob || linkedEstimateForJob);
             const activeJobWorkItems = workItemsForJob(activeInspection.id);
             const activeJobHasDurableWorkItems = activeJobWorkItems.length > 0;
             const activeJobHasInvoiceableWorkItems = activeJobWorkItems.some(jobWorkItemCanInvoice);
@@ -41144,7 +41148,9 @@ function ContractorDashboard({
                       <JobWorkItemSummaryStrip summary={activeJobWorkItemSummary} />
                     </div>
                   )}
-                  {linkedInvoiceForJob && (
+                  {jobDocuments ? (
+                    <p className="mt-2 text-sm text-slate-700">See this job’s documents for invoices and payments.</p>
+                  ) : linkedInvoiceForJob && (
                     <div className="mt-2 rounded-lg border border-emerald-100 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
                       <p>Invoice linked.</p>
                       <InvoicePaymentSummary invoice={linkedInvoiceForJob} className="mt-1 text-emerald-800" />
@@ -43221,24 +43227,17 @@ function ContractorDashboard({
                         )}
                         {!SERVSYNC_DEMO_PRESENTATION_MODE && (linkedInvoiceForJob || canManageFinancialActions) && <button
                           type="button"
-                          disabled={
-                            activeInspection.status !== 'finalized'
-                            || (!linkedInvoiceForJob && activeJobHasDurableWorkItems && !activeJobHasInvoiceableWorkItems)
-                            || (!activeJobHasDurableWorkItems && creatingInvoiceSourceId === `job:${activeInspection.id}`)
-                          }
-                          title={
-                            activeInspection.status !== 'finalized'
-                              ? 'Finalize the report before creating an invoice.'
-                              : linkedInvoiceForJob
-                                ? 'Open the invoice linked to this job.'
-                                : activeJobHasDurableWorkItems
-                                  ? activeJobHasInvoiceableWorkItems
-                                    ? 'Create an item-based invoice from completed, priced work items.'
-                                    : partialInvoiceUnavailableReason(activeInspection.id)
-                                  : 'Create or open the invoice for this completed work.'
-                          }
+                          disabled={activeInspection.status !== 'finalized' || (!jobDocuments && !linkedInvoiceForJob && activeJobHasDurableWorkItems && !activeJobHasInvoiceableWorkItems)
+                            || (!activeJobHasDurableWorkItems && creatingInvoiceSourceId === `job:${activeInspection.id}`)}
+                          title={activeInspection.status !== 'finalized' ? 'Finalize the report before creating an invoice.'
+                            : jobDocuments ? 'Review this job’s documents and billing.'
+                            : linkedInvoiceForJob ? 'Open the invoice linked to this job.'
+                            : activeJobHasDurableWorkItems ? activeJobHasInvoiceableWorkItems
+                              ? 'Create an item-based invoice from completed, priced work items.' : partialInvoiceUnavailableReason(activeInspection.id)
+                            : 'Create or open the invoice for this completed work.'}
                           onClick={() => {
-                            if (linkedInvoiceForJob) openInvoiceRecord(linkedInvoiceForJob);
+                            if (jobDocuments) returnToWorkspace();
+                            else if (linkedInvoiceForJob) openInvoiceRecord(linkedInvoiceForJob);
                             else if (activeJobHasDurableWorkItems) openPartialInvoiceReview(activeInspection);
                             else void createInvoiceFromJob(activeInspection);
                           }}
@@ -43248,7 +43247,7 @@ function ContractorDashboard({
                             ? 'Creating...'
                             : activeInspection.status !== 'finalized'
                               ? 'Finalize Report First'
-                              : linkedInvoiceForJob
+                              : jobDocuments ? 'Job documents' : linkedInvoiceForJob
                                 ? invoiceRecordOpensEditable(linkedInvoiceForJob.status, financialActionVisibility) ? 'Edit Draft Invoice' : 'View Invoice'
                                 : activeJobHasDurableWorkItems
                                   ? 'Create invoice from completed items'
@@ -43314,6 +43313,7 @@ function ContractorDashboard({
           onRetryHistory={() => void loadInvoiceOfflinePaymentHistory(recordPaymentInvoice)}
           onClose={() => {
             if (recordingInvoicePayment) return;
+            historyRequest.current++;
             setRecordPaymentInvoice(null);
             setRecordPaymentHistory([]);
             setRecordOnlinePaymentHistory([]);

@@ -1,3 +1,5 @@
+import { JobDocumentActions, type JobDocumentControls } from './JobDocumentActions';
+import { isSimpleServiceJob } from './contractorJobWorkflow';
 import { directInvoice, directState, useDirectJobs } from './directJobStatus';
 import type { ContractorWorkDashboardProps } from './ContractorWorkDashboard';
 import type { createPrivateExpenseRenderer } from '../expenses/mountPrivateExpenses';
@@ -55,7 +57,8 @@ type Props = {
   start: () => void;
   tools: Pick<ContractorWorkDashboardProps, 'canUseTemplates' | 'canViewPriceBook' | 'canUseServicePlans'
     | 'onOpenTemplates' | 'onOpenCustomPricing' | 'onOpenServicePlans'>;
-  manageDocument: (doc: Estimate | Invoice) => void;
+  documents?: JobDocumentControls;
+  reopen?: (job: Inspection) => Promise<void>;
   resume: (target: DurableDraftOpenTarget) => void;
   openJob: (job: Inspection) => void;
   convert: (estimate: Estimate) => void;
@@ -96,6 +99,7 @@ export function JobWorkspace(p: Props) {
   const [attempt, setAttempt] = useState(0);
   const [sendProblem,setSendProblem] = useState('');
   const [sending,setSending] = useState(false);
+  const [reopening,setReopening] = useState(false);
   async function sendSaved(doc:Estimate|Invoice) {
     const invoice = 'invoice_type' in doc;
     if (sending || !doc.homeowner_user_id || doc.local_contact_id || doc.status !== 'draft' ||
@@ -398,6 +402,13 @@ export function JobWorkspace(p: Props) {
               Job details
             </button>
           )}
+          {job && p.reopen && billing && !row.unavailable && job.status==='draft' && job.job_status==='completed' &&
+            !job.report_storage_path && isSimpleServiceJob(job) && invoices.some(i=>i.job_id===job.id && i.status==='draft') &&
+            <button type="button" disabled={p.busy || reopening} className={secondary} onClick={async()=>{
+              if (reopening || !p.reopen || !window.confirm('Reopen this completed job for field work? Its invoices and payments will stay unchanged.')) return;
+              setReopening(true);
+              try { await p.reopen(job); } finally { setReopening(false); }
+            }}>Reopen job</button>}
         </div>}
       </div>
       {scope && (p.renderExpenses(scope.kind, scope.id, p.contractor.id, row.aliases, true) ?? p.expenseHint)}
@@ -461,10 +472,9 @@ export function JobWorkspace(p: Props) {
                     </button>
                   )}
                 </div>
-                {!p.editing && <button type="button" className="min-h-11 text-sm font-semibold text-blue-700 hover:underline"
-                  onClick={() => p.manageDocument(doc)}>
-                  {invoice ? 'Open in Financials' : 'Manage estimate'}
-                </button>}
+                <JobDocumentActions key={doc.id+doc.updated_at} doc={doc} local={customer(doc).local}
+                  company={contractor.id} client={client} controls={billing && !row.unavailable ? p.documents : undefined}
+                  disabled={Boolean(p.editing || p.busy || sending || reopening)} />
                 {invoice && approved && billingDifference(estimate, doc) && (
                   <p className="text-sm text-slate-700">{billingDifference(estimate, doc)}</p>
                 )}
