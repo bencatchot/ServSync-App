@@ -1,0 +1,13 @@
+# Job activity web preview
+
+Work reuses the contractor planning ID and exact launch provenance. Creating and saving ordinary work makes no estimate, invoice or field visit. Document-only settings use an explicit, unsent save review. Preview and Cancel do not create anything. Confirmed sends use existing permissions, canonical content checks and delivery handlers. On an ambiguous launch, resume the protected save only. Check the job history before any further delivery attempt.
+
+Overview reads the enrolled manager ledger for that job. The first page is limited to 25, so 25+ is a lower bound. Financials reads the ledger's full direct cost total, independently of pagination. Jobs with no authorized cost result have unknown margins. Planning records without field status remain open. Each row separates accepted estimate subtotal, nonvoid issued subtotal after discount, and invoice payments including tax. These figures are never added together. No expense or receipt fields enter document projections.
+
+## Connected portal evidence
+
+Use existing workflow send events with exact kind, recipient, contractor and document ID. Historical documents without evidence remain unconfirmed. External link creation is not delivery. Email status describes the send only. An issued timestamp is separate.
+
+The SQL review candidate in docs/migration-review/servsync-job-portal-activity.sql requires separate approval. It adds a private table keyed by the existing send event and one authenticated function. It adds no columns or triggers on existing records and changes no existing grants. No historical backfill. A new send event has distinct receipt state. A rendered homeowner card is conservative evidence that the portal received the document. First expansion of details by that homeowner records the open. A list, contractor preview, external PDF download or remote email open cannot establish it. Server time records first acknowledgement, not proof of reading. Earlier clients cannot report opens. A missing function leaves normal delivery and reading available without claiming confirmation.
+
+Before application verify the exact Sandbox ref, existing workflow event writers, caller roles, shared homeowner read rules, and a fictional active connected pair. In an empty disposable local PostgreSQL instance only, run psql -X -v ON_ERROR_STOP=1 -f tests/work/portal-activity.sql from the repository root. The harness stubs identity and authority helpers. Run the Vite-only job-portal-activity Playwright checks and the Work and expense unit suites. Hosted verification requires both normal users, the approved migration and a safe in-app-only recipient. Do not send outbound email or share a real link. Roll back the UI independently and retain existing event rows.

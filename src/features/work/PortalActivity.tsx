@@ -56,7 +56,18 @@ export function PortalActivity({client,doc}: {client:SupabaseClient;doc:Doc}) {
           if(current) setExternal(sent ? 'Email sent · ' + timestamp(sent) : last ? 'Secure link created · ' + timestamp(last.created_at) : '');
         } catch { if (current) setExternal(''); }
       } else {
-        const result = await portalEvent(client,doc,'status');
+        let result = await portalEvent(client,doc,'status');
+        // Earlier records and deployments can have send evidence only.
+        if (!result && doc.homeowner_user_id) {
+          const kind = target(doc).p_kind;
+          try {
+            const {data,error} = await client.from('workflow_activity_events').select('created_at')
+              .eq('contractor_id',doc.contractor_id).eq('homeowner_user_id',doc.homeowner_user_id)
+              .eq('context_type',kind).eq('event_type',kind+'_sent').eq(kind+'_id',doc.id)
+              .order('created_at',{ascending:false}).limit(1).maybeSingle();
+            if (!error && data?.created_at && Number.isFinite(Date.parse(data.created_at))) result={sent_at:data.created_at};
+          } catch { /* Unsupported histories stay unconfirmed. */ }
+        }
         if (current) setTimes(result);
       }
     }

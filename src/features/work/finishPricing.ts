@@ -131,7 +131,7 @@ export async function finishPricing(client: SupabaseClient, output: Output, requ
     return {output, retrySave:true, message:'The document exists, but its final details could not be confirmed. Nothing was sent. Retry saving this same document.'};
   }
   if (request.saveOnly || method === 'save') return {output:saved, message:'Document saved in this job. Nothing was sent.'};
-  if (!canDeliver(request, tools) || !current()) return {...stop,output:saved};
+  if (!canDeliver(request, tools) || !current() || (method === 'portal') !== (draft.subject_type === 'connected')) return {...stop,output:saved};
   try {
     if (method === 'portal' && record.homeowner_user_id) {
       const {data,error} = invoice ? await client.rpc('servsync_send_invoice',{p_invoice_id:id})

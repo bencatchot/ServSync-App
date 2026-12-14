@@ -2,17 +2,8 @@ import type { Estimate, Invoice } from '../../types';
 import type { WorkflowActivityTimelineEvent } from '../workflow/WorkflowActivityTimeline';
 
 export function estimateActivityEvents(estimate: Estimate): WorkflowActivityTimelineEvent[] {
-  if (estimate.status === 'sent') {
-    return [{
-      id: `estimate-sent-${estimate.id}`,
-      dedupeKey: `estimate_sent:${estimate.id}`,
-      label: 'Estimate sent',
-      timestamp: estimate.updated_at,
-      detail: estimate.title,
-      tone: 'blue',
-      icon: 'estimate',
-    }];
-  }
+  // Send proof comes from the immutable workflow event. updated_at may
+  // reflect an unrelated edit long after sending.
   if (estimate.status === 'accepted') {
     return [{
       id: `estimate-approved-${estimate.id}`,
@@ -40,17 +31,6 @@ export function estimateActivityEvents(estimate: Estimate): WorkflowActivityTime
 
 export function invoiceActivityEvents(invoice: Invoice): WorkflowActivityTimelineEvent[] {
   const events: WorkflowActivityTimelineEvent[] = [];
-  if (invoice.issued_at && ['sent', 'viewed', 'overdue', 'partially_paid', 'paid', 'void'].includes(invoice.status)) {
-    events.push({
-      id: `invoice-sent-${invoice.id}`,
-      dedupeKey: `invoice_sent:${invoice.id}`,
-      label: 'Invoice sent',
-      timestamp: invoice.issued_at,
-      detail: invoice.title || invoice.invoice_number,
-      tone: 'blue',
-      icon: 'invoice',
-    });
-  }
   if (invoice.status === 'paid' && invoice.paid_at) {
     events.push({
       id: `invoice-paid-${invoice.id}`,

@@ -132,3 +132,25 @@ test('only explicit confirmation sends to the matching active homeowner and neve
   assert.equal(success.output.record.status,'sent');
   assert.equal(success.message,'Invoice sent.');
 });
+
+test('reviewed estimate uses only the exact active portal connection, with immutable first send evidence',async()=>{
+  const input={...draft,line_items:[line('Work','120')]};
+  const initial={...customerEstimate(input), id:'estimate-1', contractor_id:'office', homeowner_user_id:'owner', home_id:'rental'};
+  let current=initial;
+  const output={type:'estimate' as const,id:initial.id,record:initial};
+  const consent={...request,draft:input,kind:'estimate' as const,saveOnly:false,method:'portal' as const};
+  const reader={select:()=>reader,eq:()=>reader,single:async()=>({data:current})};
+  const calls:string[]=[];
+  const client={from:()=>reader,rpc:async(name:string,args:unknown)=>{
+    calls.push(name);
+    assert.deepEqual(args,{p_estimate_id:initial.id});
+    current={...initial,status:'sent'};
+    return {data:{estimate_id:initial.id,status:'sent'}};
+  }} as unknown as SupabaseClient;
+  await finishPricing(client,output,consent,{...tools,estimateSend:false},()=>true);
+  assert.deepEqual(calls,[]);
+  const response=await finishPricing(client,output,consent,tools,()=>true);
+  assert.equal(response.output.record.status,'sent');
+  await finishPricing(client,output,consent,tools,()=>true);
+  assert.deepEqual(calls,['servsync_send_estimate']);
+});

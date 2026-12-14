@@ -21,6 +21,8 @@ test('one job, two independent margins and cash to date, without counting void o
   assert.equal(actual.collected,30000);
   assert.equal(actual.closed,true);
   assert.equal(actual.invoiced?.profit,87000);
+  assert.equal(jobMargins(done,11234).projection?.profit,88766);
+  assert.equal(jobMargins(done,11234).invoiced?.profit,88766);
   assert.equal(jobMargins(done,0).invoiced?.percent,100);
   assert.equal(jobMargins(done,null).invoiced,null);
   final.discount_cents=5000;

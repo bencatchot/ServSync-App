@@ -849,7 +849,7 @@ export function ContractorDraftComposer({
             {composerField('Labor rate', (
               <input
                 {...validation.bind('rate')}
-                aria-label="Draft Estimate labor rate"
+                aria-label={pricing ? 'Job labor rate' : 'Draft Estimate labor rate'}
                 data-testid="durable-draft-labor-rate"
                 className={fieldClass()}
                 value={draft.labor_rate}
@@ -863,7 +863,7 @@ export function ContractorDraftComposer({
               composerField('Total labor hours', (
                 <input
                   {...validation.bind('jobHours')}
-                  aria-label="Draft Estimate total labor hours"
+                  aria-label={pricing ? 'Job total labor hours' : 'Draft Estimate total labor hours'}
                   data-testid="durable-draft-job-labor-hours"
                   className={fieldClass()}
                   type="number"

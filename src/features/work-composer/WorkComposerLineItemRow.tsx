@@ -93,8 +93,8 @@ export function WorkComposerLineItemRow({
   const showLaborHours = tracksHours || (pricing && Boolean(line.labor_hours.trim()));
   const hasAdvancedDetails = !hidePrivateDetails || !draftLayout || showLaborHours || showModelSpec || showSupplyStatus || Boolean(sourceNote);
   const priceColumnClass = showLaborHours ? 'lg:grid-cols-[8rem_1fr_5rem_5rem_7rem_6rem_6rem_auto]' : 'lg:grid-cols-[8rem_1fr_5rem_5rem_7rem_6rem_auto]';
-  const inputPrefix = itemLabel === 'invoice' ? 'Invoice' : itemLabel === 'estimate' ? 'Estimate' : itemLabel === 'draft job' ? 'Draft job' : itemLabel === 'draft estimate' ? 'Draft estimate' : 'Draft';
-  const moreDetailsLabel = itemLabel;
+  const inputPrefix = pricing ? 'Job' : itemLabel === 'invoice' ? 'Invoice' : itemLabel === 'estimate' ? 'Estimate' : itemLabel === 'draft job' ? 'Draft job' : itemLabel === 'draft estimate' ? 'Draft estimate' : 'Draft';
+  const moreDetailsLabel = pricing ? 'job' : itemLabel;
   const setAdvancedDetailsOpen = (open: boolean) => {
     onAdvancedDetailsOpenChange?.(open);
   };
@@ -174,7 +174,7 @@ export function WorkComposerLineItemRow({
       type="button"
       onClick={onRemove}
       className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 hover:border-red-200 hover:text-red-600"
-      aria-label={`Remove ${itemLabel} line ${index + 1}`}
+      aria-label={`Remove ${moreDetailsLabel} line ${index + 1}`}
     >
       <Trash2 size={15} />
     </button>
@@ -184,7 +184,7 @@ export function WorkComposerLineItemRow({
       type="button"
       onClick={onDuplicate}
       className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-blue-200 bg-white text-blue-600 hover:border-blue-300 hover:bg-blue-50"
-      aria-label={`Duplicate estimate line item ${index + 1}`}
+      aria-label={`Duplicate ${pricing ? 'job' : 'estimate'} line item ${index + 1}`}
     >
       <Copy size={15} />
     </button>
