@@ -1,5 +1,6 @@
 -- Disposable, empty local PostgreSQL only. No hosted fixtures or roles.
 \set ON_ERROR_STOP on
+set statement_timeout='5s';
 create role anon;
 create role authenticated;
 create role service_role;
@@ -66,7 +67,14 @@ begin
  begin
    perform public.servsync_direct_job_states(company,'close',plan,doc,null);
    assert false;
- exception when serialization_failure then null; end;
+ exception when sqlstate 'PT409' then null; end;
+ -- A stale request must return one conflict, even for the current state.
+ result:=public.servsync_direct_job_states(company);
+ begin
+   perform public.servsync_direct_job_states(company,'reopen',plan,doc,null);
+   assert false;
+ exception when sqlstate 'PT409' then null; end;
+ assert public.servsync_direct_job_states(company)=result;
  assert (select count(*)=1 and bool_and(closed_at is null) from public.servsync_direct_job_status);
  assert (select count(*)=1 and sum(cents)=1234 from public.test_expenses where test_expenses.plan=(select id from public.contractor_work_drafts));
  assert (select status='paid' from public.invoices where id=doc);

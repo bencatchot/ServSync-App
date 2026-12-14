@@ -42,7 +42,7 @@ begin
     select * into prior from public.servsync_direct_job_status where draft_id=p_draft_id;
     if (found and prior.invoice_id is distinct from p_invoice_id)
        or prior.revision is distinct from p_revision then
-      raise exception 'Job changed. Refresh its status.' using errcode='40001';
+      raise exception 'Job changed. Refresh its status.' using errcode='PT409';
     end if;
     if (prior.closed_at is not null) <> (p_action='close') then
       insert into public.servsync_direct_job_status(draft_id,invoice_id,closed_at)
