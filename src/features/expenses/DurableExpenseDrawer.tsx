@@ -86,6 +86,8 @@ function OpenExpenseDrawer({client,scope,close,recoveryKey,recoveryAliases,start
 
 export function DurableExpenseDrawer({client,scope,recoveryKey,recoveryAliases,initiallyOpen=false,overview=false}:DrawerProps & {initiallyOpen?:boolean;overview?:boolean}) {
   const [open,setOpen]=useState(initiallyOpen);
+  const [adding,setAdding]=useState(false);
+  const addTrigger=useRef<HTMLButtonElement>(null);
   const trigger=useRef<HTMLButtonElement>(null);
   const [count, setCount] = useState<string>();
   useEffect(() => {
@@ -102,7 +104,21 @@ export function DurableExpenseDrawer({client,scope,recoveryKey,recoveryAliases,i
       <h3 className="text-lg font-bold text-slate-950">Expenses{count !== undefined && ' (' + count + ')'}</h3>
       <span className="text-sm text-slate-600">Private to this job</span>
     </div>}
-    {open ? <OpenExpenseDrawer key={[recoveryKey,scope.kind,scope.id,recoveryAliases?.join('|')].join('/')} recoveryAliases={recoveryAliases} client={client} scope={scope} recoveryKey={recoveryKey} close={initiallyOpen && scope.kind==='draft' ? undefined : ()=>{setOpen(false);requestAnimationFrame(()=>trigger.current?.focus());}}/> : <button ref={trigger} type="button" onClick={()=>setOpen(true)}><LockKeyhole size={16}/> {overview ? 'View job expenses' : 'Private expenses'}</button>}
+    {open ? <OpenExpenseDrawer
+      key={[recoveryKey,scope.kind,scope.id,recoveryAliases?.join('|')].join('/')}
+      recoveryAliases={recoveryAliases} client={client} scope={scope} recoveryKey={recoveryKey}
+      startAdding={adding}
+      close={initiallyOpen && scope.kind==='draft' ? undefined : ()=>{
+        setOpen(false);
+        requestAnimationFrame(()=>((adding && addTrigger.current) || trigger.current)?.focus());
+      }}
+    /> : <div className={overview ? 'flex flex-wrap gap-2' : undefined}>
+      {overview && count !== undefined && <button ref={addTrigger} type="button" className="ex-primary min-h-11"
+        onClick={()=>{setAdding(true);setOpen(true);}}><Plus size={16} aria-hidden/> Add expense</button>}
+      <button ref={trigger} type="button" onClick={()=>{setAdding(false);setOpen(true);}}>
+        <LockKeyhole size={16}/> {overview ? 'View job expenses' : 'Private expenses'}
+      </button>
+    </div>}
   </div>;
 }
 

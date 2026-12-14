@@ -4,8 +4,8 @@ import { DeletionAvailabilityNotice } from './features/privacy/DeletionAvailabil
 import { SERVSYNC_POLICY_PAGES as LEGAL_PAGES, SERVSYNC_POLICY_OPERATOR, SERVSYNC_SUPPORT_EMAIL, policyEffectiveDate } from './features/privacy/servsyncLaunchPolicy';
 import { PolicySignupAcknowledgment } from './features/privacy/PolicySignupAcknowledgment';
 import { estimateActivityEvents, invoiceActivityEvents } from './features/work/documentActivity';
-import { PricingExpenseAction } from './features/expenses/DurableExpenseDrawer';
-import { createPrivateExpenseRenderer, useExpenseEnrollment, canManagePrivateExpenses } from './features/expenses/mountPrivateExpenses';
+import { createPlanningExpenseRenderer, createPrivateExpenseRenderer,
+  useExpenseEnrollment, canManagePrivateExpenses } from './features/expenses/mountPrivateExpenses';
 import { HomeownerPortalCard } from './features/work/PortalActivity';
 import { ExpenseWorkspace } from './features/expenses/ExpenseWorkspace';
 import { WorkPricingTools } from './features/work/WorkPricingTools';
@@ -20961,7 +20961,7 @@ function ContractorDashboard({
     demoPresentationActive: SERVSYNC_DEMO_PRESENTATION_MODE,
   });
   const workspaceMode = ownerWorkspaceMode(sharedDraftComposerEnabled, configuredSupabaseUrl, import.meta.env.VITE_OWNER_WORK_BACKEND);
-  const ledgerEnabled = useExpenseEnrollment(supabase, configuredSupabaseUrl, contractor?.id, profile.id);
+  const expenseAccess = useExpenseEnrollment(supabase, configuredSupabaseUrl, contractor?.id, profile.id);
   const [savingDraftJob, setSavingDraftJob] = useState(false);
   const [creatingJobFromDraft, setCreatingJobFromDraft] = useState(false);
   const creatingJobFromDraftRef = useRef(false);
@@ -30357,7 +30357,7 @@ function ContractorDashboard({
   const canUseInvoiceDraftPriceBook = priceBookAccess.canView && effectiveDurableDraftCapabilities.canLaunchInvoice;
   const currentContractorTeamMember = teamAccess?.members.find(member => member.user_id === profile.id && member.status === 'active') ?? null;
   const currentContractorTeamRole = contractorDraft.owner_user_id === profile.id ? 'owner' : currentContractorTeamMember?.role ?? null;
-  const canViewPrivateExpenses = ledgerEnabled && canManagePrivateExpenses(currentContractorTeamRole);
+  const canViewPrivateExpenses = expenseAccess.enabled && canManagePrivateExpenses(currentContractorTeamRole);
   const canReadPlanningCosts = effectiveDurableDraftCapabilities.canReadDrafts && effectiveDurableDraftCapabilities.contractorId === contractor?.id;
   const documentContext = contractor && {contractor,connections,locals:localCustomerContext,logo:contractorLogoUrl(contractor.logo_url)};
   const workspaceEstimate = workLocation && estimates.find(e=>e.id===editingEstimateId && e.contractor_id===contractor?.id);
@@ -30381,7 +30381,7 @@ function ContractorDashboard({
     setDurableDraftOpenTarget(null);
     returnToWorkspace(output.type + ':' + output.id);
   };
-  const renderPrivateExpenses = createPrivateExpenseRenderer(ledgerEnabled ? supabase : null, contractor?.id, profile.id, currentContractorTeamRole, configuredSupabaseUrl, workspace?.editor?.recoveryAliases);
+  const renderPrivateExpenses = createPrivateExpenseRenderer(expenseAccess.enabled ? supabase : null, contractor?.id, profile.id, currentContractorTeamRole, configuredSupabaseUrl, workspace?.editor?.recoveryAliases);
   const canManageMarketing = CONTRACTOR_MARKETING_UI_ENABLED && (
     currentContractorTeamRole === 'owner'
     || currentContractorTeamRole === 'admin'
@@ -40499,8 +40499,8 @@ function ContractorDashboard({
                   onRefreshCapabilities={refreshEffectiveDurableDraftCapabilities}
                   onLoadOutput={loadDurableDraftOutput}
                   documentTools={workspace ? {reload: loadContractor, renderSchedule: renderEstimatePaymentScheduleEditor, estimateSend: !createEstimateCapability.disabled, invoiceSend: !sendInvoiceCapability.disabled, billing: canManageFinancialActions, locals: localCustomerContext, connections} : undefined}
-                  renderPlanningExpenses={workspace && canViewPrivateExpenses && contractor ? id =>
-                    <PricingExpenseAction key={id} client={supabase!} scope={{ kind:'draft', id }} recoveryKey={profile.id + ':' + contractor.id} /> : undefined}
+                  renderPlanningExpenses={workspace && contractor ? createPlanningExpenseRenderer(
+                    expenseAccess, supabase, contractor.id, profile.id, currentContractorTeamRole) : undefined}
                   onJobCreated={workspace ? ({draft}) => setDurableDraftOpenTarget({kind:'durable', draftId:draft.draftId}) : undefined}
                   onAdoptOutput={workspace ? adoptWorkspaceOutput : adoptDurableDraftOutput}
                 />
