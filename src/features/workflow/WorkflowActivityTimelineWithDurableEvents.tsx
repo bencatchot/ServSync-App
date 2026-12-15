@@ -10,6 +10,7 @@ type DurableWorkflowActivityEventType =
   | 'appointment_confirmed'
   | 'appointment_reschedule_proposed'
   | 'appointment_cancelled'
+  | 'estimate_sent'
   | 'estimate_approved'
   | 'estimate_declined'
   | 'job_created'
@@ -51,6 +52,7 @@ const DISPLAYED_DURABLE_EVENT_TYPES: DurableWorkflowActivityEventType[] = [
   'appointment_confirmed',
   'appointment_reschedule_proposed',
   'appointment_cancelled',
+  'estimate_sent',
   'estimate_approved',
   'estimate_declined',
   'job_created',
@@ -87,6 +89,8 @@ function durableEventDedupeKey(event: DurableWorkflowActivityRow) {
         : null;
     case 'appointment_cancelled':
       return event.appointment_id ? `appointment_cancelled:${event.appointment_id}` : null;
+    case 'estimate_sent':
+      return event.estimate_id ? `estimate_sent:${event.estimate_id}` : null;
     case 'estimate_approved':
       return event.estimate_id ? `estimate_approved:${event.estimate_id}` : null;
     case 'estimate_declined':
@@ -134,6 +138,8 @@ function durableEventDefaults(eventType: DurableWorkflowActivityEventType): Omit
         tone: 'red',
         icon: 'appointment',
       };
+    case 'estimate_sent':
+      return {label:'Estimate sent', detail:'The estimate was sent.',tone:'blue',icon:'estimate'};
     case 'estimate_approved':
       return {
         label: 'Estimate approved',

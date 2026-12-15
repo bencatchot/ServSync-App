@@ -41,7 +41,7 @@ function emailStatusLabel(status: 'sending' | 'sent' | 'failed') {
   return 'Sending';
 }
 
-function OneTimeEstimateLinkDialog({ url, copiedInitially, returnFocusTarget, onClose }: {
+export function OneTimeEstimateLinkDialog({ url, copiedInitially, returnFocusTarget, onClose }: {
   url: string;
   copiedInitially: boolean;
   returnFocusTarget: HTMLElement | null;

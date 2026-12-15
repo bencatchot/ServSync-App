@@ -1,0 +1,172 @@
+import { expect, test } from '@playwright/test';
+
+// Isolated Vite module harness. No application account or network receipt.
+test('closing a receipt leaves the expense panel usable, and closing the panel restores focus', async ({ page, baseURL }) => {
+  test.skip(!baseURL || !/^http:\/\/(localhost|127\.0\.0\.1):/.test(baseURL), 'Local Vite only');
+  await page.route('**/*', route => new URL(route.request().url()).origin === new URL(baseURL!).origin
+    ? route.continue() : route.abort());
+  await page.goto('/');
+  await page.evaluate(async () => {
+    const load = new Function('path', 'return import(path)') as (path: string) => Promise<Record<string, unknown>>;
+    const react = (await load('/node_modules/.vite/deps/react.js')).default as typeof import('react');
+    const dom = (await load('/node_modules/.vite/deps/react-dom_client.js')).default as typeof import('react-dom/client');
+    const action = (await load('/src/features/expenses/DurableExpenseDrawer.tsx')).PricingExpenseAction as import('react').ComponentType<Record<string,unknown>>;
+    const png = document.createElement('canvas').toDataURL().split(',')[1];
+    const entry = {id:'example', created_at:'2026-12-13', purchase_date:'2026-12-13', amount_cents:1234,
+      vendor:'Sample', category:'Materials', has_receipt:true};
+    const client = { rpc: async (name:string) => {
+      if (name === 'servsync_job_expense_view') return {data:{kind:'manage',entries:[entry],costs_cents:1234}};
+      if (name === 'servsync_job_expense_receipt') return {data:{media_type:'image/png',base64:png}};
+      throw Error('No writes in this test');
+    }};
+    const root = document.body.appendChild(document.createElement('div'));
+    dom.createRoot(root).render(react.createElement(action, {client,scope:{kind:'draft',id:'sample'},recoveryKey:'fixture'}));
+  });
+  const add = page.getByRole('button',{name:'Add expense'});
+  await add.click();
+  const panel = page.getByRole('dialog',{name:'Private expenses'});
+  await panel.getByLabel(/Amount/).fill('24.00');
+  for (let i=0; i<2; i++) {
+    await panel.getByRole('button',{name:'View receipt'}).click();
+    await expect(page.getByAltText('Attached purchase receipt')).toBeVisible();
+    await page.getByRole('button',{name:'Close receipt'}).click();
+    await expect(panel.getByLabel(/Amount/)).toHaveValue('24.00');
+  }
+  await panel.getByRole('button',{name:'Close expenses'}).click();
+  await expect(add).toBeFocused();
+  const history = page.getByRole('button',{name:'View job expenses'});
+  await expect(history).toContainText('(1)');
+  await history.click();
+  await expect(panel.getByRole('button',{name:'View receipt'})).toBeVisible();
+  await expect(panel.getByLabel(/Amount/)).toHaveCount(0);
+  await panel.getByRole('button',{name:'Close expenses'}).click();
+  await expect(history).toBeFocused();
+});
+
+test('expense discovery distinguishes delay, failure, retry, revocation and stale company replies', async ({page,baseURL})=>{
+  test.skip(!baseURL || !/^http:\/\/(localhost|127\.0\.0\.1):/.test(baseURL), 'Local Vite only');
+  await page.route('**/*',route=>new URL(route.request().url()).origin===new URL(baseURL!).origin
+    ? route.continue() : route.abort());
+  await page.goto('/');
+  await page.evaluate(async()=>{
+    const load = new Function('path','return import(path)');
+    const react=(await load('/node_modules/.vite/deps/react.js')).default as typeof import('react');
+    const dom=(await load('/node_modules/.vite/deps/react-dom_client.js')).default as typeof import('react-dom/client');
+    const {useExpenseDiscovery,createPlanningExpenseRenderer}=await load('/src/features/expenses/mountPrivateExpenses.tsx');
+    const queue:((value:unknown)=>void)[]=[];
+    const client={rpc(name:string,args:{p_kind:string}){
+      if(name!=='servsync_job_expense_view'||args.p_kind!=='access')throw Error('Unexpected operation');
+      return {abortSignal:()=>new Promise(resolve=>queue.push(resolve))};
+    }};
+    const el=react.createElement;
+    function Fixture({company}:{company:string}){
+      const access=useExpenseDiscovery(client,company,'manager');
+      return el('section',{'aria-label':'Discovery fixture'},
+        el('input',{'aria-label':'Unsaved work'}),
+        el('button',{onClick:()=>renderer.render(el(Fixture,{company:'second'}))},'Switch company'),
+        el('output',{'data-testid':'access-result'},access.state),
+        createPlanningExpenseRenderer(access,client,company,'fixture','owner')?.('plan'),
+        createPlanningExpenseRenderer(access,client,company,'fixture','field_tech')?.('plan'));
+    }
+    const root=document.createElement('div');
+    document.body.replaceChildren(root);
+    for(const [label,value] of Object.entries({
+      fail:{status:503,error:{code:'outage'}}, allow:{status:200,data:{kind:'access'}},
+      deny:{status:200,data:{kind:'unavailable'}},
+    })){
+      const button=document.createElement('button');
+      button.textContent=label;
+      button.onclick=()=>queue.shift()?.(value);
+      document.body.append(button);
+    }
+    const renderer=dom.createRoot(root);
+    renderer.render(el(Fixture,{company:'first'}));
+  });
+  const btn=(name:string)=>page.getByRole('button',{name,exact:true});
+  const state=page.getByTestId('access-result');
+  await expect(page.getByText('Checking expense access…')).toBeVisible();
+  await page.getByLabel('Unsaved work').fill('Unpriced line');
+  await btn('fail').click();
+  await expect(btn('Add expense')).toHaveCount(0);
+  await btn('Retry expense access').click();
+  await expect(state).toHaveText('checking');
+  await btn('allow').click();
+  await expect(btn('Add expense')).toBeVisible();
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await btn('Switch company').click();
+  await expect(state).toHaveText('checking');
+  await btn('allow').click();
+  await expect(btn('Add expense')).toHaveCount(0);
+  await btn('deny').click();
+  await expect(state).toHaveText('unavailable');
+  await expect(page.getByText(/unavailable for this account/)).toHaveCount(1);
+  await expect(btn('Retry expense access')).toHaveCount(0);
+  await expect(btn('Add expense')).toHaveCount(0);
+  await expect(page.getByLabel('Unsaved work')).toHaveValue('Unpriced line');
+});
+
+test('job overview starts a private entry directly and still opens history separately',async({page,baseURL})=>{
+  test.skip(!baseURL || !/^http:\/\/(localhost|127\.0\.0\.1):/.test(baseURL),'Local Vite only');
+  await page.route('**/*',route=>new URL(route.request().url()).origin===new URL(baseURL!).origin
+    ? route.continue() : route.abort());
+  await page.goto('/');
+  await page.evaluate(async()=>{
+    const load=new Function('path','return import(path)');
+    const react=(await load('/node_modules/.vite/deps/react.js')).default as typeof import('react');
+    const dom=(await load('/node_modules/.vite/deps/react-dom_client.js')).default as typeof import('react-dom/client');
+    const {DurableExpenseDrawer}=await load('/src/features/expenses/DurableExpenseDrawer.tsx');
+    const client={rpc:async(name:string,args:{p_id:string})=>{
+      if (name!=='servsync_job_expense_view'||args.p_id!=='plan')throw Error('Unexpected request');
+      return {data:{kind:'manage',entries:[],costs_cents:0}};
+    }};
+    const node=document.body.appendChild(document.createElement('div'));
+    dom.createRoot(node).render(react.createElement(DurableExpenseDrawer,{client,scope:{kind:'draft',id:'plan'},
+      recoveryKey:'fixture',overview:true}));
+  });
+  const btn=(name:string)=>page.getByRole('button',{name,exact:true});
+  await expect(page.getByRole('heading',{name:'Expenses (0)'})).toBeVisible();
+  await btn('Add expense').click();
+  await expect(page.getByLabel(/Amount/)).toBeVisible();
+  await btn('Close expenses').click();
+  await btn('View job expenses').click();
+  await expect(btn('Add expense')).toBeVisible();
+  await expect(page.getByLabel(/Amount/)).toHaveCount(0);
+});
+
+test('Work opens the selected active plan directly and keeps identical titles separate',async({page,baseURL})=>{
+  test.skip(!baseURL || !/^http:\/\/(localhost|127\.0\.0\.1):/.test(baseURL),'Local Vite only');
+  await page.route('**/*',route=>new URL(route.request().url()).origin===new URL(baseURL!).origin
+    ? route.continue() : route.abort());
+  await page.goto('/');
+  await page.evaluate(async()=>{
+    const load=new Function('path','return import(path)');
+    const react=(await load('/node_modules/.vite/deps/react.js')).default as typeof import('react');
+    const dom=(await load('/node_modules/.vite/deps/react-dom_client.js')).default as typeof import('react-dom/client');
+    const {JobWorkspace}=await load('/src/features/work/JobWorkspace.tsx');
+    const company=crypto.randomUUID();
+    const data=['Main','Rental'].map(property=>({
+      id:crypto.randomUUID(),contractor_id:company,subject_type:'local_contact',title:'Repair',
+      property_display_snapshot:property,subject_display_name_snapshot:'Fictional '+property,
+      status:'active',intended_output:null,work_format:'standard',legacy_inspection_id:null,
+      launched_output_type:null,launched_estimate_id:null,launched_job_id:null,launched_invoice_id:null,
+      launched_estimate_id_snapshot:null,launched_job_id_snapshot:null,launched_invoice_id_snapshot:null,
+      launched_at:null,created_at:'2026-10-01T00:00:00Z',updated_at:'2026-10-01T00:00:00Z',
+    }));
+    const query={select:()=>query,in:()=>query,order:()=>query,data};
+    const client={from:(table:string)=>{if(table!=='contractor_work_drafts') throw Error();return query;}};
+    const el=react.createElement;
+    const node=document.body.appendChild(document.createElement('div'));
+    const renderer=dom.createRoot(node);
+    const resume=(target:{draftId:string})=>renderer.render(
+      el('p',null,target.draftId===data[1].id?'Editing Rental':'Wrong job'));
+    function navigate(location:{selected:string; search:string; filter:string}){
+      renderer.render(el(JobWorkspace,{location,navigate,resume,client,contractor:{id:company},
+        tools:{},manager:true,billing:true,capabilities:{contractorId:company,canReadDrafts:true,canPersistDraft:true},
+        jobs:[],invoices:[],estimates:[],items:{},connections:[],locals:[]}));
+    }
+    navigate({selected:'',search:'',filter:'all'});
+  });
+  await page.getByRole('button',{name:/Fictional Rental/}).click();
+  await expect(page.getByText('Editing Rental')).toBeVisible();
+  await expect(page.getByRole('button',{name:'Scope & Pricing'})).toHaveCount(0);
+});

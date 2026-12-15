@@ -1,5 +1,6 @@
 import type { PricingValidation } from './usePricingValidation';
 import type { Dispatch, ReactNode, SetStateAction } from 'react';
+import type { ContractorConnectedHomeowner, ContractorLocalContact } from '../../types';
 import { formatMoney } from '../../utils/format';
 import type { EstimatePaymentScheduleDraft } from '../estimates/paymentSchedule';
 import { adjustments, defaults, invoiceSettings, writing, type PricingOptions } from './pricingModel';
@@ -7,7 +8,8 @@ import { adjustments, defaults, invoiceSettings, writing, type PricingOptions } 
 export type DocumentTools = {
   reload: () => Promise<void>;
   renderSchedule: (schedule: EstimatePaymentScheduleDraft, update: Dispatch<SetStateAction<EstimatePaymentScheduleDraft>>, subtotal: number) => ReactNode;
-  billing: boolean;
+  estimateSend: boolean; invoiceSend: boolean; billing: boolean;
+  locals: ContractorLocalContact[]; connections: ContractorConnectedHomeowner[];
 };
 
 const input = 'mt-1 min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base font-normal text-slate-900 sm:text-sm';

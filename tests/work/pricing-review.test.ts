@@ -5,7 +5,8 @@ import { createBlankSharedDraftComposerDraft } from '../../src/features/drafts/d
 import { createWorkComposerLineDraft } from '../../src/features/work-composer/workComposerDrafts';
 import { customerEstimate, customerInvoice, defaults, needsDocument, pricingError, pricingIssue } from '../../src/features/work/pricingModel';
 import { finishPricing, matchesReview } from '../../src/features/work/finishPricing';
-import type { DraftReview } from '../../src/features/work/finishPricing';
+import type { Consent } from '../../src/features/work/DeliveryReview';
+import type { DocumentTools } from '../../src/features/work/PricingFields';
 
 const line = (description: string, price: string) => createWorkComposerLineDraft({
   description, line_title: description, unit_price: price, internal_notes: 'private vendor',
@@ -64,7 +65,8 @@ const priced = {...draft, line_items:[line('Work','1000')], pricingOptions: {
 }};
 const invoice = customerInvoice(priced);
 const saved = {...invoice, id:'the-invoice', contractor_id:'office', homeowner_user_id:'owner', home_id:'rental'};
-const request: DraftReview = {draft:priced, kind:'invoice',
+const tools = {billing:true, invoiceSend:true, estimateSend:true, locals:[], connections:[{homeowner_user_id:'owner',status:'active'}]} as unknown as DocumentTools;
+const request: Consent = {saveOnly:true,method:'save',days:30,email:'',draft:priced, kind:'invoice',
   company:'office', draftId:'the-plan', customer:'Fictional', property:'Rental'};
 test('discount precedes tax, and terms and the due date survive the customer projection', () => {
   assert.equal(needsDocument(priced),true);
@@ -97,8 +99,58 @@ test('confirm and recover the saved draft without any issue or delivery RPC', as
   const client = {from:()=>reader, rpc:async(name:string)=>{calls.push(name);throw new Error();}} as unknown as SupabaseClient;
   const output = {type:'invoice' as const,id:saved.id,record:saved};
   for (const current of [true,false,true]) {
-    const result = await finishPricing(client,output,request,()=>current);
+    const result = await finishPricing(client,output,request,tools,()=>current);
     if (current) assert.match(result.message,/Nothing was sent/);
   }
   assert.deepEqual(calls,[]);
+});
+
+test('only explicit confirmation sends to the matching active homeowner and never repeats after a lost response', async () => {
+  const calls: string[] = [];
+  let record = saved;
+  const reader = { select:()=>reader, eq:()=>reader, single:async()=>({data:record}) };
+  let lost = true;
+  const client = {from:()=>reader, rpc:async(name:string,args:unknown)=>{
+    calls.push(name);
+    assert.deepEqual(args,{p_invoice_id:saved.id});
+    record = {...saved,status:'sent'};
+    if (lost) throw new Error();
+    return {data:{invoice_id:saved.id,status:'sent'}};
+  }} as unknown as SupabaseClient;
+  const output = {type:'invoice' as const,id:saved.id,record:saved};
+  const send = {...request,saveOnly:false,method:'portal' as const};
+  await finishPricing(client,output,send,{...tools,connections:[]},()=>true);
+  await finishPricing(client,output,send,{...tools,invoiceSend:false},()=>true);
+  assert.equal(calls.length,0);
+  const result = await finishPricing(client,output,send,tools,()=>true);
+  assert.match(result.message,/could not be confirmed/);
+  await finishPricing(client,output,send,tools,()=>true);
+  assert.deepEqual(calls,['servsync_send_invoice']);
+  lost = false;
+  record = saved;
+  const success = await finishPricing(client,output,send,tools,()=>true);
+  assert.equal(success.output.record.status,'sent');
+  assert.equal(success.message,'Invoice sent.');
+});
+
+test('reviewed estimate uses only the exact active portal connection, with immutable first send evidence',async()=>{
+  const input={...draft,line_items:[line('Work','120')]};
+  const initial={...customerEstimate(input), id:'estimate-1', contractor_id:'office', homeowner_user_id:'owner', home_id:'rental'};
+  let current=initial;
+  const output={type:'estimate' as const,id:initial.id,record:initial};
+  const consent={...request,draft:input,kind:'estimate' as const,saveOnly:false,method:'portal' as const};
+  const reader={select:()=>reader,eq:()=>reader,single:async()=>({data:current})};
+  const calls:string[]=[];
+  const client={from:()=>reader,rpc:async(name:string,args:unknown)=>{
+    calls.push(name);
+    assert.deepEqual(args,{p_estimate_id:initial.id});
+    current={...initial,status:'sent'};
+    return {data:{estimate_id:initial.id,status:'sent'}};
+  }} as unknown as SupabaseClient;
+  await finishPricing(client,output,consent,{...tools,estimateSend:false},()=>true);
+  assert.deepEqual(calls,[]);
+  const response=await finishPricing(client,output,consent,tools,()=>true);
+  assert.equal(response.output.record.status,'sent');
+  await finishPricing(client,output,consent,tools,()=>true);
+  assert.deepEqual(calls,['servsync_send_estimate']);
 });

@@ -1,0 +1,17 @@
+# Expense recovery review
+
+This additive review SQL follows the enrollment and lifecycle migration on #613 at 9f2fbac110ce28494209df56a840b8211416dfc5. It has no automatic installer or activation. Each new database startup pauses expense access, including ordinary restarts. Allow for a manual review after planned maintenance. The six existing public functions keep their signatures and role checks. Work, pricing, documents and payments have no dependency on a successful expense review.
+
+## Procedure for the designated private operator
+
+1. Keep application and worker traffic isolated for restores. Establish the target, restore point, current primary startup timestamp, and complete independently retained decision register. If the register is missing, stale or disputed, stay closed. The database cannot discover a missing external decision by itself.
+2. Compare ordered actions since the recovery point. Resolve discrepancies through the existing reviewed private process. Freeze the affected company before applying any pending removal. Respect closure, holds, transfers and revoked team access. Remove only the authorized photo, preserve its entry, verify its absence and check unrelated fingerprints. Never record receipt content in this journal, code, logs or support threads.
+3. Verify company eligibility and the authorized active state separately. The restart check cannot enroll, unhold or reactivate a company. Supply a fresh opaque review ticket, the exact company ID, the previously observed UTC server startup timestamp and the full verified JSON array of case ID, action, subject ID and review timestamp to the private review_restart function. Use the field names case_id, action, subject and review_at. Preserve order and timestamp formatting for the opening step. An empty array is valid only when independently confirmed empty.
+4. Verify continued denial. Confirm the matching pending ticket, current startup and database, the protected independent record and restored data. Only then call the separate private reopen_restart function with those same arguments. A changed decision set needs a new review. After an uncertain response inspect the private review row before taking any further action. No automatic retry or application-facing operator endpoint.
+5. Verify receipt read and private no-store for the authorized operator's normal business role, required absences, technician capture-only scope and cross-company denials. Stop for any mismatch. Disable the affected active enrollment in an emergency under the existing procedure. Never restore the original ungated function as a rollback.
+
+The gate is a start-time and database binding on a writable primary. It cannot provide network isolation, fence a former primary, detect every same-process logical import, secure a snapshot predating the guard, restrict privileged database administrators or revoke a previous download. Require independent isolation and fencing for those cases.
+
+## Disposable regression
+
+Run python3 tests/sql/expense_restart.py from this checkout with a full local Git history, PG_BIN pointing to a PostgreSQL 17 bin directory and PGRST_BIN pointing to PostgREST. The suite uses Unix sockets in a temporary directory and pinned local test sources. It runs a real local restart, verifies case replay and wrong-ticket failures, and promotes a disposable local streaming standby. It never connects to hosted services.

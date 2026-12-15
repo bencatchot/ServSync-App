@@ -107,7 +107,7 @@ export function workRecords(
 }
 
 export const workFilters = {
-  all: 'All jobs', attention: 'Needs attention', drafts: 'Drafts', estimates: 'Estimates', active: 'Active jobs',
+  all: 'All jobs', attention: 'Needs attention', drafts: 'Planning', estimates: 'Estimates', active: 'Active jobs',
 } as const;
 export type WorkFilter = keyof typeof workFilters;
 
@@ -172,13 +172,15 @@ export function nextScheduleRow(estimate: Estimate, invoices: Invoice[]) {
 export function workStep(row: WorkRecord, items: JobWorkItem[], billing: boolean) {
   const { job, draft, legacy, invoices } = row;
   const estimate = row.estimates[0];
+  const display = (doc: Estimate | Invoice) => doc.status === 'draft' ? 'unsent'
+    : !doc.homeowner_user_id && ['sent','viewed'].includes(doc.status) ? 'issued' : doc.status;
   const stage = job
-    ? inspectionJobStatusLabel(job)
+    ? inspectionJobStatus(job) === 'draft' ? 'Planning' : inspectionJobStatusLabel(job)
     : draft || legacy
-      ? 'Draft'
+      ? 'Planning'
       : estimate
-        ? 'Estimate · ' + estimate.status
-        : 'Invoice · ' + invoices[0].status;
+        ? 'Estimate · ' + display(estimate)
+        : 'Invoice · ' + display(invoices[0]);
   const status = job && inspectionJobStatus(job);
   const completed = status === 'completed' || status === 'closed';
   const review = billing && invoices.some((i) => ['draft', 'partially_paid', 'overdue'].includes(i.status));
@@ -188,9 +190,9 @@ export function workStep(row: WorkRecord, items: JobWorkItem[], billing: boolean
     attention = false,
   ) => ({ stage, label, action, attention: attention || review });
   if (row.unavailable) return step('Review unavailable link', 'review', true);
-  if (draft || legacy) return step('Continue draft', 'draft');
+  if (draft || legacy) return step('Continue planning', 'draft');
   if (estimate?.status === 'draft') return step('Edit estimate', 'estimate');
-  if (estimate?.status === 'accepted' && !job) return step('Create job', 'convert', true);
+  if (estimate?.status === 'accepted' && !job) return step('Start field work', 'convert', true);
   if (job && status !== 'cancelled') {
     const schedule = billing && estimate && nextScheduleRow(estimate, invoices);
     if (schedule && (completed || schedule.invoice_type !== 'final')) {
@@ -213,7 +215,7 @@ export function workStep(row: WorkRecord, items: JobWorkItem[], billing: boolean
       !invoices.some(i => i.status !== 'void')) return step('Review completed work for billing', 'job', true);
     if (!completed) return step('Continue job', 'job');
   }
-  if (billing && invoices.some((i) => i.status === 'draft')) return step('Edit draft invoice', 'invoice', true);
+  if (billing && invoices.some((i) => i.status === 'draft')) return step('Edit unsent invoice', 'invoice', true);
   if (review) return step('Review billing', 'review', true);
   return step(estimate?.status === 'sent' ? 'Awaiting customer response' : 'Review details', 'review');
 }

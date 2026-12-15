@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { ownerWorkTarget } from '../../config/ownerWorkTarget';
+import { expenseDiscoveryTarget, expensePreviewEnabled, isWorkPreview, ownerWorkTarget } from '../../config/ownerWorkTarget';
 import test from 'node:test';
 import { canOpenOwnerWorkspace, ownerWorkLanding, ownerWorkspaceMode } from '../../src/features/work/workspacePilot';
 import { contractorEstimateAddress } from '../../src/features/invoices/invoicePdfAddress';
@@ -81,4 +81,41 @@ test('owner Work, Practice resume and reloaded draft destinations have a single 
     assert.equal(ownerWorkLanding(false,'work',route,'list',false), null);
     assert.equal(ownerWorkLanding(true,'financials',route,'list',false), null);
   }
+});
+
+test('the original Sandbox branch stays Preview-only', () => {
+  const sandbox = 'https://zpzdkoaubyjtsomccxya.supabase.co';
+  const live = 'https://uqgtheclhxqlnjpfmheq.supabase.co';
+  const branch = 'codex/owner-work-expenses-1214';
+  assert.ok(isWorkPreview('preview', branch));
+  assert.equal(ownerWorkTarget('preview', branch, sandbox), sandbox);
+  assert.equal(ownerWorkTarget('preview', branch, live), '');
+  assert.ok(expensePreviewEnabled('preview', branch, sandbox));
+  assert.equal(ownerWorkTarget('preview', 'codex/work-home-1214', sandbox), sandbox);
+  assert.equal(ownerWorkTarget('production', branch, live), live);
+  for (const ref of ['codex/work-home-1214','codex/core-web-pilot-1213','other',undefined]) {
+    assert.equal(expensePreviewEnabled('preview', ref, sandbox), false);
+  }
+  for (const url of [live, undefined, sandbox + '/']) assert.equal(expensePreviewEnabled('preview', branch, url), false);
+  for (const url of [live,sandbox]) assert.equal(expensePreviewEnabled('production', branch, url), false);
+});
+
+test('expense release discovery requires the exact web branch, environment and backend', () => {
+  const sandbox = 'https://zpzdkoaubyjtsomccxya.supabase.co';
+  const live = 'https://uqgtheclhxqlnjpfmheq.supabase.co';
+  const release = 'codex/expense-web-rc-1214';
+  const previous = 'codex/owner-work-expenses-1214';
+  for (const env of ['production', 'preview', 'development', undefined]) {
+    for (const ref of [release, previous, 'main', 'codex/work-home-1214', release + '-other', undefined]) {
+      for (const url of [live, sandbox, live + '/', sandbox + '/', '', undefined]) {
+        const prodMatch = env === 'production' && ref === release && url === live;
+        const qaMatch = env === 'preview' && (ref === previous || ref === release) && url === sandbox;
+        const expected = prodMatch ? live : qaMatch ? sandbox : '';
+        assert.equal(expenseDiscoveryTarget(env, ref, url), expected);
+        if (expected) assert.equal(ownerWorkTarget(env, ref, url), expected);
+      }
+    }
+  }
+  assert.equal(isWorkPreview('preview', release), true);
+  assert.equal(ownerWorkTarget('preview', release, live), '');
 });

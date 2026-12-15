@@ -1,4 +1,8 @@
+import { JobDocumentActions, type JobDocumentControls } from './JobDocumentActions';
+import { isSimpleServiceJob } from './contractorJobWorkflow';
+import { directInvoice, directState, useDirectJobs } from './directJobStatus';
 import type { ContractorWorkDashboardProps } from './ContractorWorkDashboard';
+import type { createPrivateExpenseRenderer } from '../expenses/mountPrivateExpenses';
 import { useEffect, useLayoutEffect, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { ArrowLeft, ChevronRight, FileText, Plus } from 'lucide-react';
@@ -27,9 +31,17 @@ import { estimateBillingSummary } from '../estimates/depositWorkflow';
 import { billingDifference, canBillApprovedScope, workAnchor, nextScheduleRow, workRecords, workStep, matchesWorkFilter, workFilters, type WorkFilter } from './workRecords';
 
 export type WorkLocation = { owner: string; selected: string; search: string; filter: WorkFilter;
-  editor?: { title: string };
+  editor?: { inlineId?: string; title: string; recoveryAliases?: string[]; invoiceId?: string; draftId?: string };
 };
+import type { PortalRefresh } from './documentActivity';
+import { PortalActivity } from './PortalActivity';
 type Props = {
+  portalRefresh: PortalRefresh;
+  editing?: boolean;
+  expenseHint?: React.ReactNode;
+  sendEstimate?: (doc:Estimate) => Promise<void>;
+  sendInvoice?: (doc:Invoice) => Promise<boolean>;
+  renderExpenses: ReturnType<typeof createPrivateExpenseRenderer>;
   client: SupabaseClient;
   contractor: ContractorProfile;
   logo: string | null | undefined;
@@ -47,7 +59,8 @@ type Props = {
   start: () => void;
   tools: Pick<ContractorWorkDashboardProps, 'canUseTemplates' | 'canViewPriceBook' | 'canUseServicePlans'
     | 'onOpenTemplates' | 'onOpenCustomPricing' | 'onOpenServicePlans'>;
-  manageDocument: (doc: Estimate | Invoice) => void;
+  documents?: JobDocumentControls;
+  reopen?: (job: Inspection) => Promise<void>;
   resume: (target: DurableDraftOpenTarget) => void;
   openJob: (job: Inspection) => void;
   convert: (estimate: Estimate) => void;
@@ -65,7 +78,8 @@ const primary =
 const card = 'min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm';
 const stageClass = 'w-fit rounded-full bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-800';
 
-export function JobEditorHeader({ title, busy, back }: {
+export function JobEditorHeader({ title, busy, back, inline }: {
+  inline?: boolean;
   title?: string;
   busy: boolean;
   back: () => void;
@@ -74,8 +88,8 @@ export function JobEditorHeader({ title, busy, back }: {
     <header className={card + ' flex flex-wrap items-center justify-between gap-3'} data-testid="job-editor-header">
       <h2 className="min-w-0 break-words text-lg font-bold text-slate-950">{title || 'Job details'}</h2>
       <button type="button" className={secondary} disabled={busy} onClick={() => {
-        if (window.confirm('Return to the job overview? Unsaved edits may be lost.')) back();
-      }}><ArrowLeft size={16}/> Job overview</button>
+        if (window.confirm(inline ? 'Return to Work? Unsaved edits may be lost.' : 'Return to the job overview? Unsaved edits may be lost.')) back();
+      }}><ArrowLeft size={16}/> {inline ? 'Back to Work' : 'Job overview'}</button>
     </header>
   );
 }
@@ -85,6 +99,28 @@ export function JobWorkspace(p: Props) {
   const [drafts, setDrafts] = useState<DurableDraftListPresentation[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [sendProblem,setSendProblem] = useState('');
+  const [sending,setSending] = useState(false);
+  const [reopening,setReopening] = useState(false);
+  async function sendSaved(doc:Estimate|Invoice) {
+    const invoice = 'invoice_type' in doc;
+    if (sending || !doc.homeowner_user_id || doc.local_contact_id || doc.status !== 'draft' ||
+      !window.confirm('Send this saved ' + (invoice ? 'invoice' : 'estimate') + ' for ' + formatMoney(doc.total_cents) +
+        ' to ' + customer(doc).customerName + ' in ServSync?')) return;
+    setSending(true);
+    setSendProblem('');
+    try {
+      const {data,error} = await client.from(invoice ? 'invoices' : 'estimates')
+        .select('id,updated_at,status,homeowner_user_id,home_id,total_cents').eq('id',doc.id).eq('contractor_id',contractor.id).single();
+      if (error || data?.status !== 'draft' || data.updated_at !== doc.updated_at ||
+        data.homeowner_user_id !== doc.homeowner_user_id || data.home_id !== doc.home_id || data.total_cents !== doc.total_cents) {
+        setSendProblem('Could not confirm the saved version. Refresh this job before sending.');
+        return;
+      }
+      if (invoice) await p.sendInvoice?.(doc);
+      else await p.sendEstimate?.(doc);
+    } finally { setSending(false); }
+  }
   const [pdfError, setPdfError] = useState(false);
   const [confirmRow, setConfirmRow] = useState('');
   const readDrafts = manager && capabilities.canReadDrafts && capabilities.contractorId === contractor.id;
@@ -113,20 +149,31 @@ export function JobWorkspace(p: Props) {
     manager ? p.estimates : [],
     billing ? p.invoices : [],
   );
+  const direct = useDirectJobs(client,contractor.id,rows);
   const row = rows.find((r) => r.aliases.includes(location.selected));
   const { customer, preview } = savedDocuments(p);
+  // Financials and saved Work links may resolve after the draft list arrives.
+  // Resume by the exact active ID. Never reopen a consumed plan for editing.
+  const planningId = !p.editing && row?.draft?.status === 'active' && !row.unavailable && capabilities.canPersistDraft
+    ? row.draft.draftId : undefined;
+  const {resume: openPlanning} = p;
   useLayoutEffect(() => {
+    if (planningId) openPlanning({kind:'durable',draftId:planningId});
+  }, [planningId,openPlanning]);
+  useLayoutEffect(() => {
+    if (p.editing) return;
     const title = document.getElementById('job-overview-title');
     if (!title) return;
     title.focus({ preventScroll: true });
     title.closest('main')?.scrollTo({ top: 0, behavior: 'instant' });
     window.scrollTo({ top: 0, behavior: 'instant' });
-  }, [row?.key]);
-  const back = location.selected && (
+  }, [row?.key,p.editing]);
+  const back = !p.editing && location.selected && (
     <button
       type="button"
       className={secondary}
       onClick={() => {
+        setSendProblem('');
         setPdfError(false);
         setConfirmRow('');
         navigate({ ...location, selected: '' });
@@ -156,6 +203,22 @@ export function JobWorkspace(p: Props) {
         <p role="status">This work is unavailable. Return to the list to check the saved records.</p>
       </section>
     );
+  if (planningId) return <p role="status">Opening job…</p>;
+  function enter(r: (typeof rows)[number]) {
+    const next = {...location,selected:r.key};
+    // A single unsent document can be edited directly. Never choose between
+    // competing documents, load a stale link, or turn issued work into a draft.
+    const [doc] = [...r.estimates,...r.invoices];
+    if (doc && doc.status==='draft' && !r.job && !r.unavailable &&
+        r.estimates.length + r.invoices.length === 1 && r.key.startsWith('draft:') &&
+        ('invoice_type' in doc ? billing : capabilities.canLaunchEstimate)) {
+      navigate({...next,editor:{title:r.title,recoveryAliases:r.aliases,inlineId:doc.id}});
+      if ('invoice_type' in doc) p.editInvoice(doc);
+      else p.editEstimate(doc);
+      return;
+    }
+    navigate(next);
+  }
   const describe = (r: (typeof rows)[number]) => {
     const doc = r.job ?? r.legacy ?? r.estimates[0] ?? r.invoices[0];
     return r.draft?.subjectLabel || (doc ? customer(doc).customerName : '');
@@ -218,10 +281,10 @@ export function JobWorkspace(p: Props) {
           <button
             key={r.key}
             className={card + ' flex w-full items-center justify-between gap-2 text-left hover:border-blue-400'}
-            onClick={() => navigate({ ...location, selected: r.key })}
+            onClick={() => enter(r)}
           >
             <span className="grid min-w-0 gap-1 break-words">
-              <span className={stageClass}>{step.stage}</span>
+              <span className={stageClass}>{directState(r,direct.data)?.closed && 'Closed · '}{step.stage}</span>
               <strong>{r.title || 'Untitled work'}</strong>
               <span className="text-sm text-slate-600">
                 {describe(r)}
@@ -236,7 +299,10 @@ export function JobWorkspace(p: Props) {
     );
   }
   const { job, estimates, invoices, draft, legacy } = row;
-  const planning = draft?.status === 'active' && !draft.intendedOutput && capabilities.canPersistDraft;
+  const decision = directState(row,direct.data);
+  if (p.editing && (row.unavailable || row.job || estimates.length + invoices.length !== 1 ||
+    (estimates[0] ?? invoices[0]).id !== location.editor?.inlineId))
+    return <p role="status">The saved job changed. Return to Work to check the latest version.</p>;
   const estimate = estimates[0];
   const step = workStep(row, p.items[job?.id ?? ''] ?? [], billing);
   const schedule = step.action === 'schedule' && nextScheduleRow(estimate, invoices);
@@ -252,13 +318,10 @@ export function JobWorkspace(p: Props) {
       : null;
   return (
     <section className="space-y-4" data-testid="job-workspace-overview">
-      {planning ? <div className="flex items-center justify-between">
-        {back}
-        <span className={stageClass}>Planning</span>
-      </div> : back}
+      {back}
       <div className={card}>
-        {!planning && <span className={stageClass}>{step.stage}</span>}
-        <h2 tabIndex={-1} id="job-overview-title" className={(planning ? '' : 'mt-2 ') + 'break-words text-xl font-bold text-slate-950'}>
+        <span className={stageClass}>{step.stage}</span>
+        <h2 tabIndex={-1} id="job-overview-title" className="mt-2 break-words text-xl font-bold text-slate-950">
           {row.title || 'Untitled work'}
         </h2>
         <p className="break-words text-sm text-slate-600">{describe(row)}</p>
@@ -276,14 +339,20 @@ export function JobWorkspace(p: Props) {
         {row.unavailable && (
           <p role="status">A saved link is missing or inconsistent. Related work has been kept separate.</p>
         )}
-        {planning && draft ? (
-          <div className="mt-4">
-            <button type="button" className={primary + ' w-full sm:w-auto'}
-              onClick={() => p.resume({ kind: 'durable', draftId: draft.draftId })}>
-              Scope &amp; Pricing
-            </button>
-          </div>
-        ) : <div className="mt-4 space-y-2 rounded-xl bg-blue-50 p-3">
+        {directInvoice(row) && <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+          {decision ? <>
+            <span role="status" className="text-sm font-bold">{decision.closed?'Job closed':'Job open'}</span>
+            {direct.data?.can_change && <button type="button" className={secondary} disabled={direct.saving || p.busy}
+              onClick={()=>{
+                if (window.confirm((decision.closed?'Reopen':'Close') + ' this job? Invoice, payment and expense records will stay unchanged.'))
+                  void direct.change(decision);
+              }}>{direct.saving?'Saving…':decision.closed?'Reopen job':'Close job'}</button>}
+          </> : direct.failed || direct.data ? <>
+            <span role="status" className="text-sm">Job status unavailable.</span>
+            <button type="button" className={secondary} onClick={direct.refresh}>Refresh status</button>
+          </> : <span role="status">Checking job status…</span>}
+        </div>}
+        {!p.editing && <div className="mt-4 space-y-2 rounded-xl bg-blue-50 p-3">
           <h3 className="text-xs font-bold uppercase tracking-wide text-blue-700">Next action</h3>
           {schedule ? (
             <>
@@ -292,12 +361,12 @@ export function JobWorkspace(p: Props) {
               {p.canCreateInvoice &&
                 (confirmRow !== schedule.id ? (
                   <button className={primary} onClick={() => setConfirmRow(schedule.id)}>
-                    Review scheduled amount
+                    Review {schedule.invoice_type === 'total' ? '' : schedule.invoice_type + ' '}invoice
                   </button>
                 ) : (
                   <div className="space-y-2">
                     <p>
-                      Create a draft for {formatMoney(schedule.calculated_amount_cents)}? Nothing will be sent.
+                      Create an unsent invoice for {formatMoney(schedule.calculated_amount_cents)}? Nothing will be sent.
                     </p>
                     <button
                       disabled={p.busy}
@@ -307,7 +376,7 @@ export function JobWorkspace(p: Props) {
                         void p.createInvoice(estimate, schedule.id);
                       }}
                     >
-                      Create draft invoice
+                      Create unsent invoice
                     </button>
                     <button className={secondary} onClick={() => setConfirmRow('')}>
                       Cancel
@@ -317,39 +386,49 @@ export function JobWorkspace(p: Props) {
             </>
           ) : step.action === 'convert' && capabilities.canLaunchJob ? (
             <button className={primary} disabled={p.busy} onClick={() => p.convert(estimate)}>
-              Create job from accepted estimate
+              Start field work from accepted estimate
             </button>
           ) : (
             <p className="font-bold">{draft?.status === 'active' ? 'Add work details or prepare an estimate' : step.label}</p>
           )}
           {resume && (
             <button className={primary} onClick={resume}>
-              {row.unavailable ? 'Review draft' : 'Open draft'}
+              {row.unavailable ? 'Review saved work' : 'Open saved work'}
             </button>
           )}
           {job && (
             <button className={secondary} onClick={() => {
-              navigate({ ...location, editor: { title: row.title } });
+              navigate({ ...location, editor: { title: row.title, recoveryAliases: row.aliases } });
               p.openJob(job);
             }}>
               Job details
             </button>
           )}
+          {job && p.reopen && billing && !row.unavailable && job.status==='draft' && job.job_status==='completed' &&
+            !job.report_storage_path && isSimpleServiceJob(job) && invoices.some(i=>i.job_id===job.id && i.status==='draft') &&
+            <button type="button" disabled={p.busy || reopening} className={secondary} onClick={async()=>{
+              if (reopening || !p.reopen || !window.confirm('Reopen this completed job for field work? Its invoices and payments will stay unchanged.')) return;
+              setReopening(true);
+              try { await p.reopen(job); } finally { setReopening(false); }
+            }}>Reopen job</button>}
         </div>}
       </div>
+      {scope && (p.renderExpenses(scope.kind, scope.id, p.contractor.id, row.aliases, true) ?? p.expenseHint)}
       {summary && <section className={card + ' space-y-2'} aria-label="Approved pricing">
         <h3 className="font-bold">Approved estimate · {formatMoney(estimate.total_cents)}</h3>
         <p className="text-sm text-slate-600">Approval applies to this estimate. Invoice edits leave it unchanged.</p>
-        <p className="text-sm">Invoiced including drafts {formatMoney(summary.amountInvoicedCents)} · Paid {formatMoney(summary.amountPaidCents)}</p>
+        <p className="text-sm">Invoices including unsent {formatMoney(summary.amountInvoicedCents)} · Paid {formatMoney(summary.amountPaidCents)}</p>
         <p className="text-sm">Remaining after payments {formatMoney(summary.remainingEstimateCents)}</p>
         {!!estimate.payment_schedule_items?.length && <p className="text-sm">Unbilled schedule {formatMoney(summary.remainingScheduledCents)}</p>}
         {whole && <button className={secondary} disabled={p.busy} onClick={() => {
-          if (window.confirm('Create a draft invoice from the approved estimate? Nothing will be sent.')) void p.billEstimate(estimate);
-        }}>Prepare invoice from approved estimate</button>}
+          if (window.confirm('Create an unsent invoice from the approved estimate? Nothing will be sent.')) void p.billEstimate(estimate);
+        }}>Create invoice from approved estimate</button>}
       </section>}
       {estimates.length + invoices.length > 0 && (
         <div className={card}>
-          <h3 className="font-bold">Documents</h3>
+          <h3 className="font-bold">{p.editing ? 'Saved document' : 'Documents'}</h3>
+          {p.editing && <p className="text-sm text-slate-600">Preview and send use the saved version. Save any edits first.</p>}
+          {sendProblem && <p role="alert">{sendProblem}</p>}
           {pdfError && <p role="alert">Couldn’t preview this document. Try again.</p>}
           {[...estimates, ...invoices].map((doc) => {
             const invoice = 'invoice_type' in doc;
@@ -364,20 +443,28 @@ export function JobWorkspace(p: Props) {
                   {doc.title || kind} · {formatMoney(doc.total_cents)}
                 </p>
                 <p className="text-sm capitalize text-slate-600">
-                  {doc.status.replace('_', ' ')} {invoice && doc.invoice_number}
+                  {doc.status === 'draft' ? 'Unsent' : !doc.homeowner_user_id && ['sent','viewed'].includes(doc.status) ? 'Issued' : doc.status.replace('_', ' ')} {invoice && doc.invoice_number}
                 </p>
+                <PortalActivity key={kind + doc.id + doc.updated_at} client={client} doc={doc} refresh={p.portalRefresh} />
                 <div className="flex flex-wrap gap-2">
+                  {doc.status === 'draft' && doc.homeowner_user_id && !doc.local_contact_id &&
+                    p.connections.some(c => c.homeowner_user_id === doc.homeowner_user_id && c.status === 'active') &&
+                    (invoice ? p.sendInvoice : p.sendEstimate) &&
+                    <button className={primary} disabled={sending || p.busy} onClick={() => void sendSaved(doc)}>Send as {invoice ? 'invoice' : 'estimate'}</button>}
                   <button className={secondary} onClick={() => void preview(doc, setPdfError)}>
                     <FileText size={16} />
                     {kind === 'deposit invoice' ? 'View ' : 'Preview '}
                     {kind}
                   </button>
-                  {doc.status === 'draft' && (invoice ? billing : capabilities.canLaunchEstimate) && (
+                  {!p.editing && doc.status === 'draft' && (invoice ? billing : capabilities.canLaunchEstimate) && (
                     <button
                       className={secondary}
                       onClick={() => {
                         navigate({ ...location, editor: {
                           title: row.title,
+                          recoveryAliases: row.aliases,
+                          invoiceId: invoice ? doc.id : undefined,
+                          draftId: invoice && scope?.kind === 'draft' ? scope.id : undefined,
                         } });
                         if (invoice) p.editInvoice(doc);
                         else p.editEstimate(doc);
@@ -387,10 +474,9 @@ export function JobWorkspace(p: Props) {
                     </button>
                   )}
                 </div>
-                <button type="button" className="min-h-11 text-sm font-semibold text-blue-700 hover:underline"
-                  onClick={() => p.manageDocument(doc)}>
-                  {invoice ? 'Open in Financials' : 'Manage estimate'}
-                </button>
+                <JobDocumentActions key={doc.id+doc.updated_at} doc={doc} local={customer(doc).local}
+                  company={contractor.id} client={client} controls={billing && !row.unavailable ? p.documents : undefined}
+                  disabled={Boolean(p.editing || p.busy || sending || reopening)} />
                 {invoice && approved && billingDifference(estimate, doc) && (
                   <p className="text-sm text-slate-700">{billingDifference(estimate, doc)}</p>
                 )}
@@ -476,9 +562,11 @@ function savedDocuments(p: DocumentContext) {
 
 export function SavedDocumentTools({
   doc,
+  children,
   context,
 }: {
   doc: Estimate | Invoice;
+  children?: React.ReactNode;
   context: DocumentContext;
 }) {
   const [error, setError] = useState(false);
@@ -495,20 +583,23 @@ export function SavedDocumentTools({
       <p className="text-sm text-slate-600">
         Preview shows the last saved version.
       </p>
+      {children}
       {error && <p role="alert">Couldn’t preview this document. Try again.</p>}
     </aside>
   );
 }
 
 
-export function SavedInvoiceTools({context: documentContext, invoices, editingInvoiceId,
-  invoiceDraft, operationalInspections, estimates}: {
+export function SavedInvoiceTools({context: documentContext, workspace, invoices, editingInvoiceId,
+  invoiceDraft, operationalInspections, estimates, renderPrivateExpenses}: {
     context: DocumentContext;
+    workspace: WorkLocation;
     invoices: Invoice[];
     editingInvoiceId: string | null;
     invoiceDraft: {job_id: string; estimate_id: string};
     operationalInspections: Inspection[];
     estimates: Estimate[];
+    renderPrivateExpenses: ReturnType<typeof createPrivateExpenseRenderer>;
 }) {
   const { contractor } = documentContext;
   const saved = invoices.find(i=>i.id===editingInvoiceId && i.contractor_id===contractor.id);
@@ -516,5 +607,10 @@ export function SavedInvoiceTools({context: documentContext, invoices, editingIn
   const job = operationalInspections.find(j=>j.id===saved.job_id && j.contractor_id===contractor.id);
   const source = estimates.find(e=>e.id===saved.estimate_id && e.contractor_id===contractor.id);
   if (saved.job_id && saved.estimate_id && !(source?.status==='accepted' && job && source.inspection_id===job.id && job.estimate_id===source.id)) return null;
-  return <SavedDocumentTools doc={saved} context={documentContext} />;
+  return <SavedDocumentTools doc={saved} context={documentContext}>
+    {job ? renderPrivateExpenses('job',job.id,contractor.id) : source ? renderPrivateExpenses('estimate',source.id,contractor.id) :
+      !saved.job_id && !saved.estimate_id && workspace.editor?.invoiceId===saved.id && workspace.editor.draftId
+        ? renderPrivateExpenses('draft',workspace.editor.draftId,contractor.id)
+        : null}
+  </SavedDocumentTools>;
 }
