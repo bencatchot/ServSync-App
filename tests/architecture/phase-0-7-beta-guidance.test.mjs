@@ -40,12 +40,12 @@ test('Beta Guide distinguishes available, manual, and unavailable capability wit
 test('automation-prone workflows carry concise contextual boundaries', () => {
   const app = repoFile('src/App.tsx');
 
-  assert.match(app, /Payment collection happens outside ServSync during the controlled beta\./);
-  assert.match(app, /Payment collection happens outside ServSync during beta\./);
+  assert.match(app, /Payment collection happens outside ServSync\./);
+  assert.match(app, /Record payments collected outside ServSync\./);
   assert.match(app, /homeowner-calendar-beta-boundary/);
   assert.match(app, /contractor-calendar-beta-boundary/);
   assert.match(app, /contractor-discover-beta-boundary/);
-  assert.match(app, /Discover is limited during the private beta\./);
+  assert.match(app, /Profile visibility does not guarantee ranking, distribution, customer responses, or lead volume\./);
   assert.match(app, /Home Reminders are manual follow-up notes you create for yourself\./);
 });
 
@@ -55,4 +55,19 @@ test('Beta Guide reuses role-aware published Help instead of creating a second m
   assert.match(app, /contextKey="contractor\.drafts"/);
   assert.match(app, /label="Estimate walkthrough"/);
   assert.match(app, /ContextualHelp/);
+});
+
+test('the standard release excludes the guide from both menus, dashboard, storage and restored tabs', () => {
+  const app = repoFile('src/App.tsx');
+  const guide = repoFile('src/features/help/BetaGuidePanel.tsx');
+  const navigation = repoFile('src/features/navigation/contractorWorkspaceNavigation.ts');
+  const gate = repoFile('src/features/help/internalGuide.ts');
+  assert.match(gate, /VITE_IOS_APP_STORE !== 'true'/);
+  assert.match(gate, /VITE_IOS_INTERNAL_BETA === 'true'/);
+  assert.equal(app.match(/internalGuide \? \[\{ id: 'beta'/g)?.length, 2);
+  assert.equal(app.match(/internalGuide && (homeowner|contractor)Tab === 'beta'/g)?.length, 2);
+  assert.match(guide, /internalGuide && <button type="button" onClick=\{onOpenGuide\}/);
+  for (const source of [app, navigation]) assert.match(source, /internalGuide \? \['beta'\] as const : \[\]/);
+  assert.match(navigation, /CONTRACTOR_TABS.includes\(value as ContractorWorkspaceTab\)/);
+  assert.doesNotMatch(app + repoFile('src/features/landing/LandingPage.tsx'), /during (the )?(controlled )?beta|free trial|currently in beta/i);
 });

@@ -13,7 +13,7 @@ function sourceBetween(source: string, start: string, end: string) {
 }
 
 test.describe('contractor entitlement labels', () => {
-  test('contractor dashboard renders non-blocking beta entitlement labels from loaded entitlement state', () => {
+  test('contractor dashboard renders non-blocking free access labels from loaded entitlement state', () => {
     const source = appSource();
     const dashboardSource = sourceBetween(source, 'function ContractorDashboard', 'function PlatformAdminDashboard');
     const panelSource = sourceBetween(source, 'function ContractorEntitlementStatusPanel', 'function EmailNotificationsToggle');
@@ -21,9 +21,9 @@ test.describe('contractor entitlement labels', () => {
     expect(dashboardSource).toContain('const contractorEntitlementState = useContractorEntitlements(contractor?.id ?? null);');
     expect(dashboardSource).toContain('<ContractorEntitlementStatusPanel state={contractorEntitlementState} />');
     expect(panelSource).toContain('data-testid="contractor-entitlement-status-panel"');
-    expect(panelSource).toContain('Currently free during beta');
+    expect(panelSource).toContain('Free contractor account');
     expect(panelSource).toContain('No credit card required.');
-    expect(panelSource).toContain('Any future paid plans will be explained before you choose one.');
+    expect(panelSource).not.toMatch(/during beta|paid plans|free trial/i);
     expect(panelSource).toContain('readOnlyReason');
     expect(panelSource).not.toContain('Available beta capability flags');
     expect(panelSource).not.toContain('No price set');
@@ -61,7 +61,7 @@ test.describe('contractor entitlement labels', () => {
     const hookSource = sourceBetween(source, 'function useContractorEntitlements', 'function EmailNotificationsToggle');
 
     expect(panelSource).toContain('Account status could not refresh. Your current access is preserved.');
-    expect(hookSource).toContain('Current beta access is preserved.');
+    expect(hookSource).toContain('Current access is preserved.');
     expect(homeownerSource).not.toContain('ContractorEntitlementStatusPanel');
     expect(homeownerSource).not.toContain('useContractorEntitlements');
     expect(homeownerSource).not.toContain('servsync_current_contractor_entitlements');
