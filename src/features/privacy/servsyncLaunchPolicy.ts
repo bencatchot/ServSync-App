@@ -16,7 +16,7 @@ export const SERVSYNC_POLICY_PAGES = {
       },
       {
         "title": "What the platform provides",
-        "body": "ServSync helps users discover contractor profiles, choose connections and sharing permissions, organize properties and customers, exchange service requests, and prepare estimates, jobs, service plans, invoices, reports, documents and Home History. Availability depends on your role and enabled features. Beta features may change or be interrupted. Keep copies of records you need."
+        "body": "ServSync helps users discover contractor profiles, choose connections and sharing permissions, organize properties and customers, exchange service requests, and prepare estimates, jobs, service plans, invoices, reports, documents and Home History. Availability depends on your role and enabled features. Keep copies of records you need."
       },
       {
         "title": "Independent contractors and homeowner decisions",
@@ -170,7 +170,7 @@ export const SERVSYNC_POLICY_PAGES = {
         "body": "You are responsible for the content, prices, accuracy and lawful terms of estimates, reports, invoices and service plans you send. A customer’s acceptance records a response in ServSync and may be evidence of an agreement between you and that customer. Guest acceptance is document-specific and is not verified identity. Confirm authority where needed. Do not treat an accepted estimate or plan as automatic payment, scheduling, a signed statutory disclosure or permission for later unapproved changes."
       },
       {
-        "title": "Beta and charges",
+        "title": "Subscriptions and charges",
         "body": "A ServSync account does not enroll you in a paid subscription or authorize recurring charges. Future paid features require advance notice and separately presented prices and terms before you choose one. Collect and reconcile contractor payments under your customer agreement and the displayed terms of any payment feature you use. Manual invoice payment entries do not move money. You handle service cancellations, refunds and disputes according to your customer agreement and applicable law."
       },
       {
