@@ -105,11 +105,12 @@ test('expense release discovery requires the exact web branch, environment and b
   const live = 'https://uqgtheclhxqlnjpfmheq.supabase.co';
   const release = 'codex/expense-web-rc-1214';
   const previous = 'codex/owner-work-expenses-1214';
+  const performance = 'codex/work-performance-1214';
   for (const env of ['production', 'preview', 'development', undefined]) {
-    for (const ref of [release, previous, 'main', 'codex/work-home-1214', release + '-other', undefined]) {
+    for (const ref of [release, previous, performance, 'main', 'codex/work-home-1214', release + '-other', undefined]) {
       for (const url of [live, sandbox, live + '/', sandbox + '/', '', undefined]) {
         const prodMatch = env === 'production' && ref === release && url === live;
-        const qaMatch = env === 'preview' && (ref === previous || ref === release) && url === sandbox;
+        const qaMatch = env === 'preview' && (ref === previous || ref === release || ref === performance) && url === sandbox;
         const expected = prodMatch ? live : qaMatch ? sandbox : '';
         assert.equal(expenseDiscoveryTarget(env, ref, url), expected);
         if (expected) assert.equal(ownerWorkTarget(env, ref, url), expected);
@@ -117,5 +118,7 @@ test('expense release discovery requires the exact web branch, environment and b
     }
   }
   assert.equal(isWorkPreview('preview', release), true);
+  assert.equal(isWorkPreview('preview', performance), true);
+  assert.equal(ownerWorkTarget('preview', performance, live), '');
   assert.equal(ownerWorkTarget('preview', release, live), '');
 });

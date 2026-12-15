@@ -1,3 +1,4 @@
+import { canAdoptSavedWorkDocument, replaceSavedWorkDocument } from './features/work/savedDocumentRefresh';
 import { useAccountDeletionOperatorAvailable } from './features/privacy/useAccountDeletionOperatorAvailable';
 import { AccountDeletionOperator } from './features/privacy/AccountDeletionOperator';
 import { DeletionAvailabilityNotice } from './features/privacy/DeletionAvailabilityNotice';
@@ -38,7 +39,7 @@ import { DiscoverContractorProspects } from './features/contractor-prospects/Pub
 import { MobileNavigationDialog } from './features/navigation/MobileNavigationDialog';
 import { ConnectedCustomerScheduling } from './features/calendar/ConnectedCustomerScheduling';
 import { isOpenInvoice } from './features/invoices/recordStatus';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent, ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { Analytics } from '@vercel/analytics/react';
@@ -199,11 +200,10 @@ import {
 } from './features/referrals/statusPresentation';
 import { reviewModerationStatusPresentation } from './features/reviews/statusPresentation';
 import { EmptyState } from './features/emptyStates/EmptyState';
-import { ContractorMarketingWorkspace, InternalMarketingWorkspace } from './features/marketing/MarketingWorkspace';
+import { DeferredWorkspace } from './ui/DeferredWorkspace';
 import { buildContractorMarketingOverview, buildInternalMarketingOverview } from './features/marketing/marketingDomain';
 import { CONTRACTOR_MARKETING_UI_ENABLED } from './features/marketing/contractorMarketingAvailability';
 import { marketingFacebookReturnStatus } from './features/marketing/marketingFacebookConnection';
-import { HelpStudioWorkspace } from './features/help/HelpStudioWorkspace';
 import { ContextualHelp } from './features/help/ContextualHelp';
 import { BetaFeedbackPrompt, BetaGuidePanel } from './features/help/BetaGuidePanel';
 import { FilterSummary } from './features/search/FilterSummary';
@@ -6748,6 +6748,13 @@ function mobileActionRowClass(className = '') {
 function mobileButtonClass(kind: 'primary' | 'secondary' | 'danger' = 'primary') {
   return `${buttonClass(kind)} w-full sm:w-auto`;
 }
+
+const ContractorMarketingWorkspace = lazy(() => import('./features/marketing/MarketingWorkspace')
+  .then(module => ({ default: module.ContractorMarketingWorkspace })));
+const InternalMarketingWorkspace = lazy(() => import('./features/marketing/MarketingWorkspace')
+  .then(module => ({ default: module.InternalMarketingWorkspace })));
+const HelpStudioWorkspace = lazy(() => import('./features/help/HelpStudioWorkspace')
+  .then(module => ({ default: module.HelpStudioWorkspace })));
 
 function AppContent() {
   const [{ route, query }, setRouteState] = useState(currentRoute);
@@ -23264,12 +23271,17 @@ function ContractorDashboard({
         p_payload: estimatePayload,
       });
       if (estimateError) throw estimateError;
-      const savedEstimate = (estimateData as { estimate?: Estimate } | null)?.estimate;
+      const result = estimateData as { estimate?: Estimate; idempotent?: boolean } | null;
+      const savedEstimate = result?.estimate;
       if (!savedEstimate?.id) {
         throw new Error('ServSync could not confirm the saved Estimate Draft. Retry without changing the draft.');
       }
       await completeDurableOperation(operationScope, operationKey, estimatePayload);
-      setEstimates(prev => [savedEstimate, ...prev.filter(item => item.id !== savedEstimate.id)]);
+      const useSavedSnapshot = workspace && canAdoptSavedWorkDocument('estimate', savedEstimate, {
+        id: currentEditingEstimateId, contractorId: contractor.id, replay: result?.idempotent,
+      });
+      if (useSavedSnapshot) setEstimates(prev => replaceSavedWorkDocument(prev, savedEstimate));
+      else if (!workspace) setEstimates(prev => [savedEstimate, ...prev.filter(item => item.id !== savedEstimate.id)]);
       setNotice(actionFeedbackMessage(
         currentEditingEstimateId ? 'Draft estimate updated' : 'Draft estimate saved',
         'It has not been sent to the homeowner. Open the saved estimate actions when you are ready to send or continue work.',
@@ -23293,7 +23305,11 @@ function ContractorDashboard({
       setEstimateTemplateStartNotice('');
       setEstimateHelperNotice('');
       setEstimateHelperExpanded(false);
-      if (workspace && currentEditingEstimateId) { returnToWorkspace('estimate:'+savedEstimate.id); await loadContractor(); return; }
+      if (workspace && currentEditingEstimateId) {
+        returnToWorkspace('estimate:' + savedEstimate.id);
+        if (!useSavedSnapshot) await loadContractor();
+        return;
+      }
       focusSavedEstimateRecord(savedEstimate);
       await loadContractor();
       focusSavedEstimateRecord(savedEstimate);
@@ -23400,7 +23416,8 @@ function ContractorDashboard({
         p_payload: invoicePayload,
       });
       if (invoiceError) throw invoiceError;
-      const savedInvoice = (invoiceData as { invoice?: Invoice } | null)?.invoice;
+      const result = invoiceData as { invoice?: Invoice; idempotent?: boolean } | null;
+      const savedInvoice = result?.invoice;
       if (!savedInvoice?.id) {
         throw new Error('ServSync could not confirm the saved Invoice Draft. Retry without changing the draft.');
       }
@@ -23420,7 +23437,15 @@ function ContractorDashboard({
         setInvoiceDraft(createBlankInvoiceDraft());
         setInvoiceTemplateStartNotice('');
         setEstimateGuidedBuilderActive(false);
-        if (workspace && editingInvoiceId) { returnToWorkspace('invoice:'+savedInvoice.id); await loadContractor(); return savedInvoice; }
+        if (workspace && editingInvoiceId) {
+          const useSavedSnapshot = canAdoptSavedWorkDocument('invoice', savedInvoice, {
+            id: editingInvoiceId, contractorId: contractor.id, replay: result?.idempotent,
+          });
+          if (useSavedSnapshot) setInvoices(prev => replaceSavedWorkDocument(prev, savedInvoice));
+          returnToWorkspace('invoice:' + savedInvoice.id);
+          if (!useSavedSnapshot) await loadContractor();
+          return savedInvoice;
+        }
         focusSavedInvoiceRecord(savedInvoice);
       }
       await loadContractor();
@@ -37257,11 +37282,13 @@ function ContractorDashboard({
       )}
 
       {contractorTab === 'marketing' && supabase && contractor?.id && canManageMarketing && (
-        <ContractorMarketingWorkspace
-          client={supabase}
-          contractorId={contractor.id}
-          overview={buildContractorMarketingOverview()}
-        />
+        <DeferredWorkspace>
+          <ContractorMarketingWorkspace
+            client={supabase}
+            contractorId={contractor.id}
+            overview={buildContractorMarketingOverview()}
+          />
+        </DeferredWorkspace>
       )}
 
       {contractorTab === 'beta' && (
@@ -44461,11 +44488,15 @@ function PlatformAdminDashboard({ profile, onSignOut }: { profile: Profile; onSi
       )}
 
       {adminTab === 'marketing' && (
-        <InternalMarketingWorkspace role={profile.role} overview={marketingOverview} client={supabase!} />
+        <DeferredWorkspace>
+          <InternalMarketingWorkspace role={profile.role} overview={marketingOverview} client={supabase!} />
+        </DeferredWorkspace>
       )}
 
       {adminTab === 'help_studio' && supabase && (
-        <HelpStudioWorkspace client={supabase} />
+        <DeferredWorkspace>
+          <HelpStudioWorkspace client={supabase} />
+        </DeferredWorkspace>
       )}
 
       {adminTab === 'homeowners' && (
