@@ -34,7 +34,7 @@ function stateLabel(state: LocalInvoiceDeliveryLinkMetadata['state']) {
   return 'Revoked';
 }
 
-function OneTimeLinkDialog({ url, copiedInitially, returnFocusTarget, onClose }: {
+export function OneTimeLinkDialog({ url, copiedInitially, returnFocusTarget, onClose }: {
   url: string;
   copiedInitially: boolean;
   returnFocusTarget: HTMLElement | null;

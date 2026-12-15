@@ -25,7 +25,9 @@ export function ExpensePanel({ gateway, scope, recovery, startAdding = false }: 
   const [file,setFile] = useState<File>();
   const [opened,setOpened] = useState(startAdding);
   const [revision,refresh] = useState(0);
+  const confirmation = useRef<HTMLParagraphElement>(null);
   const [message,setMessage] = useState('');
+  useEffect(() => { if (message) confirmation.current?.focus(); }, [message]);
   const [busy,setBusy] = useState(false);
   const [saving,setSaving] = useState(false);
   const [error,setError] = useState('');
@@ -86,7 +88,7 @@ export function ExpensePanel({ gateway, scope, recovery, startAdding = false }: 
       setRetry(input);
       await gateway.submit(scope, input);
       recovery?.clear(input.requestId); setRetry(null); setPending(readPending());
-      setMessage(file ? 'Expense recorded with its receipt.' : 'Expense recorded.'); setAmount(''); setVendor(''); clearPhoto(); setOpened(false);
+      setMessage(isManager ? usd(input.amountCents) + ' saved to this job' + (file ? ' with receipt.' : '.') : 'Expense submitted for this job.'); setAmount(''); setVendor(''); clearPhoto(); setOpened(false);
       submitKey.current = crypto.randomUUID(); refresh(revision+1);
     } catch(e) { setError(e instanceof Error ? e.message : 'Could not record expense.'); } finally { setBusy(false); setSaving(false); }
   }
@@ -113,7 +115,7 @@ export function ExpensePanel({ gateway, scope, recovery, startAdding = false }: 
     </div>}
     {isManager && <p className="ex-hint">*Accepted estimate subtotal before discounts and tax less recorded direct costs. Deposits and collections are separate. This excludes overhead.</p>}
     </>}
-    {message && <p role="status" className="ex-success"><Check size={16}/>{message}</p>}
+    {message && <p tabIndex={-1} ref={confirmation} role="status" className="ex-success"><Check size={16}/>{message}</p>}
     {!pending && <p role="alert" className="ex-error">{storageError}</p>}
     {pending?.current && <div role="alert" className="ex-error">
       <p><strong>A previous submission could not be confirmed for this job.</strong></p>

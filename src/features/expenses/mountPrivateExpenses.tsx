@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { TradeSectionContractorRole } from '../trade-sections/tradeSectionAvailability';
-import { AssignedJobExpenses, DurableExpenseDrawer } from './DurableExpenseDrawer';
+import { AssignedJobExpenses, DurableExpenseDrawer, PricingExpenseAction } from './DurableExpenseDrawer';
 
 export function privateExpensesEnabled(backendUrl:string|undefined) {
   const local = import.meta.env.DEV && import.meta.env.VITE_SERVSYNC_DEV_JOB_EXPENSES === 'true'
@@ -15,11 +15,11 @@ export function canManagePrivateExpenses(role:TradeSectionContractorRole) {
 export function createPrivateExpenseRenderer(client:SupabaseClient|null, workspaceId:string|undefined, userId:string, role:TradeSectionContractorRole, backendUrl:string|undefined, recoveryAliases?:readonly string[]) {
   const enabled = privateExpensesEnabled(backendUrl);
   const manager = canManagePrivateExpenses(role);
-  return (kind:'estimate'|'job'|'draft', id:string, contractorId:string, aliases = recoveryAliases) => {
+  return (kind:'estimate'|'job'|'draft', id:string, contractorId:string, aliases = recoveryAliases, overview = false) => {
     if (!enabled || !client || workspaceId !== contractorId) return null;
     const key = [userId, contractorId, role, kind, id].join(':');
     const recoveryKey = userId + ':' + contractorId;
-    if (manager) return <DurableExpenseDrawer key={key} client={client} recoveryAliases={aliases} scope={{kind,id}} recoveryKey={recoveryKey} />;
+    if (manager) return <DurableExpenseDrawer key={key} overview={overview} client={client} recoveryAliases={aliases} scope={{kind,id}} recoveryKey={recoveryKey} />;
     return kind === 'job' && role === 'field_tech'
       ? <AssignedJobExpenses key={key} client={client} id={id} recoveryKey={recoveryKey} />
       : null;
@@ -28,23 +28,75 @@ export function createPrivateExpenseRenderer(client:SupabaseClient|null, workspa
 
 // This controls discovery only. Every ledger operation independently checks enrollment.
 export function useExpenseEnrollment(client: SupabaseClient | null, backend: string | undefined, company: string | undefined, user: string) {
-  const [enrolled, setEnrolled] = useState('');
-  const key = client && company && privateExpensesEnabled(backend) ? user + ':' + company : '';
+  return { ...useExpenseDiscovery(privateExpensesEnabled(backend) ? client : null, company, user), configured: privateExpensesEnabled(backend) };
+}
+
+type Access = 'checking' | 'allowed' | 'unavailable' | 'failed';
+
+// A transport failure is recoverable. Only a positive reply for this identity
+// may mount the expense controls. Ignore stale replies after focus or sign-out.
+export function useExpenseDiscovery(client: SupabaseClient | null, company: string | undefined, user: string) {
+  const [result, setResult] = useState<{key:string; state:Access}>();
+  const [attempt, setAttempt] = useState(0);
+  const key = client && company && user ? user + ':' + company : '';
   useEffect(() => {
-    let active = true;
-    setEnrolled('');
+    setResult(undefined);
     if (!key || !client) return;
+    const api = client;
+    let pending: AbortController | undefined;
     async function refresh() {
+      pending?.abort();
+      const request = new AbortController();
+      pending = request;
+      const timer = window.setTimeout(() => request.abort(), 10000);
+      let state: Access = 'failed';
       try {
-        const response = await client!.rpc('servsync_job_expense_view', {p_kind:'access', p_id:company});
-        if (active) setEnrolled(!response.error && response.data?.kind === 'access' ? key : '');
+        const {data,error,status} = await api.rpc('servsync_job_expense_view', {p_kind:'access', p_id:company})
+          .abortSignal(request.signal);
+        if (!error && data?.kind === 'access') state = 'allowed';
+        else if (data?.kind === 'unavailable' || status === 401 || status === 403 || error?.code === '42501')
+          state = 'unavailable';
       } catch {
-        if (active) setEnrolled('');
+        // Retry here without reloading the pricing editor.
+      } finally {
+        window.clearTimeout(timer);
+        if (pending === request) setResult({key,state:request.signal.aborted ? 'failed' : state});
       }
     }
     void refresh();
     window.addEventListener('focus',refresh);
-    return () => { active = false; window.removeEventListener('focus',refresh); };
-  }, [client,company,key]);
-  return Boolean(key && enrolled === key);
+    window.addEventListener('online',refresh);
+    return () => {
+      pending?.abort();
+      pending = undefined;
+      window.removeEventListener('focus',refresh);
+      window.removeEventListener('online',refresh);
+    };
+  }, [client,company,key,attempt]);
+  const state: Access = !key ? 'unavailable' : result?.key === key ? result.state : 'checking';
+  return {state, enabled:state === 'allowed', retry:()=>setAttempt(n=>n+1)};
+}
+
+export function createPlanningExpenseRenderer(
+  access: ReturnType<typeof useExpenseEnrollment>, client: SupabaseClient | null,
+  company: string, user: string, role: TradeSectionContractorRole,
+) {
+  if (!client || !canManagePrivateExpenses(role)) return undefined;
+  return (id:string) => access.enabled
+    ? <PricingExpenseAction key={id} client={client} scope={{kind:'draft',id}} recoveryKey={user+':'+company} />
+    : expenseAccessHint(access);
+}
+
+export function expenseAccessHint(access:ReturnType<typeof useExpenseEnrollment>) {
+  if (access.state === 'unavailable') return <span role="status" className="col-span-full text-sm font-medium text-slate-700">
+    {access.configured === false ? 'Expenses are unavailable in this build.' :
+      'Expenses are unavailable for this account in this workspace. Check the business and account you’re using.'}
+  </span>;
+  if (access.state === 'checking') return <span role="status"
+    className="inline-flex min-h-11 items-center justify-center px-1 text-sm text-slate-600">Checking expense access…</span>;
+  if (access.state !== 'failed') return null;
+  return <button type="button" onClick={access.retry}
+    className="min-h-11 rounded-lg border border-blue-200 bg-white px-2 text-sm font-semibold text-blue-700">
+    Retry expense access
+  </button>;
 }

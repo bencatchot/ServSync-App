@@ -11,7 +11,7 @@ export type PricingActionsProps = {
   invoice: boolean;
   job: boolean;
   tools: DocumentTools;
-  prepare: (type: DraftIntendedOutput) => void;
+  prepare: (type: DraftIntendedOutput, saveOnly?: boolean) => void;
   service: () => Promise<InvoiceServiceAddress>;
 };
 
@@ -34,7 +34,7 @@ export function PricingActions({ actions, draft, business, logo, customer, saveC
     return () => { request.current += 1; };
   }, [draft, customer, business, actions.estimate, actions.invoice]);
 
-  async function choose(kind: DocumentKind, preview: boolean) {
+  async function choose(kind: DocumentKind, preview: boolean, saveOnly = false) {
     if (busy || !actions[kind]) return;
     if (!validation.validate(kind) || !customer) {
       closeSave();
@@ -43,7 +43,7 @@ export function PricingActions({ actions, draft, business, logo, customer, saveC
     setError('');
     if (!preview) {
       closeSave();
-      actions.prepare(kind);
+      actions.prepare(kind, saveOnly);
       return;
     }
     const token = ++request.current;
@@ -73,15 +73,15 @@ export function PricingActions({ actions, draft, business, logo, customer, saveC
     <div className="grid gap-3 sm:grid-cols-2">
       {kinds.map(kind => <div key={kind} className="grid grid-cols-2 items-center gap-2">
         <button type="button" disabled={busy} className="min-h-11 rounded-xl border border-blue-200 bg-white text-sm font-semibold text-blue-700" onClick={() => void choose(kind, true)}>Preview {kind}</button>
-        <button type="button" disabled={busy} className="min-h-11 rounded-xl bg-blue-600 px-2 text-sm font-semibold text-white" onClick={() => void choose(kind, false)}>Save {kind} draft</button>
+        <button type="button" disabled={busy} className="min-h-11 rounded-xl bg-blue-600 px-2 text-sm font-semibold text-white" onClick={() => void choose(kind, false)}>Send as {kind}</button>
       </div>)}
     </div>
     {saveChoice && <PricingSheet title="Save document" close={closeSave}>
       <div className="space-y-3 text-sm">
-        <p>Terms and document settings need a document draft. Choose which draft to keep in this job. Nothing will be sent.</p>
+        <p>To keep these payment or document settings, save an unsent document in this job. Nothing will be sent.</p>
         {problem}
         {kinds.map(kind => <button type="button" key={kind} className="min-h-11 w-full rounded-xl bg-blue-600 font-semibold text-white"
-          onClick={() => void choose(kind, false)}>Save {kind} draft</button>)}
+          onClick={() => void choose(kind, false, true)}>Save unsent {kind}</button>)}
         <button type="button" className="min-h-11 font-semibold" onClick={closeSave}>Cancel</button>
       </div>
     </PricingSheet>}
