@@ -1,3 +1,4 @@
+import { internalGuide } from './internalGuide';
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { ArrowRight, CalendarDays, CheckCircle2, Clock3, MessageSquare, ShieldCheck, Smartphone, XCircle } from 'lucide-react';
 
@@ -152,18 +153,18 @@ export function BetaFeedbackPrompt({
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <MessageSquare size={18} className="text-blue-700" />
-            <h2 className="text-sm font-bold text-slate-950">Support and beta feedback</h2>
+            <h2 className="text-sm font-bold text-slate-950">{internalGuide ? 'Support and beta feedback' : 'Support and feedback'}</h2>
           </div>
           <p className="mt-2 max-w-3xl text-sm leading-5 text-slate-500">
-            Tell us what broke, what confused you, or what would make {contractor ? 'your contractor workflow' : 'this'} easier. Please avoid including {contractor ? 'private customer' : 'sensitive home'} details unless support needs them.
+            Get help with your account or tell us how we can improve ServSync. Please avoid including {contractor ? 'private customer' : 'sensitive home'} details unless support needs them.
           </p>
           {openCount !== undefined && waitingOnYouCount !== undefined && (
             <p className="mt-2 text-xs font-semibold text-slate-600">Open support: {openCount} · Waiting on you: {waitingOnYouCount}</p>
           )}
         </div>
-        <button type="button" onClick={onOpenGuide} className={`${feedbackButtonClass} shrink-0 border-blue-200 text-blue-800`}>
+        {internalGuide && <button type="button" onClick={onOpenGuide} className={`${feedbackButtonClass} shrink-0 border-blue-200 text-blue-800`}>
           View Beta Guide
-        </button>
+        </button>}
       </div>
       <div className="mt-3 flex flex-wrap gap-2">
         <button type="button" onClick={onReportBug} className={feedbackButtonClass}>Report bug</button>

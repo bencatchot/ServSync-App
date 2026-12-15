@@ -92,7 +92,7 @@ const questions = [
   {
     question: "Is ServSync free to use?",
     answer:
-      "The core homeowner features are free. Contractor accounts are free during beta, and you don’t need a credit card. We’ll explain any future paid plans before you choose one.",
+      "Homeowner and contractor accounts are free. No credit card is required. Contractors charge separately for their services.",
   },
   {
     question: "Can I use ServSync with my existing customers?",
@@ -412,7 +412,7 @@ export default function LandingPage() {
               </SignupLink>
             </div>
             <p className="ss-beta-note">
-              <Check size={15} aria-hidden="true" /> Free during beta <span />{" "}
+              <Check size={15} aria-hidden="true" /> Free to use <span />{" "}
               No credit card required
             </p>
             <SectionLink id="how-it-works" className="ss-explore-link">
@@ -683,7 +683,7 @@ export default function LandingPage() {
                 </SignupLink>
                 <p className="ss-small-note">
                   {audience === "contractor"
-                    ? "For solo pros and small teams. Free during beta."
+                    ? "For solo pros and small teams. Free to use."
                     : "Core homeowner features are free."}
                 </p>
               </div>
@@ -790,7 +790,6 @@ export default function LandingPage() {
                 A few things to know about accounts, pricing, and how ServSync
                 works.
               </p>
-              <span className="ss-beta-badge">CURRENTLY IN BETA</span>
             </div>
             <div className="ss-faq-list">
               {questions.map((item) => (
@@ -828,7 +827,7 @@ export default function LandingPage() {
               <p>
                 Choose a homeowner or contractor account.
                 <br />
-                You can try ServSync for free during beta.
+                Create your free ServSync account.
               </p>
               <div>
                 <div className="ss-closing-buttons">
@@ -838,7 +837,7 @@ export default function LandingPage() {
                   </SignupLink>
                 </div>
                 <p className="ss-closing-note">
-                  Free during beta. No credit card required.
+                  Free to use. No credit card required.
                 </p>
               </div>
             </div>

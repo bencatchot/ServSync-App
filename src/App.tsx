@@ -195,6 +195,7 @@ import { CONTRACTOR_MARKETING_UI_ENABLED } from './features/marketing/contractor
 import { marketingFacebookReturnStatus } from './features/marketing/marketingFacebookConnection';
 import { HelpStudioWorkspace } from './features/help/HelpStudioWorkspace';
 import { ContextualHelp } from './features/help/ContextualHelp';
+import { internalGuide } from './features/help/internalGuide';
 import { BetaFeedbackPrompt, BetaGuidePanel } from './features/help/BetaGuidePanel';
 import { FilterSummary } from './features/search/FilterSummary';
 import {
@@ -632,7 +633,6 @@ import type {
   ServiceRequestUrgency,
   ReviewModerationStatus,
 } from './types';
-
 type RouteName = AppRouteName;
 const SERVSYNC_DEMO_PRESENTATION_MODE = isServSyncDemoPresentationMode();
 const contractorLogoUrl = (value: string | null | undefined) => configuredSupabasePublicStorageUrl(
@@ -5860,7 +5860,7 @@ A local homeowner requested that ${lead.business_name} be invited to join ServSy
 
 ServSync helps contractors connect with homeowners and keep service requests, estimates, jobs, invoices, and customer records organized in one place.
 
-Contractors can start with a 30-day free trial to see if ServSync is a good fit.
+Contractors can create a free ServSync account.
 
 You can learn more or create your contractor profile here:
 
@@ -5869,7 +5869,7 @@ ${signupLink}
 Thanks,
 Ben Catchot
 ServSync`,
-    textBody: `Hi ${contractorName}, this is Ben with ServSync. A local homeowner requested that ${lead.business_name} be invited to join ServSync. ServSync helps contractors connect with homeowners and keep requests, estimates, jobs, invoices, and customer records organized. Contractors can start with a 30-day free trial here: ${signupLink}`,
+    textBody: `Hi ${contractorName}, this is Ben with ServSync. A local homeowner requested that ${lead.business_name} be invited to join ServSync. ServSync helps contractors connect with homeowners and keep requests, estimates, jobs, invoices, and customer records organized. Create a free contractor account here: ${signupLink}`,
   };
 }
 
@@ -6745,10 +6745,10 @@ function isManualHomeDocumentUpload(doc: HomeDocument) {
 function manualHomeDocumentUploadError(file: File) {
   const extension = fileExtensionFromName(file.name);
   if (file.size > MANUAL_HOME_DOCUMENT_MAX_FILE_BYTES) {
-    return 'This file is over the 10 MB beta document limit. Try a smaller PDF or compressed image.';
+    return 'This file is over the 10 MB document limit. Try a smaller PDF or compressed image.';
   }
   if (!MANUAL_HOME_DOCUMENT_ALLOWED_TYPES.has(file.type) || !MANUAL_HOME_DOCUMENT_ALLOWED_EXTENSIONS.has(extension)) {
-    return 'For beta, Documents supports PDF, JPG, PNG, and WebP files.';
+    return 'Documents supports PDF, JPG, PNG, and WebP files.';
   }
   return '';
 }
@@ -6770,7 +6770,7 @@ function manualHomeDocumentRpcErrorMessage(err: unknown) {
     }
   }
   if (/servsync_prepare_manual_home_document_upload|servsync_register_manual_home_document_upload|schema cache|function/i.test(message)) {
-    return 'Beta document upload limits are not configured yet. Please try again after this update is applied.';
+    return 'Document upload limits are not configured yet. Please try again after this update is applied.';
   }
   return message;
 }
@@ -7365,7 +7365,7 @@ function useContractorEntitlements(contractorId: string | null | undefined): Con
           setState({
             entitlements: betaContractorEntitlementFallback(activeContractorId),
             loading: false,
-            error: readableError(rpcError, 'Unable to load contractor entitlements. Current beta access is preserved.'),
+            error: readableError(rpcError, 'Unable to load contractor entitlements. Current access is preserved.'),
             loadedAt: null,
             source: 'fallback',
           });
@@ -7384,7 +7384,7 @@ function useContractorEntitlements(contractorId: string | null | undefined): Con
         setState({
           entitlements: betaContractorEntitlementFallback(activeContractorId),
           loading: false,
-          error: readableError(err, 'Unable to load contractor entitlements. Current beta access is preserved.'),
+          error: readableError(err, 'Unable to load contractor entitlements. Current access is preserved.'),
           loadedAt: null,
           source: 'fallback',
         });
@@ -7406,8 +7406,8 @@ function ContractorEntitlementStatusPanel({ state }: { state: ContractorEntitlem
   return (
     <Card title="Your ServSync access" icon={<ShieldCheck size={18} />}>
       <div data-testid="contractor-entitlement-status-panel" className="space-y-2">
-        <p className="text-sm font-bold text-emerald-800">Currently free during beta</p>
-        <p className="text-sm text-slate-600">No credit card required. Any future paid plans will be explained before you choose one.</p>
+        <p className="text-sm font-bold text-emerald-800">Free contractor account</p>
+        <p className="text-sm text-slate-600">No credit card required.</p>
         {loading && <p className="text-xs text-slate-500">Refreshing account status…</p>}
         {error && <p className="text-xs text-amber-800">Account status could not refresh. Your current access is preserved.</p>}
         {readOnlyReason && <p className="rounded-xl bg-slate-50 p-3 text-sm text-slate-700">{readOnlyReason}</p>}
@@ -7453,7 +7453,7 @@ function EmailNotificationsToggle({ initialEnabled }: { initialEnabled: boolean 
   );
 }
 
-const PUBLIC_REVIEW_DISPLAY_PAUSED_COPY = 'ServSync public review display is being finalized for beta.';
+const PUBLIC_REVIEW_DISPLAY_PAUSED_COPY = 'Public reviews are currently unavailable.';
 const PUBLIC_REVIEW_DISPLAY_PAUSED_HELPER = 'Reviews from completed ServSync work are not shown publicly yet.';
 
 function PasswordResetUpdatePage({
@@ -7700,7 +7700,7 @@ function AuthPage({
                 ? 'Sign in with an existing ServSync admin account. Admin profiles are created manually.'
               : 'Organize your home, connect with local contractors, request service, and keep records together.'}
           </p>
-          {mode === 'signup' && role === 'contractor' && <p className="mt-3 rounded-xl bg-emerald-50 p-3 text-sm font-semibold text-emerald-800">Currently free during beta. No credit card required. Any future paid plans will be explained before you choose one.</p>}
+          {mode === 'signup' && role === 'contractor' && <p className="mt-3 rounded-xl bg-emerald-50 p-3 text-sm font-semibold text-emerald-800">Free contractor account. No credit card required.</p>}
           {inviteCode && (
             <p className="mt-2 rounded-xl border border-[#E1E3E7] bg-[#F7F9FC] px-3 py-2 text-sm font-medium text-[#223D67]">
               Contractor referral link detected. You can create your homeowner account without automatically sharing any private information.
@@ -9064,7 +9064,7 @@ function MissingProfile({
 }
 
 function HomeownerDashboard({ profile, onSignOut }: { profile: Profile; onSignOut: () => Promise<void> }) {
-  const [homeownerTab, setHomeownerTab] = useState<HomeownerTab>(() => storedTab(STORAGE_KEYS.homeownerTab, ['overview', 'home', 'contractors', 'requests', 'calendar', 'estimates', 'log', 'documents', 'discover', 'beta', 'trust', 'privacy', 'support'] as const, 'overview'));
+  const [homeownerTab, setHomeownerTab] = useState<HomeownerTab>(() => storedTab(STORAGE_KEYS.homeownerTab, ['overview', 'home', 'contractors', 'requests', 'calendar', 'estimates', 'log', 'documents', 'discover', ...(internalGuide ? ['beta'] as const : []), 'trust', 'privacy', 'support'] as const, 'overview'));
   const [homeownerPropertySection, setHomeownerPropertySection] = useState<HomeownerPropertySection>(() => storedTab(STORAGE_KEYS.homeownerPropertySection, ['overview', 'map', 'access', 'settings'] as const, 'overview'));
   const [homeowner, setHomeowner] = useState<HomeownerProfile | null>(null);
   const [homes, setHomes] = useState<HomeProfile[]>([]);
@@ -11153,7 +11153,7 @@ function HomeownerDashboard({ profile, onSignOut }: { profile: Profile; onSignOu
       setDocUploadNotes('');
       setDocUploadType('other');
       setDocUploadRoomId(null);
-      setNotice('Document uploaded. Beta document limits apply only to manual Documents-tab uploads.');
+      setNotice('Document uploaded. Document limits apply only to manual Documents-tab uploads.');
       await loadHomeowner();
     } catch (err) {
       if (preparedStoragePath) {
@@ -12767,11 +12767,11 @@ function HomeownerDashboard({ profile, onSignOut }: { profile: Profile; onSignOu
   const manualHomeDocumentCountFull = manualHomeDocumentAccountCount >= MANUAL_HOME_DOCUMENT_MAX_COUNT;
   const manualHomeDocumentLocalQuotaFull = manualHomeDocumentAccountFull || manualHomeDocumentHomeFull || manualHomeDocumentCountFull;
   const manualHomeDocumentUploadDisabledReason = manualHomeDocumentCountFull
-    ? 'Your beta document library has reached the 50 document limit. Delete an old manual document before uploading another.'
+    ? 'Your document library has reached the 50 document limit. Delete an old manual document before uploading another.'
     : manualHomeDocumentAccountFull
-      ? 'Your beta document storage is full. You can still use requests, estimates, invoices, Home History, and reminders.'
+      ? 'Your document storage is full. You can still use requests, estimates, invoices, Home History, and reminders.'
       : manualHomeDocumentHomeFull
-        ? 'This property has reached the 100 MB beta document limit. You can upload to another property or delete older files for this home.'
+        ? 'This property has reached the 100 MB document limit. You can upload to another property or delete older files for this home.'
         : '';
   const homeProfileFields = [
     homeDraft.nickname,
@@ -12914,7 +12914,7 @@ function HomeownerDashboard({ profile, onSignOut }: { profile: Profile; onSignOu
     log: 'Home History',
     documents: 'Documents',
     discover: 'Discover',
-    beta: 'Beta Guide',
+    beta: internalGuide ? 'Beta Guide' : 'Support',
     trust: 'Trust & Safety',
     privacy: 'Privacy & Data',
     support: 'Support',
@@ -14036,7 +14036,7 @@ function HomeownerDashboard({ profile, onSignOut }: { profile: Profile; onSignOu
             Drafts stay private to the contractor. Sent estimates and plan offers need your decision, accepted estimates wait for the contractor to create or schedule the job, and invoices are the billing step after work is ready.
           </p>
           <p className="mt-2 text-xs font-semibold leading-5 text-blue-900">
-            Payment collection happens outside ServSync during the controlled beta. ServSync can show and file eligible Invoice records, but it does not take your payment here.
+            Payment collection happens outside ServSync. ServSync can show and file eligible Invoice records, but it does not take your payment here.
           </p>
         </div>
 
@@ -16175,7 +16175,7 @@ function HomeownerDashboard({ profile, onSignOut }: { profile: Profile; onSignOu
                 <div className="rounded-2xl border border-slate-200 bg-white p-4">
                   <p className="text-sm font-bold text-slate-950">Create email invite</p>
                   <p className="mt-1 text-sm leading-6 text-slate-500">
-                    Create an invitation for a trusted person. Invitation emails are not sent yet during beta.
+                    Create an invitation for a trusted person. This invitation does not send an email.
                   </p>
                   <div className="mt-3 space-y-3">
                     <Field label="Invite email">
@@ -16209,7 +16209,7 @@ function HomeownerDashboard({ profile, onSignOut }: { profile: Profile; onSignOu
                       {savingHomeAccessInvite ? 'Creating...' : 'Create invite'}
                     </button>
                     <p className="text-xs leading-5 text-amber-700">
-                      Email delivery is not enabled yet during this beta step. ServSync will only report delivery after it is explicitly enabled later.
+                      Email delivery is unavailable for this invitation.
                     </p>
                   </div>
                 </div>
@@ -16331,7 +16331,7 @@ function HomeownerDashboard({ profile, onSignOut }: { profile: Profile; onSignOu
         { id: 'log',          label: 'Home History',      icon: <ClipboardList size={17} />, group: 'Records' },
         { id: 'documents',    label: 'Documents',         icon: <FolderOpen size={17} />, group: 'Records' },
         { id: 'discover',     label: 'Discover',          icon: <Compass size={17} />, group: 'Explore' },
-        { id: 'beta',         label: 'Beta Guide',        icon: <HelpCircle size={17} />, group: 'Help' },
+        ...(internalGuide ? [{ id: 'beta',         label: 'Beta Guide',        icon: <HelpCircle size={17} />, group: 'Help' }] : []),
         { id: 'trust',        label: 'Trust & Safety',    icon: <ShieldCheck size={17} />, group: 'Help' },
         { id: 'privacy',      label: 'Privacy & Data',    icon: <ShieldCheck size={17} />, group: 'Help' },
         { id: 'support',      label: 'Support',           icon: <MessageSquare size={17} />, badge: homeownerSupportBadgeCount, group: 'Help' },
@@ -19375,7 +19375,7 @@ function HomeownerDashboard({ profile, onSignOut }: { profile: Profile; onSignOu
       {homeownerTab === 'calendar' && (
         <Card title="My calendar" icon={<Calendar size={18} />}>
           <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-900" data-testid="homeowner-calendar-beta-boundary">
-            Calendar shows ServSync appointment details. Full Google/Outlook sync, automatic reminders, and advanced scheduling are not connected during the beta.
+            Calendar shows ServSync appointment details. Full Google/Outlook sync, automatic reminders, and advanced scheduling are not connected.
           </p>
           <CalendarView
             requests={serviceRequests}
@@ -20129,7 +20129,7 @@ function HomeownerDashboard({ profile, onSignOut }: { profile: Profile; onSignOu
             <div className="mb-4 rounded-2xl border border-slate-200 bg-white p-4">
               <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
                 <div>
-                  <p className="text-sm font-semibold text-slate-950">Beta document storage limits</p>
+                  <p className="text-sm font-semibold text-slate-950">Document storage limits</p>
                   <p className="mt-1 max-w-2xl text-xs leading-5 text-slate-500">
                     These limits apply only to files you upload from this Documents tab. Requests, estimates, invoices, Home History, and reminders keep working even if document storage is full.
                   </p>
@@ -20237,7 +20237,7 @@ function HomeownerDashboard({ profile, onSignOut }: { profile: Profile; onSignOu
                   }}
                 />
               </label>
-              <p className="mt-2 text-xs text-slate-500">PDF, JPG, PNG, and WebP files up to 10 MB during beta.</p>
+              <p className="mt-2 text-xs text-slate-500">PDF, JPG, PNG, and WebP files up to 10 MB.</p>
               <p className="mt-1 text-xs text-slate-500">ZIP files, videos, executables, archives, Word documents, and unsupported file types are blocked for manual uploads.</p>
               <p className="mt-1 text-xs leading-5 text-amber-700">
                 Private document storage. Files saved here are visible only to you and cannot be shared from this tab. You can upload, download, or delete your own home records here.
@@ -20376,7 +20376,7 @@ function HomeownerDashboard({ profile, onSignOut }: { profile: Profile; onSignOu
                 Explore participating contractors, save a private shortlist, and choose who to connect with. Browse public work and tips below.
               </p>
               <p className="mt-2 max-w-3xl text-xs font-semibold leading-5 text-slate-600">
-                Discover is limited during the private beta. Contractor coverage, rankings, response times, and lead volume are not promised.
+                Contractor coverage, rankings, response times, and lead volume are not promised.
               </p>
             </div>
             <ContractorDiscovery contractors={newContactDirectory} homeownerId={profile.id} unavailable={directoryUnavailable || !discoverBlocklist.blocked} onRetry={() => { discoverBlocklist.retry(); void loadHomeowner(); }} />
@@ -20400,7 +20400,7 @@ function HomeownerDashboard({ profile, onSignOut }: { profile: Profile; onSignOu
         </div>
       )}
 
-      {homeownerTab === 'beta' && (
+      {internalGuide && homeownerTab === 'beta' && (
         <BetaGuidePanel role="homeowner" onOpenSupport={() => openHomeownerBetaFeedback('question', 'Beta help')} />
       )}
 
@@ -28268,7 +28268,7 @@ function ContractorDashboard({
     marketing: 'Marketing',
     work: 'Work',
     financials: 'Financials',
-    beta: 'Beta Guide',
+    beta: internalGuide ? 'Beta Guide' : 'Support',
     trust: 'Trust & Safety',
     privacy: 'Privacy & Data',
     support: 'Support',
@@ -31571,7 +31571,7 @@ function ContractorDashboard({
         { id: 'invites',      label: 'Invites & Referrals', icon: <Link2 size={17} />, group: 'Growth' },
         { id: 'discover',     label: 'Discover',           icon: <Compass size={17} />, group: 'Growth' },
         ...(canManageMarketing ? [{ id: 'marketing', label: 'Marketing', icon: <Megaphone size={17} />, group: 'Growth' }] : []),
-        { id: 'beta',         label: 'Beta Guide',         icon: <HelpCircle size={17} />, group: 'Help' },
+        ...(internalGuide ? [{ id: 'beta',         label: 'Beta Guide',         icon: <HelpCircle size={17} />, group: 'Help' }] : []),
         { id: 'trust',        label: 'Trust & Safety',     icon: <ShieldCheck size={17} />, group: 'Help' },
         { id: 'privacy',      label: 'Privacy & Data',     icon: <ShieldCheck size={17} />, group: 'Help' },
         { id: 'support',      label: 'Support',            icon: <MessageSquare size={17} />, badge: contractorSupportBadgeCount, group: 'Help' },
@@ -33817,7 +33817,7 @@ function ContractorDashboard({
           ) : undefined}
         >
           <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-900" data-testid="contractor-calendar-beta-boundary">
-            Use Calendar for ServSync appointments and business events. External calendar sync, route optimization, and advanced dispatch are not available during the beta.
+            Use Calendar for ServSync appointments and business events. External calendar sync, route optimization, and advanced dispatch are not available.
           </p>
           {connectedCustomerScheduling()}
           <CalendarView
@@ -37238,7 +37238,7 @@ function ContractorDashboard({
       {contractorTab === 'discover' && (
         <div className="space-y-3">
           <p className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm leading-5 text-slate-600" data-testid="contractor-discover-beta-boundary">
-            Discover is limited during the private beta. Profile visibility does not guarantee ranking, distribution, customer responses, or lead volume.
+            Profile visibility does not guarantee ranking, distribution, customer responses, or lead volume.
           </p>
           <DiscoverFeed
             perspective="contractor"
@@ -37259,7 +37259,7 @@ function ContractorDashboard({
         />
       )}
 
-      {contractorTab === 'beta' && (
+      {internalGuide && contractorTab === 'beta' && (
         <BetaGuidePanel
           role="contractor" onOpenSupport={() => openContractorBetaFeedback('question', 'Beta help')}
           contextualHelp={supabase ? <ContextualHelp client={supabase} contextKey="contractor.drafts" contractorId={contractor?.id} label="Estimate walkthrough" /> : undefined}
@@ -37325,7 +37325,7 @@ function ContractorDashboard({
                       <div className="min-w-0">
                         {financialsWorkspace && <p className="text-xs font-bold uppercase tracking-[0.14em] text-blue-700">Financials workspace</p>}
                         {financialsWorkspace && <h2 className="mt-1 text-xl font-bold text-slate-950">Financials</h2>}
-                        <p className="mt-1 max-w-2xl text-sm leading-5 text-slate-600">{financialsWorkspace ? 'Manage Invoice drafts, billing status, and manual payment records. Payment collection happens outside ServSync during beta.' : 'Plan, estimate, perform, and document customer work.'}</p>{financialsWorkspace && supabase ? <div className="mt-3"><ContextualHelp client={supabase} contextKey="contractor.financials" contractorId={contractor?.id} label="How to deliver an invoice and record an outside payment" /></div> : null}
+                        <p className="mt-1 max-w-2xl text-sm leading-5 text-slate-600">{financialsWorkspace ? 'Manage Invoice drafts, billing status, and manual payment records. Record payments collected outside ServSync.' : 'Plan, estimate, perform, and document customer work.'}</p>{financialsWorkspace && supabase ? <div className="mt-3"><ContextualHelp client={supabase} contextKey="contractor.financials" contractorId={contractor?.id} label="How to deliver an invoice and record an outside payment" /></div> : null}
                       </div>
                       {(financialsWorkspace ? contractorFinancialsView !== 'overview' : contractorWorkView !== 'overview') && (canManageFinancialActions || !financialsWorkspace) ? <div
                         role="tablist"
@@ -44620,7 +44620,7 @@ function PlatformAdminDashboard({ profile, onSignOut }: { profile: Profile; onSi
               <div>
                 <p className="font-semibold text-white">Billing readiness</p>
                 <p className="mt-1 text-sm text-amber-100">
-                  Billing readiness is internal tracking only. Stripe billing is not active. Beta contractors remain free. Homeowners remain free and are not part of contractor billing.
+                  Billing readiness is internal tracking only. Stripe billing is not active. Contractor accounts are free. Homeowners remain free and are not part of contractor billing.
                 </p>
               </div>
               <span className="w-fit rounded-full bg-amber-900/40 px-2 py-0.5 text-xs font-semibold text-amber-200">
@@ -44628,7 +44628,7 @@ function PlatformAdminDashboard({ profile, onSignOut }: { profile: Profile; onSi
               </span>
             </div>
             <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-6">
-              <InfoBox label="Beta free" value={String(billingReadinessSummary.betaFree)} />
+              <InfoBox label="Free accounts" value={String(billingReadinessSummary.betaFree)} />
               <InfoBox label="Founder eligible" value={String(billingReadinessSummary.founderEligible)} />
               <InfoBox label="Manual review" value={String(billingReadinessSummary.manualReview)} />
               <InfoBox label="Read-only / limited / suspended" value={String(billingReadinessSummary.restricted)} />
@@ -44855,7 +44855,7 @@ function PlatformAdminDashboard({ profile, onSignOut }: { profile: Profile; onSi
                       <div>
                         <p className="text-sm font-semibold text-white">Billing readiness</p>
                         <p className="mt-1 text-xs text-slate-400">
-                          Internal tracking only. Stripe billing is not active, beta contractors remain free, and no subscription enforcement is live.
+                          Internal tracking only. Stripe billing is not active, contractor accounts are free, and no subscription enforcement is live.
                         </p>
                       </div>
                       <span className="w-fit rounded-full bg-amber-900/40 px-2 py-0.5 text-xs font-semibold text-amber-200">
@@ -44868,8 +44868,8 @@ function PlatformAdminDashboard({ profile, onSignOut }: { profile: Profile; onSi
                           <InfoBox label="Billing status" value={billing.billing_status} />
                           <InfoBox label="Access mode" value={billing.access_mode} />
                           <InfoBox label="Current plan" value={billing.current_plan} />
-                          <InfoBox label="Beta cohort" value={billing.beta_cohort || '—'} />
-                          <InfoBox label="Beta started" value={formatDateTime(billing.beta_started_at)} />
+                          <InfoBox label="Access cohort" value={billing.beta_cohort || '—'} />
+                          <InfoBox label="Access started" value={formatDateTime(billing.beta_started_at)} />
                           <InfoBox label="Founder eligible" value={billing.founder_discount_eligible ? 'Yes' : 'No'} />
                           <InfoBox label="Subscription required after" value={formatDateTime(billing.subscription_required_after)} />
                           <InfoBox label="Grace period ends" value={formatDateTime(billing.grace_period_ends_at)} />

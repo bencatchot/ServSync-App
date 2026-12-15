@@ -1,3 +1,5 @@
+import { internalGuide } from '../help/internalGuide';
+
 export type ContractorWorkspaceTab =
   | 'overview'
   | 'practice'
@@ -73,7 +75,7 @@ const CONTRACTOR_TABS: readonly ContractorWorkspaceTab[] = [
   'marketing',
   'work',
   'financials',
-  'beta',
+  ...(internalGuide ? ['beta'] as const : []),
   'trust',
   'privacy',
   'support',
