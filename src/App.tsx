@@ -1,3 +1,4 @@
+import { normalizeServiceRequestAppointmentWindows, serviceRequestsWithAppointmentWindows } from './features/requests/appointmentWindows';
 import { canAdoptSavedWorkDocument, replaceSavedWorkDocument } from './features/work/savedDocumentRefresh';
 import { useAccountDeletionOperatorAvailable } from './features/privacy/useAccountDeletionOperatorAvailable';
 import { AccountDeletionOperator } from './features/privacy/AccountDeletionOperator';
@@ -4724,12 +4725,6 @@ function buildValueAddText(rooms: InspectionRoomData[]): string {
   return `${fixedCount} item${fixedCount !== 1 ? 's were' : ' was'} corrected during this visit. These completed fixes document work performed on site and may help the homeowner track maintenance needs over time.`;
 }
 
-function normalizeServiceRequestAppointmentWindows(windows?: ServiceRequestAppointmentWindow[] | null) {
-  return (windows || [])
-    .filter(window => window.status === 'proposed')
-    .sort((a, b) => new Date(a.starts_at).getTime() - new Date(b.starts_at).getTime());
-}
-
 function activeServiceRequestAppointmentWindows(request: ServiceRequestSummary) {
   return normalizeServiceRequestAppointmentWindows(request.appointment_windows);
 }
@@ -4774,53 +4769,6 @@ function validateAppointmentWindowDraft(rows: AppointmentWindowDraftRow[]) {
 
 function activeServiceRequestCanReceiveAppointmentProposal(request: ServiceRequestSummary) {
   return !['closed', 'declined'].includes(request.status);
-}
-
-async function serviceRequestsWithAppointmentWindows(requests: ServiceRequestSummary[]) {
-  const normalizedRequests = requests.map(normalizeServiceRequestSummary);
-  const requestIds = normalizedRequests.map(request => request.id).filter(Boolean);
-  if (!supabase || requestIds.length === 0) return normalizedRequests;
-
-  const windowsRes = await supabase
-    .from('service_request_appointment_windows')
-    .select('id,request_id,starts_at,ends_at,status,proposal_batch_id,contractor_note,homeowner_response_note,created_at,accepted_at,cancelled_at')
-    .in('request_id', requestIds)
-    .eq('status', 'proposed')
-    .order('starts_at', { ascending: true });
-
-  if (windowsRes.error) throw windowsRes.error;
-
-  const windowsByRequest = new Map<string, ServiceRequestAppointmentWindow[]>();
-  ((windowsRes.data || []) as ServiceRequestAppointmentWindow[]).forEach(window => {
-    const existing = windowsByRequest.get(window.request_id) || [];
-    existing.push(window);
-    windowsByRequest.set(window.request_id, existing);
-  });
-
-  return normalizedRequests.map(request => ({
-    ...request,
-    appointment_windows: normalizeServiceRequestAppointmentWindows(windowsByRequest.get(request.id)),
-  }));
-}
-
-function normalizeServiceRequestSummary(request: ServiceRequestSummary): ServiceRequestSummary {
-  const withDefaults = {
-    ...request,
-    home_id: request.home_id ?? null,
-    home_label: request.home_label ?? '',
-    home_address: request.home_address ?? '',
-    appointment_windows: normalizeServiceRequestAppointmentWindows(request.appointment_windows),
-    review_eligible: Boolean(request.review_eligible),
-  };
-  if (!withDefaults.appointment) return withDefaults;
-  const rawAppointment = request.appointment as ServiceRequestAppointment & { proposed_by?: 'contractor' | 'homeowner' | null };
-  return {
-    ...withDefaults,
-    appointment: {
-      ...withDefaults.appointment,
-      proposed_by: rawAppointment.proposed_by ?? 'contractor',
-    },
-  };
 }
 
 function homeProfileDisplayLabel(home?: Pick<HomeProfile, 'nickname' | 'address_line1' | 'address_line2' | 'city' | 'state' | 'zip_code'> | null) {
