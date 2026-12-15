@@ -53,6 +53,7 @@ export function workRecords(
         add('legacy:' + job.id, job.name).legacy = job;
     } else add('job:' + job.id, job.name).job = job;
   }
+  const jobEstimateIds = new Set(rows.map(row => row.job?.estimate_id));
   for (const e of estimates.filter(own)) {
     const key = 'estimate:' + e.id;
     if (byId.has(key)) continue;
@@ -61,7 +62,7 @@ export function workRecords(
     const linked = e.status === 'accepted' && candidate?.job?.estimate_id === e.id ? candidate : undefined;
     const row = linked ?? add(key, e.title);
     if (linked) index(row, key);
-    else if (e.inspection_id || rows.some((r) => r.job?.estimate_id === e.id)) row.unavailable = true;
+    else if (e.inspection_id || jobEstimateIds.has(e.id)) row.unavailable = true;
     else row.unlinked = true;
     row.estimates.push(e);
   }

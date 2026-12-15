@@ -1750,7 +1750,7 @@ export function DurableDraftWorkspace({
       <button className="block min-h-11 font-bold text-blue-700" type="button" onClick={() => {
         if (delivery.retrySave && !window.confirm('Leave without confirming the final document details?')) return;
         onAdoptOutput(delivery.output,Symbol('pricing'));
-        void documentTools.reload();
+        if (!delivery.verifiedSaveOnly) void documentTools.reload();
       }}>Job overview</button>
     </section>;
   }

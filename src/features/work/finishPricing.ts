@@ -20,7 +20,7 @@ export function canDeliver(review: Review, tools: DocumentTools) {
 }
 
 type Output = Exclude<DurableDraftLoadedOutput, {type:'job'}>;
-export type DeliveryResult = { output: Output; message: string; url?: string; retrySave?: boolean };
+export type DeliveryResult = { output: Output; message: string; url?: string; retrySave?: boolean; verifiedSaveOnly?: true };
 const normalize = (value?: string | null) => value?.trim() || '';
 function subjectMatches(doc: Estimate | Invoice, request: Consent) {
   const d = request.draft;
@@ -103,7 +103,7 @@ export async function finishPricing(client: SupabaseClient, output: Output, requ
   };
   const readDraft = async () => {
     const table = invoice ? 'invoices' : 'estimates';
-    const fields = invoice ? '*,line_items:invoice_line_items(*)' : '*,line_items:estimate_line_items(*),payment_schedule_items:estimate_payment_schedule_items(*)';
+    const fields = invoice ? '*,line_items:invoice_line_items(*),backlog_items:invoice_backlog_items(*)' : '*,line_items:estimate_line_items(*),payment_schedule_items:estimate_payment_schedule_items(*)';
     const { data, error } = await client.from(table).select(fields).eq('contractor_id',request.company).eq('id',id).single();
     if (error || !data) throw new Error();
     return data as unknown as Estimate | Invoice;
@@ -130,7 +130,7 @@ export async function finishPricing(client: SupabaseClient, output: Output, requ
   } catch {
     return {output, retrySave:true, message:'The document exists, but its final details could not be confirmed. Nothing was sent. Retry saving this same document.'};
   }
-  if (request.saveOnly || method === 'save') return {output:saved, message:'Document saved in this job. Nothing was sent.'};
+  if (request.saveOnly || method === 'save') return {output:saved, message:'Document saved in this job. Nothing was sent.', verifiedSaveOnly:true};
   if (!canDeliver(request, tools) || !current() || (method === 'portal') !== (draft.subject_type === 'connected')) return {...stop,output:saved};
   try {
     if (method === 'portal' && record.homeowner_user_id) {

@@ -101,6 +101,7 @@ test('confirm and recover the saved draft without any issue or delivery RPC', as
   for (const current of [true,false,true]) {
     const result = await finishPricing(client,output,request,tools,()=>current);
     if (current) assert.match(result.message,/Nothing was sent/);
+    assert.equal(Boolean(result.verifiedSaveOnly), current);
   }
   assert.deepEqual(calls,[]);
 });
