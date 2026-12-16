@@ -21,8 +21,8 @@ test("hero assets load and both audience links open the existing signup screens"
     )
     .toBeGreaterThan(0);
   for (const [label, role] of [
-    ["I’m a homeowner", "homeowner"],
-    ["I’m a contractor", "contractor"],
+    ["Homeowner signup", "homeowner"],
+    ["Contractor signup", "contractor"],
   ]) {
     await page.getByRole("link", { name: label, exact: true }).first().click();
     await expect(page).toHaveURL(new RegExp(`#/${role}\\?mode=signup$`));
@@ -212,19 +212,14 @@ test("section navigation stays on the landing page and moves focus to the destin
   await expect(page).not.toHaveURL(/#questions/);
 });
 
-test("mobile menu supports navigation, Escape, and both sign-in routes", async ({
+test("mobile menu supports navigation and Escape with Log in visible outside it", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: "Open menu" }).click();
   const menu = page.getByRole("navigation", { name: "Mobile navigation" });
   await expect(menu).toBeVisible();
-  await expect(
-    menu.getByRole("link", { name: "Homeowner sign in" }),
-  ).toHaveAttribute("href", "#/homeowner");
-  await expect(
-    menu.getByRole("link", { name: "Contractor sign in" }),
-  ).toHaveAttribute("href", "#/contractor");
+  await expect(page.locator("header").getByRole("link", { name: "Log in" })).toBeInViewport();
   await menu.getByRole("link", { name: "FAQs" }).press("Escape");
   await expect(menu).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Open menu" })).toBeFocused();
@@ -275,22 +270,12 @@ test("all legal links keep their existing routes", async ({ page }) => {
   }
 });
 
-test("desktop sign-in offers both roles without changing authentication", async ({
-  page,
-}) => {
-  const menu = page.locator(".ss-signin-menu");
-  await menu.locator("summary").click();
-  await expect(
-    menu.getByRole("link", { name: "Homeowner", exact: true }),
-  ).toBeVisible();
-  await expect(
-    menu.getByRole("link", { name: "Homeowner", exact: true }),
-  ).toHaveAttribute("href", "#/homeowner");
-  await expect(
-    menu.getByRole("link", { name: "Contractor", exact: true }),
-  ).toHaveAttribute("href", "#/contractor");
-  await menu.locator("summary").press("Escape");
-  await expect(menu).not.toHaveAttribute("open", "");
+test("header and footer have one direct login each", async ({ page }) => {
+  for (const area of ["header", "footer"]) {
+    const login = page.locator(area).getByRole("link", { name: "Log in", exact: true });
+    await expect(login).toHaveCount(1);
+    await expect(login).toHaveAttribute("href", "#/home?mode=signin");
+  }
 });
 
 test("bottom-of-page signup starts at the top of the existing auth screen", async ({
@@ -298,7 +283,7 @@ test("bottom-of-page signup starts at the top of the existing auth screen", asyn
 }) => {
   await page
     .locator("#get-started")
-    .getByRole("link", { name: "I’m a homeowner", exact: true })
+    .getByRole("link", { name: "Homeowner signup", exact: true })
     .click();
   await expect(page).toHaveURL(/#\/homeowner\?mode=signup$/);
   await expect(

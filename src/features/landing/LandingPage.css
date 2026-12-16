@@ -142,6 +142,12 @@
   align-items: center;
 }
 .ss-signin {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 48px;
+  white-space: nowrap;
   font-size: 0.875rem;
   font-weight: 700;
 }
@@ -1289,9 +1295,6 @@
     width: 68px;
     height: 68px;
   }
-  .ss-header-actions .ss-signin {
-    display: none;
-  }
   .ss-header-actions .ss-button {
     font-size: 0.6875rem;
     min-height: 39px;
@@ -1807,49 +1810,7 @@
 .ss-photo-caption {
   font-size: 0.625rem;
 }
-.ss-signin-menu {
-  position: relative;
-}
-.ss-signin-menu summary {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 0.875rem;
-  font-weight: 700;
-  cursor: pointer;
-  list-style: none;
-  padding-block: 10px;
-}
-.ss-signin-menu summary::-webkit-details-marker {
-  display: none;
-}
-.ss-signin-menu > div {
-  position: absolute;
-  top: 100%;
-  right: 0;
-  width: 190px;
-  padding: 7px;
-  background: white;
-  border: 1px solid var(--ss-line);
-  border-radius: 9px;
-  box-shadow: 0 12px 30px #09244317;
-}
-.ss-signin-menu > div > a {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px;
-  border-radius: 5px;
-  font-size: 0.875rem;
-}
-.ss-signin-menu > div > a:hover {
-  background: #edf4ff;
-  color: var(--ss-blue);
-}
 @media (max-width: 699px) {
-  .ss-signin-menu {
-    display: none;
-  }
   .ss-promise-strip span {
     font-size: 0.6875rem;
   }
@@ -1881,11 +1842,15 @@
   flex-wrap: wrap;
 }
 @media (max-width: 699px) {
-  .ss-header-actions {
+  .ss-header-inner {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+  .ss-header-actions .ss-button {
     display: none;
   }
-  .ss-menu-toggle {
-    margin-left: auto;
+  .ss-signin {
+    color: var(--ss-blue);
   }
   .ss-hero,
   .ss-journey-panel,
