@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { LockKeyhole, Plus } from 'lucide-react';
+import type { WorkRecord } from '../work/workRecords';
+import { JobCloseoutPreview } from './JobCloseoutPreview';
 import { ExpensePanel } from './ExpensePanel';
 import { expenseRpc, type ExpenseTech } from './durableGateway';
 import type { ExpenseGateway, LedgerView, Scope } from './ledger';
@@ -84,22 +86,30 @@ function OpenExpenseDrawer({client,scope,close,recoveryKey,recoveryAliases,start
   </div>;
 }
 
-export function DurableExpenseDrawer({client,scope,recoveryKey,recoveryAliases,initiallyOpen=false,overview=false}:DrawerProps & {initiallyOpen?:boolean;overview?:boolean}) {
+export function DurableExpenseDrawer({client,scope,recoveryKey,recoveryAliases,initiallyOpen=false,overview=false,closeout}:DrawerProps & {initiallyOpen?:boolean;overview?:boolean;closeout?:WorkRecord}) {
   const [open,setOpen]=useState(initiallyOpen);
   const [adding,setAdding]=useState(false);
   const addTrigger=useRef<HTMLButtonElement>(null);
   const trigger=useRef<HTMLButtonElement>(null);
   const [count, setCount] = useState<string>();
+  const [closeoutCosts, setCloseoutCosts] = useState<number|null>(null);
+  const showCloseout = Boolean(closeout);
   useEffect(() => {
     if (!overview || open) return;
     let active = true;
     setCount(undefined);
     void expenseRpc(client,{kind:scope.kind,id:scope.id}).read().then(view => {
-      if (active && view.kind === 'manage') setCount(view.entries.length === 25 ? '25+' : String(view.entries.length));
-    }).catch(() => { /* The full drawer can retry. Never present failure as zero. */ });
+      if (active && view.kind === 'manage') {
+        setCount(view.entries.length === 25 ? '25+' : String(view.entries.length));
+        if (showCloseout) setCloseoutCosts(view.costsCents);
+      } else if (active) setCloseoutCosts(null);
+    }).catch(() => { if (active) setCloseoutCosts(null); });
     return () => { active = false; };
-  }, [client,open,overview,scope.id,scope.kind]);
+  }, [client,open,overview,scope.id,scope.kind,showCloseout]);
   return <div className={overview ? 'ex-embedded rounded-2xl border border-slate-200 bg-white p-4 shadow-sm' : 'ex-embedded'}>
+    {closeout && closeoutCosts !== null && <div hidden={open}>
+      <JobCloseoutPreview row={closeout} recordedCosts={closeoutCosts} />
+    </div>}
     {overview && !open && <div className="mb-2 flex items-center gap-2">
       <h3 className="text-lg font-bold text-slate-950">Expenses{count !== undefined && ' (' + count + ')'}</h3>
       <span className="text-sm text-slate-600">Private to this job</span>

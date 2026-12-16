@@ -413,7 +413,7 @@ export function JobWorkspace(p: Props) {
             }}>Reopen job</button>}
         </div>}
       </div>
-      {scope && (p.renderExpenses(scope.kind, scope.id, p.contractor.id, row.aliases, true) ?? p.expenseHint)}
+      {scope && (p.renderExpenses(scope.kind, scope.id, p.contractor.id, row.aliases, true, row.unavailable ? undefined : row) ?? p.expenseHint)}
       {summary && <section className={card + ' space-y-2'} aria-label="Approved pricing">
         <h3 className="font-bold">Approved estimate · {formatMoney(estimate.total_cents)}</h3>
         <p className="text-sm text-slate-600">Approval applies to this estimate. Invoice edits leave it unchanged.</p>
