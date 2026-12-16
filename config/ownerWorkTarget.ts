@@ -7,13 +7,18 @@ const expenseBranch = 'codex/owner-work-expenses-1214';
 // The release source must be built separately for each environment.
 // This selects the discovery RPC only. Enrollment and roles remain server-side.
 const expenseRelease = 'codex/expense-web-rc-1214';
+const ownerPlanPreview = 'codex/servsync-job-closeout-save-20261216';
+
+export function isOwnerPlanPreview(environment?:string, branch?:string) {
+  return environment === 'preview' && branch === ownerPlanPreview;
+}
 
 export function isWorkPreview(environment?: string, branch?: string) {
-  return environment === 'preview' && (branch === 'codex/core-web-pilot-1213' || branch === 'codex/work-home-1214' || branch === expenseBranch || branch === expenseRelease);
+  return environment === 'preview' && (branch === 'codex/core-web-pilot-1213' || branch === 'codex/work-home-1214' || branch === expenseBranch || branch === expenseRelease || branch === ownerPlanPreview);
 }
 
 export function expensePreviewEnabled(environment?: string, branch?: string, backend?: string) {
-  return environment === 'preview' && (branch === expenseBranch || branch === expenseRelease) && backend === sandbox;
+  return environment === 'preview' && (branch === expenseBranch || branch === expenseRelease || branch === ownerPlanPreview) && backend === sandbox;
 }
 
 export function expenseDiscoveryTarget(environment?: string, branch?: string, backend?: string) {

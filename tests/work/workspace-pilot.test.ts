@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { expenseDiscoveryTarget, expensePreviewEnabled, isWorkPreview, ownerWorkTarget } from '../../config/ownerWorkTarget';
+import { expenseDiscoveryTarget, expensePreviewEnabled, isOwnerPlanPreview, isWorkPreview, ownerWorkTarget } from '../../config/ownerWorkTarget';
 import test from 'node:test';
 import { canOpenOwnerWorkspace, ownerWorkLanding, ownerWorkspaceMode } from '../../src/features/work/workspacePilot';
 import { contractorEstimateAddress } from '../../src/features/invoices/invoicePdfAddress';
@@ -118,4 +118,18 @@ test('expense release discovery requires the exact web branch, environment and b
   }
   assert.equal(isWorkPreview('preview', release), true);
   assert.equal(ownerWorkTarget('preview', release, live), '');
+});
+
+test('only the exact owner-plan review branch can opt in to Sandbox Work and expense discovery', () => {
+  const branch = 'codex/servsync-job-closeout-save-20261216';
+  const sandbox = 'https://zpzdkoaubyjtsomccxya.supabase.co';
+  assert.equal(isOwnerPlanPreview('preview', branch), true);
+  assert.equal(ownerWorkTarget('preview', branch, sandbox), sandbox);
+  assert.equal(expenseDiscoveryTarget('preview', branch, sandbox), sandbox);
+  assert.equal(isOwnerPlanPreview('production', branch), false);
+  assert.equal(isOwnerPlanPreview('preview', 'main'), false);
+  for (const wrong of [undefined, 'https://uqgtheclhxqlnjpfmheq.supabase.co', 'https://bdytwgejqnlblhrnqxkp.supabase.co']) {
+    assert.equal(ownerWorkTarget('preview', branch, wrong), '');
+    assert.equal(expenseDiscoveryTarget('preview', branch, wrong), '');
+  }
 });
