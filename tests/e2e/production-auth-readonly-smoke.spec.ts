@@ -238,27 +238,28 @@ test.describe('production authenticated read-only smoke', () => {
 
       await openSidebarTab(page, /^Work\b/i);
       await expectActiveHeading(page, /^Work$/i);
-      await expect(main.getByTestId('contractor-jobs-at-a-glance')).toBeVisible();
-      await expect(main.getByTestId('contractor-work-start-draft')).toBeVisible();
-      const workHelp = main.getByTestId('contextual-help-contractor.work');
-      await expect(workHelp).toBeVisible({ timeout: 30_000 });
-      await workHelp.click();
-      const workWalkthrough = page.getByRole('dialog', { name: /How to complete work and save the service record/i });
-      await expect(workWalkthrough).toBeVisible();
-      await expect(workWalkthrough.locator('video[aria-label="How to complete work and save the service record"]')).toHaveAttribute('src', /^https:\/\//, { timeout: 30_000 });
-      await expect(workWalkthrough.locator('track[kind="captions"]')).toHaveAttribute('src', /^blob:https:\/\/servsync\.app\//);
-      await workWalkthrough.getByText('Read transcript', { exact: true }).click();
-      await expect(workWalkthrough.getByText(/When a customer accepts an Estimate, open it and select Create Job/i)).toBeVisible();
-      await workWalkthrough.getByRole('button', { name: /Close walkthrough/i }).click();
+      const jobs = main.getByTestId('job-workspace-list');
+      await expect(jobs).toBeVisible();
+      await expect(jobs.getByRole('heading', { name: 'Jobs', exact: true })).toBeVisible();
+      await expect(jobs.getByRole('searchbox', { name: 'Search jobs' })).toBeVisible();
+      const newJob = jobs.getByRole('button', { name: 'New Job', exact: true });
+      await newJob.click();
 
-      await main.getByRole('button', { name: /^Drafts\b/i }).first().click();
-      const estimateHelp = main.getByTestId('contextual-help-contractor.drafts');
-      await expect(estimateHelp).toBeVisible({ timeout: 30_000 });
-      await estimateHelp.click();
-      const walkthrough = page.getByRole('dialog', { name: /How to create an estimate/i });
-      await expect(walkthrough).toBeVisible();
-      await expect(walkthrough.locator('video[aria-label="How to create an estimate"]')).toHaveAttribute('src', /^https:\/\//, { timeout: 30_000 });
-      await walkthrough.getByRole('button', { name: /Close walkthrough/i }).click();
+      // Stay on the empty form. Creating a job would write to Production.
+      const form = main.getByTestId('new-job-start');
+      await expect(form).toBeVisible();
+      const customer = form.getByRole('combobox', { name: /^Customer\b/i });
+      const title = form.getByRole('textbox', { name: /^Job title\b/i });
+      await expect(customer).toBeVisible();
+      await expect(customer).toBeEditable();
+      await expect(title).toBeVisible();
+      await expect(title).toBeEditable();
+      await expect(form.getByRole('button', { name: 'Create job', exact: true })).toBeVisible();
+      const cancel = form.getByRole('button', { name: 'Cancel', exact: true });
+      await expect(cancel).toHaveAttribute('type', 'button');
+      await cancel.click();
+      await expect(form).toBeHidden();
+      await expect(newJob).toBeVisible();
 
       await openSidebarTab(page, /^Financials\b/i);
       await expectActiveHeading(page, /^Financials$/i);
