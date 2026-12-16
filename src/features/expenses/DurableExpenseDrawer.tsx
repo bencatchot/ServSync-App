@@ -108,7 +108,7 @@ export function DurableExpenseDrawer({client,scope,recoveryKey,recoveryAliases,i
   }, [client,open,overview,scope.id,scope.kind,showCloseout]);
   return <div className={overview ? 'ex-embedded rounded-2xl border border-slate-200 bg-white p-4 shadow-sm' : 'ex-embedded'}>
     {closeout && closeoutCosts !== null && <div hidden={open}>
-      <JobCloseoutPreview row={closeout} recordedCosts={closeoutCosts} />
+      <JobCloseoutPreview row={closeout} recordedCosts={closeoutCosts} client={client} scope={scope} />
     </div>}
     {overview && !open && <div className="mb-2 flex items-center gap-2">
       <h3 className="text-lg font-bold text-slate-950">Expenses{count !== undefined && ' (' + count + ')'}</h3>

@@ -10,8 +10,10 @@ export function privateExpensesEnabled(backendUrl:string|undefined) {
   const target = import.meta.env.VITE_SERVSYNC_EXPENSE_TARGET;
   return local || Boolean(target && backendUrl === target);
 }
-export function jobCloseoutPreviewEnabled() {
-  return import.meta.env.VITE_SERVSYNC_JOB_CLOSEOUT_PREVIEW === 'true';
+export function jobCloseoutPreviewEnabled(backendUrl?:string) {
+  return import.meta.env.VITE_SERVSYNC_JOB_CLOSEOUT_PREVIEW === 'true' && (
+    backendUrl === 'https://zpzdkoaubyjtsomccxya.supabase.co' ||
+    (import.meta.env.DEV && /^http:\/\/(?:127\.0\.0\.1|localhost):\d+\/?$/.test(backendUrl ?? '')));
 }
 export function canManagePrivateExpenses(role:TradeSectionContractorRole) {
   return role==='owner'||role==='admin'||role==='office';
@@ -24,7 +26,7 @@ export function createPrivateExpenseRenderer(client:SupabaseClient|null, workspa
     const key = [userId, contractorId, role, kind, id].join(':');
     const recoveryKey = userId + ':' + contractorId;
     if (manager) return <DurableExpenseDrawer key={key} overview={overview} client={client} recoveryAliases={aliases} closeout={overview && role === 'owner' &&
-      jobCloseoutPreviewEnabled() ? closeout : undefined} scope={{kind,id}} recoveryKey={recoveryKey} />;
+      jobCloseoutPreviewEnabled(backendUrl) ? closeout : undefined} scope={{kind,id}} recoveryKey={recoveryKey} />;
     return kind === 'job' && role === 'field_tech'
       ? <AssignedJobExpenses key={key} client={client} id={id} recoveryKey={recoveryKey} />
       : null;
