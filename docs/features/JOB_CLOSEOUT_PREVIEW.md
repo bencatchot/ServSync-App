@@ -1,5 +1,22 @@
-# Owner job closeout (Sandbox)
-Work → open a job → Line items → Job closeout keeps the pre-tax estimate, gross recorded invoice payments, incurred expenses, and planned cost separate. Save private plan keeps materials, hours, and internal hourly cost on the verified job chain. A new plan uses the unique linked draft, accepted estimate, or job; existing exact aliases keep the same plan through conversion. Ambiguous or broken links fail closed. An unsent estimate is labeled as such; no customer billing rate is used as internal cost.
+# Job costs and completion (Sandbox)
+
+## Owner review
+
+Work → New Job → choose the customer and property and enter a title. Once saved, **Job costs & profit** appears with the line tools, even with zero expenses. All three cost inputs are required for a private plan. Enter zero for none. Business cost per hour is the internal labor cost. Saving estimated costs does not record an expense. The projection subtracts estimated materials and labor from priced work before tax or from the identified estimate. Unpriced work has no projected profit.
+
+Use **Start field work** with a work item when ready. A private plan alone has no completion state. Estimates use the accepted-estimate conversion path. Document-only settings need an explicit unsent save, and checklists still require their field workflow. Eligible saved service jobs and verified direct-invoice jobs have a separate **Close job** action. Use Job details for unsaved local field changes. Closing never requires sending an invoice or marking a payment. Open tasks keep their existing completion check. Scheduled billing stays separate.
+
+**Close job** opens a review. **Add expense** switches the same dialog to the existing private expense entry. A confirmed save returns to refreshed costs. **Cancel** leaves the job open and keeps any expense already saved. **Confirm close** uses the existing job lifecycle or direct-job revision check. The saved service path checks company, job, status, timestamp and report state, and updates completion fields only. Visit and work-item synchronization still run. Only the owner sees this cost breakdown. The existing owner-only workspace gate and other roles’ existing paths are unchanged.
+
+| Previous saved page | Reopened service job | Separate example after adding an expense |
+| --- | --- | --- |
+| ![Previous disclosure](job-page/before-costs.png) | ![Adjacent cost and close controls](job-page/reopened.png) | ![Review with balance outstanding](job-page/review-phone.png) |
+
+[Phone estimate inputs](job-page/costs-phone.png) · [Desktop estimate inputs](job-page/costs-desktop.png) · [Desktop review](job-page/review-desktop.png)
+
+Local WebKit with fictional data and a simulated client verified both widths. A $120 working price less $15 materials and 1.5 hours at $30 gave $60 projected gross profit. Separately, a lost response and same-ID retry recorded $32.34 once, bringing expenses to $512.34. Against $2,500 billed and $1,000 collected, the review showed $1,987.66 billed margin to date and $487.66 collections less costs. The partly paid invoice remained unchanged. A separate direct invoice exercised a stale revision, explicit refresh, close and reopen. The mobile and desktop captures use local components, fictional responses and no external delivery. No authenticated hosted completion or device run was performed.
+
+A new plan uses the unique linked draft, accepted estimate, or job; existing exact aliases keep the same plan through conversion. Ambiguous or broken links fail closed. An unsent estimate is labeled as such; no customer billing rate is used as internal cost.
 
 Only the active contractor owner can read or save a plan. The server checks contractor profile role, exact current workspace ownership, authorized work scope, and active expense enrollment. No direct table access or new access for the office, platform admin, homeowner, technician, anonymous or service role. Private planned amounts never change receipts, estimates, invoices, customer views or PDFs; no data is written to browser storage. Missing or ambiguous collection or sales-tax data is not treated as profit. A stale revision cannot overwrite another change; repeating the exact same request does not create a new revision.
 
@@ -14,7 +31,7 @@ Work → New Job opens Scope & Pricing directly. Pick or add the customer and en
 
 The first-save captures are 390 × 844 and 1280 × 960 WebKit viewports at scroll origin. The test asserts identical document coordinates and widths for the toolbar, Preview, business banner, customer, Rental, title, scope and line items before and after the response and on reopen. It clicks Work's real New Job control and uses the app's editor frame, composer, save handler, request mapper and response reconciliation with an in-memory fictional RPC. Network requests outside the local origin are blocked. No authenticated hosted session or physical device was used.
 
-After starting field work, the saved job keeps the same header and section order. Add expense stays with the line item tools. The owner can expand Job closeout even with zero expenses. Save private plan remains separate. Job details opens the field controls. Completing a simple service job in the workspace returns to that job without starting an invoice or recording payment. Direct invoices retain their separate Close job action. Review partial invoice opens the existing completed-item selection when prior billing can be reconciled and there is no payment schedule. Explicit invoice creation makes an unsent draft. Customer response still requires the homeowner or an authorized secure recipient. Contractor-recorded verbal approval needs a distinct supported operation.
+After starting field work, the saved job keeps the same header and section order. Add expense stays with the line item tools. The owner can expand Job costs & profit even with zero expenses. Save estimated costs remains separate. Job details opens the field controls. Completing a simple service job in the workspace returns to that job without starting an invoice or recording payment. Direct invoices retain their separate Close job action. Review partial invoice opens the existing completed-item selection when prior billing can be reconciled and there is no payment schedule. Explicit invoice creation makes an unsent draft. Customer response still requires the homeowner or an authorized secure recipient. Contractor-recorded verbal approval needs a distinct supported operation.
 
 | Before at 4a3f31b | Editable plan | Saved field job | Reopened in progress | Completed |
 | --- | --- | --- | --- | --- |

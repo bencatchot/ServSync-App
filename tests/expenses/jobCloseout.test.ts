@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Estimate, Invoice } from '../../src/types';
-import { compareJobCloseout, hundredths, jobCloseoutFacts } from '../../src/features/expenses/jobCloseout';
+import { billingToDate, compareJobCloseout, hundredths, jobCloseoutFacts } from '../../src/features/expenses/jobCloseout';
 
 const quote = { status: 'accepted', subtotal_cents: 250000, line_items: [{ unit_price_cents: 250000 }] } as Estimate;
 const invoice = (id: string, status: Invoice['status'], paid: number, tax = 0): Invoice => ({
@@ -54,4 +54,14 @@ test('separately issued deposit and progress payments sum once; accepted quote w
   });
   assert.equal(facts.collected,125000);
   assert.equal(facts.quote,250000);
+});
+
+test('issued pre-tax margin uses distinct invoices, excluding drafts and voids; incomplete evidence remains unknown',()=>{
+  const part={...invoice('part','paid',20000),subtotal_cents:20000,total_cents:20000,discount_cents:0,line_items:quote.line_items};
+  const final={...invoice('final','sent',0,5000),subtotal_cents:85000,discount_cents:5000,total_cents:85000,line_items:quote.line_items};
+  assert.deepEqual(billingToDate({invoices:[part,part,final,invoice('v','void',0),invoice('d','draft',0)]}),
+    {issued:true,billed:100000,unpaid:true,unsent:true});
+  for(const invoices of [[],[invoice('d','draft',0)],[part,{...part,status:'void' as const}],[{...final,line_items:[]}],
+    [final,{...final,total_cents:1}],[{...part,discount_cents:-1}],[{...part,subtotal_cents:0}]])
+    assert.equal(billingToDate({invoices}).billed,null);
 });

@@ -1,3 +1,5 @@
+import { JobClosing, type CloseAction } from '../expenses/JobClosing';
+import { inspectionCanSaveProgress, inspectionIsClosedJob } from '../jobs/status';
 import { savedJobContent } from './savedJobContent';
 import { documentBar, documentCanvas, JobDocumentBanner, lineSection, lineTools, SavedJobLines } from './JobDocument';
 import { JobDocumentActions, type JobDocumentControls } from './JobDocumentActions';
@@ -62,6 +64,9 @@ type Props = {
   tools: Pick<ContractorWorkDashboardProps, 'canUseTemplates' | 'canViewPriceBook' | 'canUseServicePlans'
     | 'onOpenTemplates' | 'onOpenCustomPricing' | 'onOpenServicePlans'>;
   documents?: JobDocumentControls;
+  closeJob?: (job: Inspection) => Promise<void>;
+  localDraftId?: string;
+  closingBusy?: boolean;
   reopen?: (job: Inspection) => Promise<void>;
   resume: (target: DurableDraftOpenTarget) => void;
   openJob: (job: Inspection) => void;
@@ -321,8 +326,23 @@ export function JobWorkspace(p: Props) {
       ? () => p.resume({ kind: 'legacy', inspectionId: legacy.id })
       : null;
   const content = !p.editing && manager ? savedJobContent(row, p.items[job?.id ?? ''] ?? []) : null;
-  const expenses = scope && (p.renderExpenses(scope.kind, scope.id, p.contractor.id, row.aliases, true,
-    row.unavailable ? undefined : row) ?? p.expenseHint);
+  const openFieldJob = job && !row.unavailable && !p.editing && inspectionCanSaveProgress(job);
+  const pendingItems = job && p.items[job.id]?.some(item=>item.completion_status==='open');
+  const closeField = p.closeJob;
+  const closing:CloseAction|undefined = decision && !decision.closed && direct.data?.can_change
+    ? {title:row.title,busy:direct.saving || p.busy,confirm:()=>direct.change(decision)}
+    : job && openFieldJob && closeField && isSimpleServiceJob(job) && job.contractor_id===contractor.id &&
+      !job.report_storage_path && job.updated_at && job.job_status && job.id!==p.localDraftId
+      ? {title:row.title,busy:Boolean(p.busy || p.closingBusy),confirm:()=>closeField(job),
+        warning:[pendingItems && 'Some work items are open. Check Job details before closing.',
+          Boolean(estimate?.payment_schedule_items?.length) && 'Review scheduled billing separately.'].filter(Boolean).join(' ')}
+      : undefined;
+  const managedTools = scope && p.renderExpenses(scope.kind, scope.id, p.contractor.id, row.aliases, true,
+    row.unavailable ? undefined : row,closing);
+  const expenses = managedTools || ((scope && p.expenseHint) || closing ? <>
+    {scope && p.expenseHint}
+    {closing && <JobClosing key={row.key} action={closing}/>}
+  </> : null);
   const hasDocuments = estimates.length + invoices.length > 0;
   return (
     <section className="pricing-editor min-w-0 space-y-3" data-testid="job-workspace-overview">
@@ -382,14 +402,21 @@ export function JobWorkspace(p: Props) {
               {content && !content.lines.length && <p className="mt-2 text-sm text-slate-600">No line items to display.</p>}
             </div>
           </section> : null}
+        {openFieldJob && !closing && closeField && <p className="text-sm font-medium text-slate-700">
+          {job && isSimpleServiceJob(job) ? 'Review saved work in Job details to close this job.' : 'Finish the checklist and report in Job details to complete this job.'}
+        </p>}
+        {job && inspectionIsClosedJob(job) && job.job_status==='completed' && <p className="text-sm font-semibold text-emerald-800">Job closed · Billing is separate</p>}
+        {!job && estimate && !row.unavailable && !legacy && <p className="text-sm text-slate-700">
+          To close this work, start field work from the accepted estimate. No invoice is required.
+        </p>}
         {directInvoice(row) && <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t pt-3">
           {decision ? <>
             <span role="status" className="text-sm font-bold">{decision.closed?'Job closed':'Job open'}</span>
-            {direct.data?.can_change && <button type="button" className={secondary} disabled={direct.saving || p.busy}
+            {decision.closed && direct.data?.can_change && <button type="button" className={secondary} disabled={direct.saving || p.busy}
               onClick={()=>{
-                if (window.confirm((decision.closed?'Reopen':'Close') + ' this job? Invoice, payment and expense records will stay unchanged.'))
+                if (window.confirm('Reopen this job? Invoice, payment and expense records will stay unchanged.'))
                   void direct.change(decision);
-              }}>{direct.saving?'Saving…':decision.closed?'Reopen job':'Close job'}</button>}
+              }}>{direct.saving?'Saving…':'Reopen job'}</button>}
           </> : direct.failed || direct.data ? <>
             <span role="status" className="text-sm">Job status unavailable.</span>
             <button type="button" className={secondary} onClick={direct.refresh}>Refresh status</button>

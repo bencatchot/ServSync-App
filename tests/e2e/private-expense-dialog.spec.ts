@@ -191,8 +191,9 @@ test('Work → job closeout saves and reopens a private owner plan without expos
       total_cents:250000, subtotal_cents:250000, line_items:[{ id:'line-fixture', unit_price_cents:250000 }] };
     const invoice = { id:'progress-fixture', contractor_id:company, title:'Progress invoice', estimate_id:estimate.id,
       invoice_number:'F-01', invoice_type:'progress', status:'partially_paid', total_cents:250000,
-      amount_paid_cents:100000, tax_cents:0, discount_cents:0 };
-    let role:'owner'|'office' = 'owner';
+      amount_paid_cents:100000, tax_cents:0, discount_cents:0,subtotal_cents:250000,line_items:estimate.line_items };
+    let role:'owner'|'office'|'homeowner' = 'owner';
+    let fail=true;
     let saved: Record<string,unknown> | undefined;
     const client = { rpc: async (name: string, args:Record<string,unknown>) => {
       if (args.p_id !== estimate.id) throw Error('Not this fictional job');
@@ -200,6 +201,7 @@ test('Work → job closeout saves and reopens a private owner plan without expos
       if (name !== 'servsync_owner_job_plan' || role !== 'owner') throw Error('Not an allowed owner request');
       if (args.p_action === 'read') return { data:saved ?? {kind:'empty'} };
       if (args.p_action !== 'save' || args.p_revision !== (saved?.revision ?? 0)) throw Error('Stale or unsupported write');
+      if(fail){fail=false;throw Error('Temporary outage');}
       saved = { kind:'plan', revision:Number(args.p_revision)+1,
         materials_cents:args.p_materials_cents, labor_hours_hundredths:args.p_labor_hours_hundredths,
         labor_rate_cents:args.p_labor_rate_cents };
@@ -212,6 +214,7 @@ test('Work → job closeout saves and reopens a private owner plan without expos
       location = next;
       const renderExpenses = createPrivateExpenseRenderer(client, company, 'fictional-actor', role, 'http://127.0.0.1:54321');
       root.render(el('main',null,el('button',{ onClick:()=>{ role='office'; navigate(location); } },'Switch to office'),
+        el('button',{onClick:()=>{role='homeowner';navigate(location);}},'Check homeowner renderer'),
         el(JobWorkspace,{ location,navigate,client,renderExpenses,contractor:{ id:company },tools:{},
           manager:true,billing:true,capabilities:{},jobs:[],invoices:[invoice],estimates:[estimate],items:{},connections:[],locals:[] })));
     }
@@ -223,32 +226,40 @@ test('Work → job closeout saves and reopens a private owner plan without expos
   await page.getByRole('button',{name:'Documents',exact:true}).click();
   await expect(page.getByRole('button',{name:'Preview estimate'})).toBeVisible();
   await expect(page.getByRole('button',{name:'Preview progress invoice'})).toBeVisible();
-  const summary = page.getByRole('region',{name:'Job closeout preview'});
-  const closeout = page.locator('summary').filter({hasText:'Job closeout'});
+  const summary = page.getByRole('region',{name:'Job costs and profit'});
+  const closeout = page.getByRole('button',{name:/Job costs & profit/});
   await expect(summary).toHaveCount(0);
   await closeout.click();
   await expect(summary).toBeVisible();
-  await summary.getByLabel('Estimated materials ($)',{exact:true}).fill('502.51');
-  await summary.getByLabel('Estimated labor hours',{exact:true}).fill('21');
-  await summary.getByLabel('Internal labor cost per hour ($)',{exact:true}).fill('75');
+  await summary.getByRole('button',{name:'Save estimated costs',exact:true}).click();
+  await expect(summary.getByLabel('Materials ($)',{exact:true})).toBeFocused();
+  await expect(summary.getByText('Required. Enter 0 for none.')).toHaveCount(3);
+  await summary.getByLabel('Materials ($)',{exact:true}).fill('502.51');
+  await summary.getByLabel('Labor hours',{exact:true}).fill('21');
+  await summary.getByLabel('Business cost per hour ($)',{exact:true}).fill('75');
   await expect(summary.getByText('$422.49',{exact:true})).toBeVisible();
   await expect(summary.getByText('$520.00',{exact:true})).toBeVisible();
   await expect(summary.getByText('$480.00',{exact:true})).toBeVisible();
-  await summary.getByRole('button',{name:'Save private plan',exact:true}).click();
-  await expect(summary.getByRole('status',{name:''}).filter({hasText:'Plan saved privately.'})).toBeVisible();
+  await summary.getByRole('button',{name:'Save estimated costs',exact:true}).click();
+  await expect(summary).toContainText('Save not confirmed');
+  await summary.getByRole('button',{name:'Retry save'}).click();
+  await expect(summary.getByRole('status',{name:''}).filter({hasText:'Estimated costs saved privately.'})).toBeVisible();
   await page.getByRole('button',{name:'Back to Work',exact:true}).click();
   await expect(summary).toHaveCount(0);
   await page.getByRole('button', {name:/Fictional porch job/}).click();
   await closeout.click();
-  await expect(summary.getByLabel('Estimated materials ($)',{exact:true})).toHaveValue('502.51');
-  await expect(summary.getByLabel('Estimated labor hours',{exact:true})).toHaveValue('21');
-  await expect(summary.getByLabel('Internal labor cost per hour ($)',{exact:true})).toHaveValue('75');
-  await expect(summary.getByRole('button',{name:'Save private plan',exact:true})).toBeDisabled();
+  await expect(summary.getByLabel('Materials ($)',{exact:true})).toHaveValue('502.51');
+  await expect(summary.getByLabel('Labor hours',{exact:true})).toHaveValue('21');
+  await expect(summary.getByLabel('Business cost per hour ($)',{exact:true})).toHaveValue('75');
+  await expect(summary.getByRole('button',{name:'Estimated costs saved',exact:true})).toBeDisabled();
   await page.getByRole('button',{name:'View job expenses',exact:true}).click();
   await page.getByRole('button',{name:'Close expenses',exact:true}).click();
-  await expect(summary.getByLabel('Estimated materials ($)',{exact:true})).toHaveValue('502.51');
+  await expect(summary.getByLabel('Materials ($)',{exact:true})).toHaveValue('502.51');
   await page.getByRole('button',{name:'Switch to office',exact:true}).click();
   await expect(summary).toHaveCount(0);
   await expect(closeout).toHaveCount(0);
   await expect(page.getByRole('button',{name:'View job expenses',exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Check homeowner renderer'}).click();
+  await expect(page.getByRole('button',{name:'View job expenses'})).toHaveCount(0);
+  await expect(closeout).toHaveCount(0);
 });

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { DraftIntendedOutput, SharedDraftComposerDraft } from '../drafts/draftComposerTypes';
 import type { InvoiceServiceAddress } from '../invoices/invoicePdfAddress';
 import type { DocumentTools } from './PricingFields';
-import { customerEstimate, customerInvoice, needsDocument, type DocumentKind } from './pricingModel';
+import { customerEstimate, customerInvoice, type DocumentKind } from './pricingModel';
 import { PricingSheet } from './PricingSheet';
 
 export type PricingActionsProps = {
@@ -86,7 +86,5 @@ export function PricingActions({ actions, draft, business, logo, customer, saveC
         <button type="button" className="min-h-11 font-semibold" onClick={closeSave}>Cancel</button>
       </div>
     </PricingSheet>}
-    {actions.job && !needsDocument(draft) &&
-      <button type="button" disabled={busy || actions.pendingJob} className="min-h-11 text-sm font-semibold text-slate-700 disabled:opacity-50" onClick={() => validation.validate('plan') && actions.prepare('job')}>Start field work</button>}
   </section>;
 }

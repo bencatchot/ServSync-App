@@ -221,3 +221,26 @@ export function jobTypeHelperCopy(job: ContractorJobWorkflowRecord) {
   };
   return helpers[(job.job_type || 'service_visit').trim()] ?? helpers.service_visit;
 }
+
+// The workspace displays a saved job. Never copy a possibly unrelated open
+// detail editor's summary or findings into it. Reject stale versions instead.
+export async function saveServiceCompletion(client:SupabaseClient, job:Inspection, completedAt:string,
+  source:{company:string; localDraft?:string} | Pick<Inspection,'summary'|'rooms_with_findings'>) {
+  const saved = 'company' in source;
+  if (saved && (!source.company || source.company!==job.contractor_id || !isSimpleServiceJob(job) ||
+      job.report_storage_path || job.status!=='draft' || !job.updated_at || !job.job_status ||
+      !['draft','scheduled','in_progress'].includes(job.job_status) || source.localDraft===job.id))
+    throw Error('Review and save the latest work in Job details before closing.');
+  const query = client.from('inspections').update({
+    job_status:'completed', completed_at:completedAt, updated_at:completedAt,
+    ...(saved ? {} : source),
+  }).eq('id',job.id);
+  if (saved) query.eq('contractor_id',source.company).eq('status','draft')
+    .eq('updated_at',job.updated_at).eq('job_status',job.job_status).is('report_storage_path',null);
+  const {data,error} = await query.select('*').single();
+  if (error || !data || data.id!==job.id || data.job_status!=='completed')
+    throw error ?? Error('Check the latest job status before retrying.');
+  const {error:visitError} = await client.rpc('servsync_complete_visit_event_for_job',{p_inspection_id:job.id});
+  if (visitError) throw Error('Job completed. Refresh and check the scheduled visit before continuing.');
+  return data as Inspection;
+}

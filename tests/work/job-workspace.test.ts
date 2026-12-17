@@ -315,3 +315,13 @@ test('item review excludes overlap with schedule, prior bills and missing links'
   assert.equal(canReviewItemBilling(row,[ready,billed],[{...bill,invoice_type:'deposit'}]),false);
   assert.equal(canReviewItemBilling(row,[billed],[bill]),false);
 });
+
+test('workspace completion refuses a different company, a local edit, a closed job or a report/checklist before a write', async()=>{
+  const {saveServiceCompletion}=await import('../../src/features/work/contractorJobWorkflow');
+  const active={...job,job_type:'service_visit',status:'draft',job_status:'in_progress',updated_at:'2026-12-17'} as Inspection;
+  const client={from:()=>assert.fail('unexpected write')} as never;
+  for(const variant of [{job_status:'completed'},{job_status:undefined},{job_type:'inspection'},
+    {status:'finalized'},{report_storage_path:'saved'},{contractor_id:'other'},{updated_at:''}])
+    await assert.rejects(saveServiceCompletion(client,{...active,...variant} as Inspection,'now',{company:'office'}),/Job details/);
+  await assert.rejects(saveServiceCompletion(client,active,'now',{company:'office',localDraft:job.id}),/Job details/);
+});

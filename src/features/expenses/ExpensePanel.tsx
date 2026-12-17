@@ -8,7 +8,7 @@ import type { SubmissionRecovery } from './submissionRecovery';
 const usd = (c: number) => new Intl.NumberFormat('en-US',{style:'currency', currency:'USD'}).format(c / 100);
 function today() { const d = new Date(); return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-'); }
 
-export function ExpensePanel({ gateway, scope, recovery, startAdding = false }: {startAdding?:boolean; gateway:ExpenseGateway; scope:Scope; recovery?:SubmissionRecovery}) {
+export function ExpensePanel({ gateway, scope, recovery, startAdding = false, returnToReview }: {returnToReview?:()=>void; startAdding?:boolean; gateway:ExpenseGateway; scope:Scope; recovery?:SubmissionRecovery}) {
   function readPending() {
     try {
       return { current: recovery?.read(), legacy: recovery?.readLegacy() };
@@ -148,9 +148,9 @@ export function ExpensePanel({ gateway, scope, recovery, startAdding = false }: 
       <input hidden ref={cameraInput} aria-label="Take receipt photo" type="file" accept="image/jpeg,image/png" capture="environment" onChange={e=>{if (e.target.files?.[0]) setFile(e.target.files[0]);}}/>
       <input hidden ref={fileInput} id={ident} aria-label="Choose receipt photo" type="file" accept="image/jpeg,image/png" onChange={e=>{if (e.target.files?.[0]) setFile(e.target.files[0]);}}/>
       {file && <div className="ex-photo-attached"><small>Attached: {file.name}</small><button type="button" disabled={busy} onClick={removePhoto}>Remove photo</button></div>}</div>
-      </fieldset><div className="ex-actions"><button className="ex-primary" type="submit" disabled={busy}>{saving ? 'Saving expense…' : retry ? 'Retry same expense' : 'Record expense'}</button>{isManager && <button type="button" disabled={busy || Boolean(retry)} onClick={()=>{setOpened(false); clearPhoto(); setError(''); setAmount(''); setVendor('');}}>Cancel</button>}</div></form>}
+      </fieldset><div className="ex-actions"><button className="ex-primary" type="submit" disabled={busy}>{saving ? 'Saving expense…' : retry ? 'Retry same expense' : 'Record expense'}</button>{isManager && <button type="button" disabled={busy || Boolean(retry)} onClick={()=>{if (returnToReview) return returnToReview(); setOpened(false); clearPhoto(); setError(''); setAmount(''); setVendor('');}}>Cancel</button>}</div></form>}
     {error && <div role="alert" className="ex-error">{error}</div>}
-    {view.kind === 'manage' && (!planning || view.entries.length > 0) && <div className="ex-entries"><h3>Recorded expenses <span>{view.entries.length}</span></h3>
+    {!returnToReview && view.kind === 'manage' && (!planning || view.entries.length > 0) && <div className="ex-entries"><h3>Recorded expenses <span>{view.entries.length}</span></h3>
       {view.entries.length === 0 && <p>No expenses recorded for this work yet.</p>}
       {view.entries.map(e=><article key={e.id}><div className="ex-row"><ReceiptText size={20}/><div><b>{e.vendor || e.category}</b><small>{e.day} · {e.category}</small></div><strong>{usd(e.amountCents)}</strong></div>
       <div className="ex-links">{e.hasReceipt && <button disabled={busy} onClick={()=>void run(async()=>setPreview(await gateway.receipt(scope,e.id)))}>View receipt</button>}

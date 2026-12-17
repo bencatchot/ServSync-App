@@ -1,3 +1,4 @@
+import type { CloseAction } from './JobClosing';
 import { useEffect, useState } from 'react';
 import type { WorkRecord } from '../work/workRecords';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -21,11 +22,11 @@ export function canManagePrivateExpenses(role:TradeSectionContractorRole) {
 export function createPrivateExpenseRenderer(client:SupabaseClient|null, workspaceId:string|undefined, userId:string, role:TradeSectionContractorRole, backendUrl:string|undefined, recoveryAliases?:readonly string[]) {
   const enabled = privateExpensesEnabled(backendUrl);
   const manager = canManagePrivateExpenses(role);
-  return (kind:'estimate'|'job'|'draft', id:string, contractorId:string, aliases = recoveryAliases, overview = false, closeout?:WorkRecord) => {
+  return (kind:'estimate'|'job'|'draft', id:string, contractorId:string, aliases = recoveryAliases, overview = false, closeout?:WorkRecord, closing?:CloseAction) => {
     if (!enabled || !client || workspaceId !== contractorId) return null;
     const key = [userId, contractorId, role, kind, id].join(':');
     const recoveryKey = userId + ':' + contractorId;
-    if (manager) return <DurableExpenseDrawer key={key} overview={overview} client={client} recoveryAliases={aliases} closeout={overview && role === 'owner' &&
+    if (manager) return <DurableExpenseDrawer key={key} overview={overview} closing={closing} client={client} recoveryAliases={aliases} closeout={overview && role === 'owner' &&
       jobCloseoutPreviewEnabled(backendUrl) ? closeout : undefined} scope={{kind,id}} recoveryKey={recoveryKey} />;
     return kind === 'job' && role === 'field_tech'
       ? <AssignedJobExpenses key={key} client={client} id={id} recoveryKey={recoveryKey} />
@@ -89,9 +90,9 @@ export function createPlanningExpenseRenderer(
   company: string, user: string, role: TradeSectionContractorRole, backendUrl?:string,
 ) {
   if (!client || !canManagePrivateExpenses(role)) return undefined;
-  return (id:string, pricing = false) => access.enabled
+  return (id:string, pricing = false, workingPrice?:number|null) => access.enabled
     ? <PricingExpenseAction key={[user,company,role,id].join(':')} client={client}
-      closeout={pricing && role === 'owner' && jobCloseoutPreviewEnabled(backendUrl) ? {estimates:[],invoices:[]} : undefined} scope={{kind:'draft',id}} recoveryKey={user+':'+company} />
+      closeout={pricing && role === 'owner' && jobCloseoutPreviewEnabled(backendUrl) ? {estimates:[],invoices:[],workingPrice} : undefined} scope={{kind:'draft',id}} recoveryKey={user+':'+company} />
     : expenseAccessHint(access);
 }
 

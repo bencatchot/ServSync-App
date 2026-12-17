@@ -31,6 +31,7 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
         statusLabel:'Local',properties:[{id:crypto.randomUUID(),label:'Main'},{id:crypto.randomUUID(),label:'Rental'}]}];
       const fixture={fail:'', committed:0, release:()=>{}};
       Object.assign(window,{jobFixture:fixture});
+      let costs:Record<string,unknown>|undefined;
       let items:Record<string,unknown>[]=[];
       let saved:Record<string,unknown>|undefined;
       const calls:string[]=[];
@@ -43,6 +44,14 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
         },
         rpc:async(name:string,args:Record<string,unknown>)=>{
           calls.push(name);
+          if (name==='servsync_owner_job_plan' && args.p_id===plan && args.p_kind==='draft'){
+            if (args.p_action==='read') return {data:costs ?? {kind:'empty'}};
+            if (args.p_action==='save' && args.p_revision===0 && !costs) {
+              costs={kind:'plan',revision:1,materials_cents:args.p_materials_cents,
+                labor_hours_hundredths:args.p_labor_hours_hundredths,labor_rate_cents:args.p_labor_rate_cents};
+              return {data:costs};
+            }
+          }
           if (name==='servsync_job_expense_view' && args.p_id===plan && args.p_kind==='draft')
             return {data:{kind:'manage',entries:[],costs_cents:0}};
           if (name==='servsync_save_work_draft' && !saved && args.p_draft_id===null) {
@@ -151,6 +160,16 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     expect(await anchors(page)).toEqual(before);
     console.log('Stable anchors',JSON.stringify(before));
     expect(await calls(page)).not.toContain('servsync_get_work_draft');
+    const costButton=page.getByRole('button',{name:/Job costs & profit/});
+    await expect(page.getByText(/No invoice required/)).toBeVisible();
+    await costButton.click();
+    const panel=page.getByRole('region',{name:'Job costs and profit'});
+    await panel.getByLabel('Materials ($)').fill('15');
+    await panel.getByLabel('Labor hours').fill('1.5');
+    await panel.getByLabel('Business cost per hour ($)').fill('30');
+    await expect(panel).toContainText('Projected gross profitUnknown');
+    await button(page,'Save estimated costs').click();
+    await expect(panel).toContainText('Estimated costs saved privately.');
     await button(page,'Back to Work').click();
     await page.getByRole('button',{name:/Faucet replacement/}).click();
     await expect(title).toHaveValue('Faucet replacement');
@@ -161,6 +180,15 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     expect(await anchors(page)).toEqual(before);
     await page.getByLabel(/line item 1 description/i).fill('Install faucet');
     await page.getByLabel(/line item 1 unit price/i).fill('120');
+    await costButton.click();
+    await expect(panel.getByLabel('Labor hours')).toHaveValue('1.50');
+    await expect(panel).toContainText('Projected gross profit$60.00');
+    await page.screenshot({path:info.outputPath('projected.png'),fullPage:true});
+    await costButton.click();
+    await button(page,'Start field work').click();
+    const start = page.getByRole('dialog',{name:'Start field work?'});
+    await expect(start).toContainText('No invoice is created or sent.');
+    await start.getByRole('button',{name:'Cancel'}).click();
     for(const kind of ['estimate','invoice']) {
       await button(page,'Send as '+kind).click();
       const review=page.getByRole('dialog',{name:'Review '+kind});
@@ -170,7 +198,7 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     }
     expect((await calls(page)).filter(name=>name==='servsync_save_work_draft')).toHaveLength(1);
     expect(await commits(page)).toBe(1);
-    expect((await calls(page)).every(name=>['servsync_get_work_draft','servsync_save_work_draft','servsync_job_expense_view'].includes(name))).toBe(true);
+    expect((await calls(page)).every(name=>['servsync_get_work_draft','servsync_save_work_draft','servsync_job_expense_view','servsync_owner_job_plan'].includes(name))).toBe(true);
   });
   test('Pricing can be entered before the first save and remains on the same job',async ({page})=>{
     await open(page);

@@ -729,6 +729,14 @@ export function ContractorDraftComposer({
               {canViewPriceBook && <button type="button" onClick={() => setBookOpen(true)} className="min-h-11 rounded-lg border border-blue-200 bg-white px-2 text-sm font-semibold text-blue-700">Price Book</button>}
               <button type="button" onClick={() => { setPendingTemplate(null); setTemplatePickerOpen(true); }} className="min-h-11 rounded-lg border border-blue-200 bg-white px-2 text-sm font-semibold text-blue-700">Use template</button>
               {actionBarExtra}
+              {pricing.job && !pricing.pendingJob && <div className="col-span-full flex w-full flex-wrap items-center gap-2 text-sm text-slate-700">
+                {needsDocument(draft) ? <p>Save document settings as an unsent document before moving on to field work.</p> : <>
+                  <button type="button" disabled={interactionDisabled || !canSave}
+                    className="min-h-11 rounded-xl border border-blue-300 bg-white px-3 font-semibold text-blue-800 disabled:opacity-50"
+                    onClick={()=>validation.validate('plan') && pricing.prepare('job')}>Start field work</button>
+                  <p className="min-w-0 flex-1 basis-48">To close this job, add a work item and start field work. No invoice required.</p>
+                </>}
+              </div>}
             </div> : <p className="mt-1 text-xs leading-5 text-slate-500">{workItemsDescription}</p>}
           </div>
         </div>

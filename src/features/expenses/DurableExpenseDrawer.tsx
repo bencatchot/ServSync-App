@@ -1,6 +1,8 @@
+import { cash } from './jobCloseout';
+import { JobClosing, type CloseAction } from './JobClosing';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { LockKeyhole, Plus } from 'lucide-react';
+import { ChevronDown, LockKeyhole, Plus } from 'lucide-react';
 import type { JobPlanContext } from './JobCloseoutPreview';
 import { JobCloseoutPreview } from './JobCloseoutPreview';
 import { ExpensePanel } from './ExpensePanel';
@@ -11,7 +13,7 @@ import './review.css';
 
 type OpenState = LedgerView | {kind:'loading'} | {kind:'error'};
 type DrawerProps = {client:SupabaseClient;scope:Scope;recoveryKey:string;recoveryAliases?:readonly string[];startAdding?:boolean;onRecorded?:()=>void};
-function OpenExpenseDrawer({client,scope,close,recoveryKey,recoveryAliases,startAdding,onRecorded}:DrawerProps & {close?:()=>void}) {
+function OpenExpenseDrawer({client,scope,close,recoveryKey,recoveryAliases,startAdding,onRecorded,reviewPending}:DrawerProps & {close?:()=>void;reviewPending?:(busy:boolean)=>void}) {
   const links = recoveryAliases?.join('|') ?? '';
   const [recovery,setRecovery]=useState<SubmissionRecovery>();
   const remote=useMemo(()=>expenseRpc(client,{kind:scope.kind,id:scope.id}),[client,scope.kind,scope.id]);
@@ -66,16 +68,25 @@ function OpenExpenseDrawer({client,scope,close,recoveryKey,recoveryAliases,start
   const ledger:LedgerView=view.kind==='manage'&&more ? {...view,loadMore}:view;
   const gateway:ExpenseGateway={
     read:()=>ledger,receipt:(_scope,id)=>remote.receipt(id),
-    submit:async(_scope,input)=>{setConfirmedSave(false);await remote.submit(input);setConfirmedSave(true);onRecorded?.();await sync();},
+    submit:async(_scope,input)=>{
+      setConfirmedSave(false);
+      reviewPending?.(true);
+      try {
+        await remote.submit(input);
+        setConfirmedSave(true);
+        onRecorded?.();
+        if (!reviewPending) await sync();
+      } finally { reviewPending?.(false); }
+    },
     void:async(_scope,id)=>{await remote.void(id);await sync();}
   };
   return <div className="space-y-3">
-    <ExpensePanel gateway={gateway} scope={scope} recovery={recovery} startAdding={startAdding}/>
+    <ExpensePanel gateway={gateway} scope={scope} recovery={recovery} startAdding={startAdding} returnToReview={reviewPending ? close : undefined}/>
     <div className="ex-actions">
-      {close && <button type="button" onClick={close}>Close expenses</button>}
-      {scope.kind==='job' && view.kind==='manage' && !assignmentsOpen && <button type="button" onClick={()=>void openAssignments()}>Field-tech assignment (optional)</button>}
+      {close && <button type="button" onClick={close}>{reviewPending?'Back to review':'Close expenses'}</button>}
+      {!reviewPending && scope.kind==='job' && view.kind==='manage' && !assignmentsOpen && <button type="button" onClick={()=>void openAssignments()}>Field-tech assignment (optional)</button>}
     </div>
-    {scope.kind==='job' && view.kind==='manage' && assignmentsOpen && <fieldset className="ex-card">
+    {!reviewPending && scope.kind==='job' && view.kind==='manage' && assignmentsOpen && <fieldset className="ex-card">
       <legend>Who can record expenses on this job?</legend>
       <p>Optional. You can always record expenses yourself. Assigned techs don’t see totals or receipts.</p>
       {assignmentError && <p role="alert">Assignments could not be loaded or confirmed. <button type="button" onClick={()=>void openAssignments()}>Retry</button></p>}
@@ -86,10 +97,10 @@ function OpenExpenseDrawer({client,scope,close,recoveryKey,recoveryAliases,start
   </div>;
 }
 
-export function DurableExpenseDrawer({overview,closeout,...props}:DrawerProps & {overview?:boolean;closeout?:JobPlanContext}) {
+export function DurableExpenseDrawer({overview,closeout,closing,...props}:DrawerProps & {overview?:boolean;closing?:CloseAction;closeout?:JobPlanContext}) {
   const [open,setOpen]=useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  if (overview) return <PricingExpenseAction {...props} closeout={closeout} requireManaged />;
+  if (overview) return <PricingExpenseAction {...props} closeout={closeout} closing={closing} requireManaged />;
   return <div className="ex-embedded">
     {open ? <OpenExpenseDrawer {...props} close={()=>{
       setOpen(false);
@@ -101,11 +112,14 @@ export function DurableExpenseDrawer({overview,closeout,...props}:DrawerProps & 
 }
 
 // A modal keeps the pricing editor mounted and its scroll position intact.
-export function PricingExpenseAction({closeout,requireManaged,...props}: DrawerProps & {
-  closeout?:JobPlanContext; requireManaged?:boolean;
+export function PricingExpenseAction({closeout,closing,requireManaged,...props}: DrawerProps & {
+  closeout?:JobPlanContext; closing?:CloseAction; requireManaged?:boolean;
 }) {
   const [ledger,setLedger] = useState<{costs:number; count:string}>();
   const [inspectPlan,setInspectPlan] = useState(false);
+  const [expanded,setExpanded] = useState(false);
+  const [revision,refresh] = useState(0);
+  const [planBusy,setPlanBusy] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const [saved,setSaved] = useState(false);
   const [adding,setAdding] = useState(false);
@@ -125,7 +139,7 @@ export function PricingExpenseAction({closeout,requireManaged,...props}: DrawerP
       } : undefined);
     }).catch(() => { if (live) setLedger(undefined); });
     return () => { live = false; };
-  }, [client,scope.kind,scope.id,open]);
+  }, [client,scope.kind,scope.id,open,revision]);
   function show(add:boolean) {
     setAdding(add);
     setSaved(false);
@@ -147,13 +161,28 @@ export function PricingExpenseAction({closeout,requireManaged,...props}: DrawerP
       </button>
       {saved && !open && <p role="status" className="text-sm font-semibold text-emerald-800">Expense saved to this job.</p>}
     </div>
-    {closeout && ledger && <details className="col-span-full w-full min-w-0 rounded-lg border border-slate-200 bg-white"
-      onToggle={event=>{if(event.currentTarget.open) setInspectPlan(true);}}>
-      <summary className="min-h-11 cursor-pointer px-3 py-3 text-sm font-semibold text-slate-800">
-        Job closeout <span className="ml-1 text-xs font-normal text-slate-600">Owner only</span>
-      </summary>
-      {inspectPlan && <JobCloseoutPreview row={closeout} recordedCosts={ledger.costs} client={client} scope={scope} />}
-    </details>}
+    {(closeout && ledger || closing) && <div className="col-span-full flex w-full min-w-0 flex-wrap items-stretch gap-2">
+      {closeout && ledger && <button type="button" aria-expanded={expanded}
+        onClick={()=>{setInspectPlan(true); setExpanded(!expanded);}}
+        className="flex min-h-12 min-w-0 flex-1 basis-44 items-center justify-between gap-1 rounded-xl border border-teal-600 bg-teal-50 px-3 py-2 text-left text-sm text-teal-950 hover:bg-teal-100">
+        <span><strong className="block">Job costs &amp; profit</strong>
+          <span className="block text-xs">{cash(ledger.costs)} expenses · Owner only</span>
+        </span>
+        <ChevronDown aria-hidden="true" size={17} className={expanded?'rotate-180':''}/>
+      </button>}
+      {closing && <JobClosing action={{...closing,busy:closing.busy || planBusy}} review={closeout ? {
+        row:closeout,
+        read:async()=>{
+          const result = await expenseRpc(client,scope).read();
+          return result.kind==='manage' ? result.costsCents : null;
+        },
+        editor:(close,recorded,pending)=><OpenExpenseDrawer {...props} startAdding close={close} onRecorded={recorded} reviewPending={pending}/>,
+        refresh:()=>refresh(n=>n+1),
+      } : undefined}/>}
+    </div>}
+    {closeout && ledger && inspectPlan && <div className="col-span-full w-full min-w-0" hidden={!expanded}>
+      <JobCloseoutPreview row={closeout} recordedCosts={ledger.costs} client={client} scope={scope} setBusy={setPlanBusy}/>
+    </div>}
     <dialog aria-label="Private expenses" ref={dialog} onClose={event => {
       // React also forwards close events from the nested receipt preview.
       if (event.target !== event.currentTarget) return;

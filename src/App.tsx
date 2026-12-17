@@ -357,7 +357,7 @@ import {
   roomIsSimpleWorkItems,
   serviceTasksFromScope,
   SIMPLE_SERVICE_JOB_TYPES,
-  SIMPLE_WORK_ITEMS_ROOM, syncApprovedEstimateJobWorkItems,
+  SIMPLE_WORK_ITEMS_ROOM, syncApprovedEstimateJobWorkItems, saveServiceCompletion,
   type FieldWorkflowKind,
   type JobWorkflowMode,
   type SimpleServiceJobType,
@@ -29822,7 +29822,8 @@ function ContractorDashboard({
     }
   };
 
-  const completeSimpleServiceJob = async (insp: Inspection) => {
+  const completeSimpleServiceJob = async (insp: Inspection, savedJob = false) => {
+    if (savedJob && (!workspace || SERVSYNC_DEMO_PRESENTATION_MODE || !contractor || savingInspection)) return;
     if (!supabase) return;
     setNotice('');
     setError('');
@@ -29838,7 +29839,7 @@ function ContractorDashboard({
       ? cleanHumanWrittenText(inspectionSummary)
       : cleanHumanWrittenText(insp.summary || '');
     try {
-      const updatedRooms = buildInspectionRoomsSnapshot();
+      const updatedRooms = savedJob ? insp.rooms_with_findings : buildInspectionRoomsSnapshot();
       if (isSimpleServiceJob(insp)) {
         const taskFindings = updatedRooms.flatMap(room => room.findings);
         const incompleteCount = taskFindings.filter(finding => finding.status !== 'Fixed On Site').length;
@@ -29846,40 +29847,17 @@ function ContractorDashboard({
           return;
         }
       }
-      const { data: updated, error: updateError } = await supabase
-        .from('inspections')
-        .update({
-          job_status: 'completed',
-          completed_at: completedAt,
-          summary: summaryText,
-          rooms_with_findings: updatedRooms,
-          updated_at: completedAt,
-        })
-        .eq('id', insp.id)
-        .select('*')
-        .single();
-      if (updateError) throw updateError;
-      const { error: visitEventError } = await supabase.rpc('servsync_complete_visit_event_for_job', {
-        p_inspection_id: insp.id,
-      });
-      if (visitEventError) throw visitEventError;
-
-      const completedJob = (updated as Inspection) ?? {
-        ...insp,
-        job_status: 'completed' as const,
-        completed_at: completedAt,
-        summary: summaryText,
-        rooms_with_findings: updatedRooms,
-        updated_at: completedAt,
-      };
-      setActiveInspection(completedJob);
+      const completedJob = await saveServiceCompletion(supabase,insp,completedAt,savedJob
+        ? {company:contractor?.id ?? '',localDraft:storedFieldWorkState()?.draftSnapshot?.inspectionId}
+        : {summary:summaryText,rooms_with_findings:updatedRooms});
+      if (!savedJob) setActiveInspection(completedJob);
       setInspections(prev => prev.map(item => item.id === insp.id ? completedJob : item));
       setContractorVisitEvents(prev => prev.map(event => event.inspection_id === insp.id
         ? { ...event, status: 'completed', updated_at: completedAt }
         : event
       ));
       const syncedWorkItems = await syncJobWorkItemsForWorkflow(completedJob);
-      if (workspace) return returnToWorkspace('job:'+completedJob.id);
+      if (workspace || savedJob) return returnToWorkspace('job:'+completedJob.id);
       if (syncedWorkItems.length > 0) {
         const readyCount = syncedWorkItems.filter(jobWorkItemCanInvoice).length;
         setNotice(readyCount > 0
@@ -31551,6 +31529,8 @@ function ContractorDashboard({
     renderExpenses={renderPrivateExpenses} capabilities={effectiveDurableDraftCapabilities} jobs={inspections} estimates={estimates} invoices={invoices}
     items={jobWorkItemsByJobId} logo={contractorLogoUrl(contractor.logo_url)} connections={connections} locals={localCustomerContext}
     location={workspace} navigate={setWorkLocation} start={()=>{setWorkLocation({...workspace,filter:'all',search:''});startCleanDraftJobComposer();}}
+    closeJob={canManageJobOperations && !SERVSYNC_DEMO_PRESENTATION_MODE ? job=>completeSimpleServiceJob(job,true) : undefined}
+    localDraftId={storedFieldWorkState()?.draftSnapshot?.inspectionId} closingBusy={savingInspection || !!completingInspectionId}
     tools={workTools} reopen={canManageJobOperations ? job=>reopenJobFromInvoice(job.id,job) : undefined}
     documents={canManageFinancialActions ? {payment:openRecordInvoicePayment,paymentBusy:recordingInvoicePayment,reload:loadContractor,
       estimateDisabled:createEstimateCapability.disabled ? createEstimateCapability.reason : '',

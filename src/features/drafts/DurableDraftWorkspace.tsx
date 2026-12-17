@@ -11,7 +11,8 @@ import { ArrowRight, FileText, Loader2, Plus } from 'lucide-react';
 import type { ContractorPriceBookItem, Estimate, EstimateTemplate, Inspection, Invoice } from '../../types';
 import { isComposerDraftJob } from '../jobs/jobRecordSelectors';
 import { Card } from '../presentation/CorePresentation';
-import { needsDocument, pricingIssue } from '../work/pricingModel';
+import { workComposerDraftFinancialBreakdown } from '../work-composer/workComposerDrafts';
+import { adjustments, defaults, needsDocument, pricingIssue } from '../work/pricingModel';
 import { ContractorDraftComposer } from './ContractorDraftComposer';
 import {
   getContractorWorkDraft,
@@ -92,7 +93,7 @@ import {
 
 type DurableDraftWorkspaceProps = {
   documentTools?: DocumentTools & { loadJobItems: (id: string) => Promise<unknown> };
-  renderPlanningExpenses?: (draftId: string, pricing: boolean) => ReactNode;
+  renderPlanningExpenses?: (draftId: string, pricing: boolean, workingPrice?:number|null) => ReactNode;
   onJobCreated?: (created: { draft: DurableDraftListPresentation; subject: DurableDraftCanonicalState['draft']['subject'] }) => void;
   previewBusinessName?: string;
   previewBusinessLogoUrl?: string;
@@ -210,6 +211,13 @@ function outputLoadWasNotFound(error: unknown) {
   return value.code === 'PGRST116'
     || value.status === 404
     || (typeof value.message === 'string' && /not found|no rows/i.test(value.message));
+}
+
+function workingPrice(form:SharedDraftComposerDraft) {
+  if (pricingIssue(form,'invoice')) return null;
+  const {subtotalCents} = workComposerDraftFinancialBreakdown(form);
+  const price = subtotalCents - adjustments(subtotalCents,form.pricingOptions ?? defaults).discount;
+  return Number.isSafeInteger(price) && price>=0 ? price : null;
 }
 
 function validateDraftForLaunch(form: SharedDraftComposerDraft, canonical: DurableDraftCanonicalState | null) {
@@ -1961,7 +1969,7 @@ export function DurableDraftWorkspace({
       {target?.kind === 'new' && target.practiceHandoff && !canonical?.draft.draftId && <p className="rounded-xl bg-amber-50 p-3 text-sm">New unsaved Draft copied from Practice. Choose a real customer and Save Draft. Until then, leaving or reloading this editor discards changes made here; Practice can reopen the original transferred copy. After a save starts, check Work for the result before retrying. Nothing is sent by saving.</p>}
       <div aria-live="polite" className="sr-only">{saveState === 'saving' ? onJobCreated ? 'Saving job' : 'Saving Draft' : launchState.phase === 'preparing' ? 'Preparing launch protection' : launchState.phase === 'launching' ? `Creating ${outputFamilyLabel(outputType)}` : launchState.phase === 'reconciling_consumed' || launchState.phase === 'reconciling_lifecycle' ? 'Refreshing canonical Draft status' : saveState === 'saved' ? onJobCreated ? 'Job saved' : 'Draft saved' : saveState === 'failed' ? onJobCreated ? 'Job save failed' : 'Draft save failed' : ''}</div>
       <ContractorDraftComposer
-        actionBarExtra={canonical?.draft.draftId && renderPlanningExpenses?.(canonical.draft.draftId, pricing)}
+        actionBarExtra={canonical?.draft.draftId && renderPlanningExpenses?.(canonical.draft.draftId, pricing, pricing ? workingPrice(form) : undefined)}
         jobLabels={Boolean(onJobCreated)}
         jobStage={jobStage}
         propertyIssue={propertyIssue}
@@ -2048,6 +2056,7 @@ export function DurableDraftWorkspace({
           void handleConfirmLaunch();
         }} />}
       <DurableDraftLaunchConfirmation
+        inJob={pricing}
         open={!review && launchState.phase === 'confirming'}
         outputType={launchState.outputType}
         title={form.title}
