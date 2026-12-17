@@ -24,3 +24,9 @@ The exact SQL in `servsync-owner-job-plan.sql` was rehearsed twice on disposable
 The named review branch can activate the UI only on a Vercel Preview whose existing configuration matches the exact Sandbox backend. Its build refuses a missing or mismatched backend. Hosted browser verification with a confirmed fictional owner and job is still required. No shared configuration change or production release is part of this approval. Do not apply this migration to Demo or Production without a fresh explicit decision.
 
 CPA export is separate. Do not assign lifetime invoice balances to a year by invoice or job date; actual dated payments, refunds, tax and incurred costs need their own verification.
+
+## Review evidence for the layout change
+
+The protected Preview for `684468a0` built against the expected Sandbox target and redirected anonymous requests to Vercel authentication. Local checks passed for the 13 browser scenarios, 62 Work and expense cases, and 31 architecture cases. This revision used no signed-in hosted records.
+
+After Preview verification the Sandbox Help Studio catalog had no published matches for the contractor Work, Jobs or Drafts routes or the job page, pricing, field work, expense and closeout controls. The earlier Drafts walkthrough brief describes a separate entry path. No Help content was changed.
