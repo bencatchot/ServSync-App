@@ -1,3 +1,4 @@
+import { JobActionTarget } from './jobActionTarget';
 import { JobClosing, type CloseAction } from '../expenses/JobClosing';
 import { inspectionCanSaveProgress, inspectionIsClosedJob } from '../jobs/status';
 import { savedJobContent } from './savedJobContent';
@@ -110,6 +111,7 @@ export function JobWorkspace(p: Props) {
   const [sendProblem,setSendProblem] = useState('');
   const documents = useRef<HTMLDivElement>(null);
   const [sending,setSending] = useState(false);
+  const [jobActions,setJobActions] = useState<HTMLDivElement|null>(null);
   const [reopening,setReopening] = useState(false);
   async function sendSaved(doc:Estimate|Invoice) {
     const invoice = 'invoice_type' in doc;
@@ -339,10 +341,8 @@ export function JobWorkspace(p: Props) {
       : undefined;
   const managedTools = scope && p.renderExpenses(scope.kind, scope.id, p.contractor.id, row.aliases, true,
     row.unavailable ? undefined : row,closing);
-  const expenses = managedTools || ((scope && p.expenseHint) || closing ? <>
-    {scope && p.expenseHint}
-    {closing && <JobClosing key={row.key} action={closing}/>}
-  </> : null);
+  const expenses = managedTools ? <JobActionTarget.Provider value={jobActions}>{managedTools}</JobActionTarget.Provider>
+    : scope && p.expenseHint;
   const hasDocuments = estimates.length + invoices.length > 0;
   return (
     <section className="pricing-editor min-w-0 space-y-3" data-testid="job-workspace-overview">
@@ -402,26 +402,6 @@ export function JobWorkspace(p: Props) {
               {content && !content.lines.length && <p className="mt-2 text-sm text-slate-600">No line items to display.</p>}
             </div>
           </section> : null}
-        {openFieldJob && !closing && closeField && <p className="text-sm font-medium text-slate-700">
-          {job && isSimpleServiceJob(job) ? 'Review saved work in Job details to close this job.' : 'Finish the checklist and report in Job details to complete this job.'}
-        </p>}
-        {job && inspectionIsClosedJob(job) && job.job_status==='completed' && <p className="text-sm font-semibold text-emerald-800">Job closed · Billing is separate</p>}
-        {!job && estimate && !row.unavailable && !legacy && <p className="text-sm text-slate-700">
-          To close this work, start field work from the accepted estimate. No invoice is required.
-        </p>}
-        {directInvoice(row) && <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t pt-3">
-          {decision ? <>
-            <span role="status" className="text-sm font-bold">{decision.closed?'Job closed':'Job open'}</span>
-            {decision.closed && direct.data?.can_change && <button type="button" className={secondary} disabled={direct.saving || p.busy}
-              onClick={()=>{
-                if (window.confirm('Reopen this job? Invoice, payment and expense records will stay unchanged.'))
-                  void direct.change(decision);
-              }}>{direct.saving?'Saving…':'Reopen job'}</button>}
-          </> : direct.failed || direct.data ? <>
-            <span role="status" className="text-sm">Job status unavailable.</span>
-            <button type="button" className={secondary} onClick={direct.refresh}>Refresh status</button>
-          </> : <span role="status">Checking job status…</span>}
-        </div>}
         {!p.editing && <div className="flex flex-wrap items-center gap-2 text-sm text-slate-700 empty:hidden">
           {schedule ? (
             <>
@@ -465,15 +445,40 @@ export function JobWorkspace(p: Props) {
               {row.unavailable ? 'Review saved work' : 'Open saved work'}
             </button>
           )}
-          {job && p.reopen && billing && !row.unavailable && job.status==='draft' && job.job_status==='completed' &&
+        </div>}
+      </div>
+      <section aria-label="Job actions" className="space-y-2 rounded-xl border border-slate-200 bg-white p-3 sm:p-4 [&:not(:has(button,p,[role=status]))]:hidden">
+        <h3 className="font-bold text-slate-950">Job actions</h3>
+        <div ref={setJobActions} className="space-y-2 empty:hidden" />
+        {!managedTools && closing && <JobClosing key={row.key} action={closing}/>}
+        {openFieldJob && !closing && closeField && <p className="text-sm font-medium text-slate-700">
+          {job && isSimpleServiceJob(job) ? 'Review saved work in Job details to close this job.' : 'Finish the checklist and report in Job details to complete this job.'}
+        </p>}
+        {job && inspectionIsClosedJob(job) && job.job_status==='completed' && <p className="text-sm font-semibold text-emerald-800">Job closed · Billing is separate</p>}
+        {!job && estimate && !row.unavailable && !legacy && <p className="text-sm text-slate-700">
+          An estimate by itself can’t be closed as a job.
+        </p>}
+        {!p.editing && job && p.reopen && billing && !row.unavailable && job.status==='draft' && job.job_status==='completed' &&
             !job.report_storage_path && isSimpleServiceJob(job) && invoices.some(i=>i.job_id===job.id && i.status==='draft') &&
             <button type="button" disabled={p.busy || reopening} className={secondary} onClick={async()=>{
               if (reopening || !p.reopen || !window.confirm('Reopen this completed job for field work? Its invoices and payments will stay unchanged.')) return;
               setReopening(true);
               try { await p.reopen(job); } finally { setReopening(false); }
             }}>Reopen job</button>}
+        {directInvoice(row) && <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+          {decision ? <>
+            <span role="status" className="text-sm font-bold">{decision.closed?'Job closed':'Job open'}</span>
+            {decision.closed && direct.data?.can_change && <button type="button" className={secondary} disabled={direct.saving || p.busy}
+              onClick={()=>{
+                if (window.confirm('Reopen this job? Invoice, payment and expense records will stay unchanged.'))
+                  void direct.change(decision);
+              }}>{direct.saving?'Saving…':'Reopen job'}</button>}
+          </> : direct.failed || direct.data ? <>
+            <span role="status" className="text-sm">Job status unavailable.</span>
+            <button type="button" className={secondary} onClick={direct.refresh}>Refresh status</button>
+          </> : <span role="status">Checking job status…</span>}
         </div>}
-      </div>
+      </section>
       {summary && <section className={card + ' space-y-2'} aria-label="Approved pricing">
         <h3 className="font-bold">Approved estimate · {formatMoney(estimate.total_cents)}</h3>
         <p className="text-sm text-slate-600">Approval applies to this estimate. Invoice edits leave it unchanged.</p>

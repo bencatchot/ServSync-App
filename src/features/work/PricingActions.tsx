@@ -71,8 +71,10 @@ export function PricingActions({ actions, draft, business, logo, customer, saveC
   return <section aria-label="Customer documents" className="space-y-3 pt-3">
     <h3 className="font-bold text-slate-950">Customer documents</h3>
     {!saveChoice && (validation.summary || problem)}
+    {!actions.pendingJob && !draft.line_items.length && !validation.problem &&
+      <p className="text-sm text-slate-700">Enter a description and price on Line 1 to preview or send. Use 0 for included work.</p>}
     <div className="grid gap-3 sm:grid-cols-2">
-      {kinds.map(kind => <div key={kind} className="grid grid-cols-2 items-center gap-2">
+      {kinds.map(kind => <div key={kind} role="group" aria-label={kind==='estimate'?'Estimate actions':'Invoice actions'} className="grid min-w-0 grid-cols-2 items-center gap-2">
         <button type="button" disabled={busy} className="min-h-11 rounded-xl border border-blue-200 bg-white text-sm font-semibold text-blue-700" onClick={() => void choose(kind, true)}>Preview {kind}</button>
         <button type="button" disabled={busy || actions.pendingJob} className="min-h-11 rounded-xl bg-blue-600 disabled:opacity-50 px-2 text-sm font-semibold text-white" onClick={() => void choose(kind, false)}>Send as {kind}</button>
       </div>)}

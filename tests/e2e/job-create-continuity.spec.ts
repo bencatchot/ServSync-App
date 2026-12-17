@@ -160,8 +160,38 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     expect(await anchors(page)).toEqual(before);
     console.log('Stable anchors',JSON.stringify(before));
     expect(await calls(page)).not.toContain('servsync_get_work_draft');
+    // Reproduce the saved planning record, before a single line or expense.
+    const documents=page.getByRole('region',{name:'Customer documents'});
+    const tools=page.getByTestId('durable-draft-work-items');
+    await expect(page.getByLabel(/line item 1 description/i)).toHaveValue('');
+    await expect(page.getByLabel(/line item 1 unit price/i)).toHaveValue('');
+    await expect(button(page,'Close job')).toHaveCount(0);
+    await page.screenshot({path:info.outputPath('saved-empty.png'),fullPage:true});
+    await button(page,'Preview').click();
+    await documents.scrollIntoViewIfNeeded();
+    await page.screenshot({path:info.outputPath('documents.png')});
+    for(const name of ['Preview estimate','Send as estimate','Preview invoice','Send as invoice']) {
+      const control=documents.getByRole('button',{name,exact:true});
+      await expect(control).toBeVisible();
+      await expect(control).toBeEnabled();
+      await control.click({trial:true});
+    }
+    await expect(documents).toContainText('Enter a description and price on Line 1');
+    if(mobile) await button(page,'Send as estimate').tap();
+    else await button(page,'Send as estimate').click();
+    await expect(page.getByLabel(/line item 1 description/i)).toBeFocused();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(tools).toContainText('Line 1 — enter a description and a price');
+    await expect(documents.getByRole('alert')).toContainText('Line 1');
+    expect(await commits(page)).toBe(1);
     const costButton=page.getByRole('button',{name:/Job costs & profit/});
-    await expect(page.getByText(/No invoice required/)).toBeVisible();
+    const jobActions=page.getByRole('region',{name:'Job actions'});
+    await expect(jobActions).toContainText('Plans can’t be closed directly.');
+    await expect(jobActions.getByRole('button',{name:/Job costs & profit/})).toBeVisible();
+    await expect(tools.getByRole('button',{name:'Add expense'})).toBeVisible();
+    await expect(tools).not.toContainText('Job costs');
+    await expect(tools).not.toContainText('Start field work');
+    await expect(button(page,'Start field work')).toHaveCount(0);
     await costButton.click();
     const panel=page.getByRole('region',{name:'Job costs and profit'});
     await panel.getByLabel('Materials ($)').fill('15');
@@ -185,6 +215,8 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     await expect(panel).toContainText('Projected gross profit$60.00');
     await page.screenshot({path:info.outputPath('projected.png'),fullPage:true});
     await costButton.click();
+    await expect(button(page,'Start field work')).toBeHidden();
+    await jobActions.getByText('Field work · Optional').click();
     await button(page,'Start field work').click();
     const start = page.getByRole('dialog',{name:'Start field work?'});
     await expect(start).toContainText('No invoice is created or sent.');

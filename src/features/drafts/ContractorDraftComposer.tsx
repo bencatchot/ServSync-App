@@ -1,3 +1,4 @@
+import { JobActionTarget } from '../work/jobActionTarget';
 import { documentBar, documentCanvas, lineSection, lineTools } from '../work/JobDocument';
 import { JobDocumentFields } from './JobDocumentFields';
 import { usePricingValidation } from '../work/usePricingValidation';
@@ -153,6 +154,7 @@ export function ContractorDraftComposer({
   const [pendingTemplate, setPendingTemplate] = useState<EstimateTemplate | null>(null);
   const [templateFeedback, setTemplateFeedback] = useState<{ tone: ActionFeedbackTone; title: string; body: string } | null>(null);
   const [applyingTemplateId, setApplyingTemplateId] = useState<string | null>(null);
+  const [jobActions,setJobActions] = useState<HTMLDivElement|null>(null);
   const jobHeading = useRef<HTMLHeadingElement>(null);
   const inPricing = Boolean(pricing);
   useLayoutEffect(() => {
@@ -728,15 +730,7 @@ export function ContractorDraftComposer({
               <button type="button" onClick={addLine} {...addLineTouch} className="inline-flex min-h-11 items-center justify-center gap-1 rounded-lg bg-blue-600 px-1 text-sm font-semibold text-white sm:px-2.5"><Plus size={14}/>Add blank line</button>
               {canViewPriceBook && <button type="button" onClick={() => setBookOpen(true)} className="min-h-11 rounded-lg border border-blue-200 bg-white px-2 text-sm font-semibold text-blue-700">Price Book</button>}
               <button type="button" onClick={() => { setPendingTemplate(null); setTemplatePickerOpen(true); }} className="min-h-11 rounded-lg border border-blue-200 bg-white px-2 text-sm font-semibold text-blue-700">Use template</button>
-              {actionBarExtra}
-              {pricing.job && !pricing.pendingJob && <div className="col-span-full flex w-full flex-wrap items-center gap-2 text-sm text-slate-700">
-                {needsDocument(draft) ? <p>Save document settings as an unsent document before moving on to field work.</p> : <>
-                  <button type="button" disabled={interactionDisabled || !canSave}
-                    className="min-h-11 rounded-xl border border-blue-300 bg-white px-3 font-semibold text-blue-800 disabled:opacity-50"
-                    onClick={()=>validation.validate('plan') && pricing.prepare('job')}>Start field work</button>
-                  <p className="min-w-0 flex-1 basis-48">To close this job, add a work item and start field work. No invoice required.</p>
-                </>}
-              </div>}
+              <JobActionTarget.Provider value={jobActions}>{actionBarExtra}</JobActionTarget.Provider>
             </div> : <p className="mt-1 text-xs leading-5 text-slate-500">{workItemsDescription}</p>}
           </div>
         </div>
@@ -915,9 +909,23 @@ export function ContractorDraftComposer({
       </section>
       </div>
       {isEstimateIntent && previewBusinessName !== undefined && <DraftEstimatePreview draft={draft} businessName={previewBusinessName} businessLogoUrl={previewBusinessLogoUrl} customerName={selectedCustomer?.label || 'Customer not selected'} customerAddress={selectedCustomer?.properties.find(property => property.id === selectedPropertyId)?.label} sample={practiceMode} disabled={interactionDisabled} onPreview={onEstimatePreview} />}
-      {pricing && <div ref={documentActions} tabIndex={-1} className="scroll-mt-40 pb-6 outline-none"><PricingActions validation={validation} actions={pricing} draft={draft} business={previewBusinessName} logo={previewBusinessLogoUrl}
+      {pricing && <div ref={documentActions} tabIndex={-1} className="scroll-mt-40 scroll-mb-24 outline-none"><PricingActions validation={validation} actions={pricing} draft={draft} business={previewBusinessName} logo={previewBusinessLogoUrl}
         saveChoice={saveChoice} closeSave={() => setSaveChoice(false)}
         customer={selectedCustomer?.savedFallback ? undefined : selectedCustomer?.label} /></div>}
+      {pricing && !pricing.pendingJob && <section aria-label="Job actions" className="space-y-2 rounded-xl border border-slate-200 bg-white p-3 sm:p-4">
+        <div className="flex flex-wrap items-center justify-between gap-1">
+          <h3 className="font-bold text-slate-950">Job actions</h3>
+          <span className="text-xs font-medium text-slate-600">Plans can’t be closed directly.</span>
+        </div>
+        <div ref={setJobActions} className="space-y-2 empty:hidden" />
+        {pricing.job && draft.line_items.length>0 && <details className="rounded-lg border border-slate-200 px-3 text-sm">
+          <summary className="min-h-11 cursor-pointer py-3 font-semibold text-slate-700">Field work · Optional</summary>
+          {needsDocument(draft) ? <p className="pb-3">Save document settings as an unsent document before moving on to field work.</p> :
+            <button type="button" disabled={interactionDisabled || !canSave}
+              className="mb-2 min-h-11 rounded-xl border border-blue-300 bg-white px-3 font-semibold text-blue-800 disabled:opacity-50"
+              onClick={()=>validation.validate('plan') && pricing.prepare('job')}>Start field work</button>}
+        </details>}
+      </section>}
       {!pricing && !practiceMode && !estimatePracticeOnly && <section aria-label="Next step"  className="space-y-4 border-t border-slate-200 pt-5">
         <div><h3 className="text-base font-bold text-slate-950">3. Next step</h3><p className="mt-1 text-sm text-slate-500">Save your progress, or choose what to create when you’re ready.</p></div>
       {isChecklistDraft ? (

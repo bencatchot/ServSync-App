@@ -128,6 +128,7 @@ for (const mobile of [false, true]) test.describe(mobile ? 'phone' : 'desktop', 
     await closeout.click();
     await expect(page.getByRole('region',{name:'Job costs and profit'}).getByText('Recorded expenses',{exact:true})).toBeVisible();
     await closeout.click();
+    await page.getByText('Field work · Optional').click();
     await button('Start field work').click();
     expect(await check('saved','Planning')).toEqual(header);
     await button('Add expense').click();
@@ -140,7 +141,9 @@ for (const mobile of [false, true]) test.describe(mobile ? 'phone' : 'desktop', 
     await page.getByRole('button',{name:/Faucet replacement/}).click();
     expect(await check('reopened','In Progress')).toEqual(header);
     await expect(button('Review partial invoice')).toHaveCount(0);
-    await button('Close job').click();
+    const actions=page.getByRole('region',{name:'Job actions'});
+    await expect(actions.getByRole('button',{name:/Job costs & profit/})).toBeVisible();
+    await actions.getByRole('button',{name:'Close job',exact:true}).click();
     const review=page.getByRole('dialog',{name:'Review job before closing'});
     await expect(review).toContainText('No invoice issued');
     await expect(review).toContainText('Some work items are open');
