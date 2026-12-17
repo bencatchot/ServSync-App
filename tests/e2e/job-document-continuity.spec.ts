@@ -4,7 +4,7 @@ test.use({browserName:'webkit'});
 for (const mobile of [false, true]) test.describe(mobile ? 'phone' : 'desktop', () => {
   test.use(mobile ? { isMobile:true, hasTouch:true, viewport:{width:390,height:844} }
     : {viewport:{width:1280,height:960}});
-  test('Work keeps the same job document from creation through completion without an expense', async ({ page, baseURL }, info) => {
+  test('Work keeps the same job document from pricing through completion without an expense', async ({ page, baseURL }, info) => {
     test.skip(!baseURL || !/^http:\/\/(localhost|127\.0\.0\.1):/.test(baseURL), 'Local Vite only');
     await page.route('**/*', route => new URL(route.request().url()).origin === new URL(baseURL!).origin ? route.continue() : route.abort());
     await page.goto('/');
@@ -13,7 +13,6 @@ for (const mobile of [false, true]) test.describe(mobile ? 'phone' : 'desktop', 
       const {default:React} = await load('/node_modules/.vite/deps/react.js');
       const {default:dom} = await load('/node_modules/.vite/deps/react-dom_client.js');
       const {JobWorkspace} = await load('/src/features/work/JobWorkspace.tsx');
-      const {NewJobStart} = await load('/src/features/drafts/NewJobStart.tsx');
       const {ContractorDraftComposer} = await load('/src/features/drafts/ContractorDraftComposer.tsx');
       const {createBlankSharedDraftComposerDraft} = await load('/src/features/drafts/draftComposerMappings.ts');
       const {createPrivateExpenseRenderer,createPlanningExpenseRenderer,jobCloseoutPreviewEnabled} =
@@ -47,8 +46,6 @@ for (const mobile of [false, true]) test.describe(mobile ? 'phone' : 'desktop', 
       function navigate(next:typeof location) { location = next; render(); }
       function change(next:typeof draft) { draft = next; render(); }
       function render() {
-        if (phase === 'new') return root.render(el(NewJobStart,{draft,customers,onChange:change,
-          onCreate:async()=>{ phase = 'pricing'; render(); }}));
         if (phase === 'pricing') return root.render(el(ContractorDraftComposer,{
           draft,customerOptions:customers,onChange:change,canSave:true,canViewPriceBook:true,
           previewBusinessName:contractor.business_name,actionBarExtra:planning(planId,true),jobLabels:true,
@@ -65,7 +62,10 @@ for (const mobile of [false, true]) test.describe(mobile ? 'phone' : 'desktop', 
           unit_price_cents:12000,billable:true,billing_status:'unbilled',completion_status:phase==='completed'?'completed':'open',
           internal_notes:'INTERNAL FIXTURE NOTE'};
         root.render(el(JobWorkspace,{location,navigate,client,contractor,tools:{},manager:true,billing:true,
-          start:()=>{ phase='new'; render(); },renderExpenses,
+          canCreateInvoice:true,reviewPartial:(selected:typeof job)=>{
+            if(selected.id===jobId) node.dataset.reviewed='yes';
+          },
+          start:()=>{ phase='pricing'; render(); },renderExpenses,
           capabilities:{contractorId:company,canReadDrafts:true,canPersistDraft:true},
           jobs:phase==='list'?[]:[job],estimates:[],invoices:[],items:{[jobId]:[line]},connections:[],
           locals:[{id:'sample',contractor_id:company,display_name:'Taylor Sample'}]}));
@@ -89,9 +89,9 @@ for (const mobile of [false, true]) test.describe(mobile ? 'phone' : 'desktop', 
     await page.getByTestId('durable-draft-customer').fill('Taylor');
     await page.getByRole('option',{name:/Taylor/}).click();
     await page.getByLabel('Job title',{exact:true}).fill('Faucet replacement');
-    await page.getByLabel(/What needs doing/).fill('Replace the kitchen faucet and test for leaks.');
+    await page.getByLabel('Scope of work',{exact:true}).fill('Replace the kitchen faucet and test for leaks.');
     await capture('new');
-    await button('Create job').click();
+    await expect(button('Create job')).toHaveCount(0);
     await expect(button('Price Book')).toBeVisible();
     await page.getByLabel(/line item 1 description/i).fill('Install faucet');
     await page.getByLabel(/line item 1 unit price/i).fill('120');
@@ -134,8 +134,11 @@ for (const mobile of [false, true]) test.describe(mobile ? 'phone' : 'desktop', 
     await button('Back to Work').click();
     await page.getByRole('button',{name:/Faucet replacement/}).click();
     expect(await check('reopened','In Progress')).toEqual(header);
+    await expect(button('Review partial invoice')).toHaveCount(0);
     await status('completed');
     expect(await check('completed','Completed')).toEqual(header);
+    await button('Review partial invoice').click();
+    await expect(page.locator('main')).toHaveAttribute('data-reviewed','yes');
     await closeout.click();
     const materials = page.getByLabel('Estimated materials ($)',{exact:true});
     await materials.fill('74');

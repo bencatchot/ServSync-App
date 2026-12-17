@@ -229,7 +229,7 @@ import {
 } from './features/customers/localCustomerArchive';
 import { ConnectionRequestContextSection } from './features/customers/ConnectionRequestContextSection';
 import { normalizeConnectionRequestContext } from './features/customers/connectionRequestContext';
-import { DurableDraftWorkspace, type DurableDraftLoadedOutput } from './features/drafts/DurableDraftWorkspace';
+import { DurableDraftWorkspace, JobEditorFrame, type DurableDraftLoadedOutput } from './features/drafts/DurableDraftWorkspace';
 import { useDurableDraftSummary } from './features/drafts/useDurableDraftSummary';
 import {
   createDraftChecklistSnapshot,
@@ -23994,7 +23994,6 @@ function ContractorDashboard({
     setPartialInvoiceJob(job);
     setPartialInvoiceSelectedIds(new Set(readyItems.map(item => item.id)));
   };
-
   const togglePartialInvoiceSelection = (item: JobWorkItem, checked: boolean) => {
     if (!jobWorkItemCanInvoice(item)) return;
     setPartialInvoiceSelectedIds(current => {
@@ -24035,7 +24034,9 @@ function ContractorDashboard({
       const invoice = await loadInvoiceById(result.invoice_id);
       setPartialInvoiceJob(null);
       setPartialInvoiceSelectedIds(new Set());
-      focusSavedInvoiceRecord(invoice);
+      if (workspace && invoice.job_id === partialInvoiceJob.id && invoice.contractor_id === partialInvoiceJob.contractor_id) returnToWorkspace('job:' + partialInvoiceJob.id);
+      else if (!workspace) focusSavedInvoiceRecord(invoice);
+      else throw new Error('Check Work before continuing. The invoice link could not be verified.');
       setNotice('Draft invoice created from completed work items. Open backlog items were captured separately and are not included in the total.');
       await loadContractor();
     } catch (err) {
@@ -29878,8 +29879,7 @@ function ContractorDashboard({
         : event
       ));
       const syncedWorkItems = await syncJobWorkItemsForWorkflow(completedJob);
-      if (workspace && (completedJob.estimate_id || invoices.some(i=>i.job_id===completedJob.id && i.status!=='void')))
-        return returnToWorkspace('job:'+completedJob.id);
+      if (workspace) return returnToWorkspace('job:'+completedJob.id);
       if (syncedWorkItems.length > 0) {
         const readyCount = syncedWorkItems.filter(jobWorkItemCanInvoice).length;
         setNotice(readyCount > 0
@@ -31556,7 +31556,7 @@ function ContractorDashboard({
       estimateDisabled:createEstimateCapability.disabled ? createEstimateCapability.reason : '',
       invoiceDisabled:sendInvoiceCapability.disabled ? sendInvoiceCapability.reason : ''} : undefined}
     resume={target=>{setDurableDraftOpenTarget(target);setInspectionView('draft_job');setContractorWorkView('new_jobs');}}
-    openJob={openInspection} convert={estimate=>createJobFromAcceptedEstimate(estimate,true)}
+    openJob={openInspection} reviewPartial={openPartialInvoiceReview} convert={estimate=>createJobFromAcceptedEstimate(estimate,true)}
     editEstimate={openEstimateRecord} editInvoice={invoice=>openInvoiceRecord(invoice,true)} busy={Boolean(creatingInvoiceSourceId || convertingEstimateId || savingInvoice || savingEstimate)} canCreateInvoice={!createInvoiceCapability.disabled}
     billEstimate={estimate=>beginInvoiceDraftFromEstimate(estimate,true)} createInvoice={(estimate,id)=>createInvoiceFromEstimateScheduleItem(estimate,id,true)}/> : null;
   return (
@@ -40460,7 +40460,7 @@ function ContractorDashboard({
                 </div>
               </Card>
             ) : (
-            <div className={workspace && durableDraftOpenTarget?.kind === 'new' ? 'mx-auto max-w-xl' : 'contents'}><Card bare={Boolean(workspace && durableDraftOpenTarget?.kind === 'durable')} title={workspace ? durableDraftOpenTarget?.kind === 'new' ? 'New Job' : 'Scope & Pricing' : sharedDraftComposerEnabled ? 'Start New Draft' : 'Start New Job'} icon={<Plus size={18} />}>
+            <JobEditorFrame workspace={Boolean(workspace && sharedDraftComposerEnabled && supabase)} target={durableDraftOpenTarget} title={workspace ? durableDraftOpenTarget?.kind === 'new' ? 'New Job' : 'Scope & Pricing' : sharedDraftComposerEnabled ? 'Start New Draft' : 'Start New Job'}>
               {sharedDraftComposerEnabled && supabase ? (
                 <DurableDraftWorkspace
                     previewBusinessName={contractor?.business_name || ''} previewBusinessLogoUrl={contractorLogoUrl(contractor?.logo_url)}
@@ -40538,7 +40538,7 @@ function ContractorDashboard({
                   )}
                 </>
               )}
-            </Card></div>
+            </JobEditorFrame>
             )
           )}
 

@@ -6,7 +6,7 @@ import type { DurableDraftSupabaseClient } from '../../src/features/drafts/durab
 import type { Estimate, Inspection, Invoice, JobWorkItem } from '../../src/types';
 import type { DurableDraftListPresentation } from '../../src/features/drafts/durableDraftMappings';
 import { estimateBillingSummary } from '../../src/features/estimates/depositWorkflow';
-import { billingDifference, canBillApprovedScope, workAnchor, nextScheduleRow, workRecords, workStep, matchesWorkFilter } from '../../src/features/work/workRecords';
+import { billingDifference, canBillApprovedScope, canReviewItemBilling, workAnchor, nextScheduleRow, workRecords, workStep, matchesWorkFilter } from '../../src/features/work/workRecords';
 
 const base = { contractor_id: 'office', local_home_id: 'same-property', title: 'Valve' };
 const job = { ...base, id: 'j', estimate_id: 'e', job_status: 'completed', name: 'Valve' } as Inspection;
@@ -293,4 +293,25 @@ test('without a field job, show the single quote in order and never combine it w
   const [row] = workRecords('office',[],[],[quote],[paid]);
   assert.deepEqual(savedJobContent(row,[])?.lines.map(i=>i.title),['First','Second']);
   assert.equal(savedJobContent({...row,estimates:[],invoices:[paid,{...paid,id:'other'}]},[]),null);
+});
+
+test('item review excludes overlap with schedule, prior bills and missing links', () => {
+  const field = {...job, estimate_id:null};
+  const row = workRecords('office',[],[field],[],[])[0];
+  const ready = {id:'r',contractor_id:'office',inspection_id:'j',billable:true,completion_status:'completed',
+    billing_status:'unbilled',unit_price_cents:12000} as JobWorkItem;
+  assert.equal(canReviewItemBilling(row,[ready],[]),true);
+  assert.equal(canReviewItemBilling({...row,job,estimates:[estimate]},[ready],[]),false);
+  assert.equal(canReviewItemBilling({...row,job},[ready],[]),false);
+  assert.equal(canReviewItemBilling(row,[{...ready,contractor_id:'other'}],[]),false);
+  assert.equal(canReviewItemBilling(row,[{...ready,reserved_invoice_id:'inv'}],[]),false);
+  assert.equal(canReviewItemBilling(row,[{...ready,unit_price_cents:null}],[]),false);
+  assert.equal(canReviewItemBilling(row,[{...ready,completion_status:'open'}],[]),false);
+  const bill = {id:'inv',contractor_id:'office',job_id:'j',status:'paid',invoice_type:'progress',
+    line_items:[{job_work_item_id:'b'}]} as Invoice;
+  const billed = {...ready,id:'b',billing_status:'invoiced',invoiced_invoice_id:'inv'} as JobWorkItem;
+  assert.equal(canReviewItemBilling(row,[ready],[bill]),false);
+  assert.equal(canReviewItemBilling(row,[ready,billed],[bill]),true);
+  assert.equal(canReviewItemBilling(row,[ready,billed],[{...bill,invoice_type:'deposit'}]),false);
+  assert.equal(canReviewItemBilling(row,[billed],[bill]),false);
 });

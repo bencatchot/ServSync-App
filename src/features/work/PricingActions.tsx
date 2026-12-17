@@ -7,6 +7,7 @@ import { customerEstimate, customerInvoice, needsDocument, type DocumentKind } f
 import { PricingSheet } from './PricingSheet';
 
 export type PricingActionsProps = {
+  pendingJob?: boolean;
   estimate: boolean;
   invoice: boolean;
   job: boolean;
@@ -73,7 +74,7 @@ export function PricingActions({ actions, draft, business, logo, customer, saveC
     <div className="grid gap-3 sm:grid-cols-2">
       {kinds.map(kind => <div key={kind} className="grid grid-cols-2 items-center gap-2">
         <button type="button" disabled={busy} className="min-h-11 rounded-xl border border-blue-200 bg-white text-sm font-semibold text-blue-700" onClick={() => void choose(kind, true)}>Preview {kind}</button>
-        <button type="button" disabled={busy} className="min-h-11 rounded-xl bg-blue-600 px-2 text-sm font-semibold text-white" onClick={() => void choose(kind, false)}>Send as {kind}</button>
+        <button type="button" disabled={busy || actions.pendingJob} className="min-h-11 rounded-xl bg-blue-600 disabled:opacity-50 px-2 text-sm font-semibold text-white" onClick={() => void choose(kind, false)}>Send as {kind}</button>
       </div>)}
     </div>
     {saveChoice && <PricingSheet title="Save document" close={closeSave}>
@@ -86,6 +87,6 @@ export function PricingActions({ actions, draft, business, logo, customer, saveC
       </div>
     </PricingSheet>}
     {actions.job && !needsDocument(draft) &&
-      <button type="button" disabled={busy} className="min-h-11 text-sm font-semibold text-slate-700" onClick={() => validation.validate('plan') && actions.prepare('job')}>Start field work</button>}
+      <button type="button" disabled={busy || actions.pendingJob} className="min-h-11 text-sm font-semibold text-slate-700 disabled:opacity-50" onClick={() => validation.validate('plan') && actions.prepare('job')}>Start field work</button>}
   </section>;
 }

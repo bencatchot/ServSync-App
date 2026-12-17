@@ -1,4 +1,5 @@
-import { documentBar, documentCanvas, JobDocumentBanner, lineSection, lineTools } from '../work/JobDocument';
+import { documentBar, documentCanvas, lineSection, lineTools } from '../work/JobDocument';
+import { JobDocumentFields } from './JobDocumentFields';
 import { usePricingValidation } from '../work/usePricingValidation';
 import '../work/pricing.css';
 import { PricingFields } from '../work/PricingFields';
@@ -46,6 +47,8 @@ type ContractorDraftComposerProps = {
   backLabel?: string;
   jobLabels?: boolean;
   pricing?: PricingActionsProps;
+  jobStage?: string;
+  propertyIssue?: string;
   previewBusinessName?: string;
   previewBusinessLogoUrl?: string;
   onEstimatePreview?: () => void;
@@ -104,7 +107,7 @@ export function ContractorDraftComposer({
   inlineFeedback,
   backLabel = 'Back to Work',
   jobLabels = false,
-  pricing,
+  pricing, jobStage, propertyIssue,
   previewBusinessName, previewBusinessLogoUrl, onEstimatePreview, practiceMode = false,
   draft,
   customerOptions,
@@ -459,84 +462,7 @@ export function ContractorDraftComposer({
         ))}
       </div>
   );
-  const detailFields = (
-      <div className="space-y-3">
-
-        {!pricing && <div><h3 className="text-base font-bold text-slate-950">{estimatePracticeOnly ? '1. Describe the work' : '1. Customer & work'}</h3><p className="mt-1 text-sm text-slate-500">{estimatePracticeOnly ? 'Fictional Customer · Fictional property' : 'Start with the work you have in mind. Choose a customer before saving this Draft.'}</p></div>}
-      {!estimatePracticeOnly && <div className={pricing ? 'grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:items-end' : 'grid gap-3 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] md:items-end'}>
-        <DraftCustomerCombobox
-          testId="durable-draft-customer"
-          required={inPricing}
-          error={pricing && validation.problem?.field === 'customer' ? validation.problem.message : undefined}
-          options={customerOptions}
-          value={selectedCustomerKey}
-          disabled={interactionDisabled}
-          onChange={option => updateDraftSubject(option
-            ? applyDraftCustomerSelection(draft, option)
-            : clearDraftCustomerSelection(draft))}
-        />
-        {onAddCustomer ? (
-          <button
-            type="button"
-            onClick={onAddCustomer}
-            disabled={interactionDisabled || addCustomerDisabled}
-            className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-blue-200 bg-white px-3 py-2 text-sm font-bold text-blue-700 shadow-sm hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50 md:w-auto"
-            data-testid="durable-draft-add-customer"
-          >
-            <Plus size={15} />
-            Add new customer
-          </button>
-        ) : null}
-        {composerField(pricing ? (draft.subject_type === 'local' ? 'Property' : 'Property (optional)') : 'Property', (
-          <select
-            data-testid="durable-draft-property"
-            className={fieldClass()}
-            value={selectedPropertyId}
-            onChange={event => updateDraftSubject({
-              ...draft,
-              home_id: draft.subject_type === 'connected' ? event.target.value : '',
-              local_home_id: draft.subject_type === 'local' ? event.target.value : '',
-              service_request_id: '',
-            })}
-            disabled={!selectedCustomer}
-          >
-            <option value="">Choose property...</option>
-            {(selectedCustomer?.properties ?? []).map(property => (
-              <option key={property.id} value={property.id}>{property.label}</option>
-            ))}
-          </select>
-        ))}
-      </div>}
-      {customerCreationPanel}
-      {subjectTypeLocked && !estimatePracticeOnly && !pricing ? (
-        <p className="text-xs font-medium text-slate-500">
-          This saved work keeps its original customer type. You can choose another customer of the same type.
-        </p>
-      ) : null}
-
-      {!pricing && <div className="grid gap-3">
-        {composerField(jobLabels ? 'Job title' : 'What needs doing?', (
-          <input
-            className={fieldClass()}
-            aria-label={jobLabels ? 'Job title' : 'What needs doing?'}
-            value={draft.title}
-            onChange={event => onChange({ ...draft, title: event.target.value })}
-            placeholder="e.g. Kitchen faucet replacement"
-          />
-        ))}
-      </div>}
-
-      {composerField(pricing ? 'Scope of work · Required for estimates' : jobLabels ? 'What needs doing?' : 'Scope / description', (
-        <textarea {...(pricing ? writing : {})} {...validation.bind('scope')} aria-label={pricing ? 'Scope of work' : undefined}
-          className={fieldClass() + (pricing ? ' min-h-20 resize-y' : ' min-h-[110px] resize-y')}
-          value={draft.scope}
-          onChange={event => onChange({ ...draft, scope: event.target.value })}
-          placeholder="Describe the work to perform, materials to use, or customer expectations."
-        />
-      ))}
-
-      {validation.note('scope')}
-
+  const extraDetails = (<>
       {!estimatePracticeOnly && <details open={notesOpen} onToggle={event => setNotesOpen(event.currentTarget.open)} className="group rounded-xl border border-slate-200 bg-white px-3 py-2">
         <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-slate-700">
           Private notes <span className="flex items-center gap-2 text-xs font-normal text-slate-500">{draft.notes.trim() ? 'Notes added' : 'Optional'} <ChevronDown size={16} className="transition group-open:rotate-180" /></span>
@@ -557,7 +483,85 @@ export function ContractorDraftComposer({
 
         </div>
       </details>}
-        {pricing && <details><summary className="cursor-pointer py-2 text-sm font-semibold text-slate-600">Inspection checklist · Optional</summary>{needsDocument(draft) ? <p>Save your document settings before switching work format.</p> : workFormat}</details>}
+        {pricing && !pricing.pendingJob && <details><summary className="cursor-pointer py-2 text-sm font-semibold text-slate-600">Inspection checklist · Optional</summary>{needsDocument(draft) ? <p>Save your document settings before switching work format.</p> : workFormat}</details>}
+  </>);
+  const detailFields = (
+      <div className="space-y-3">
+
+        <div><h3 className="text-base font-bold text-slate-950">{estimatePracticeOnly ? '1. Describe the work' : '1. Customer & work'}</h3><p className="mt-1 text-sm text-slate-500">{estimatePracticeOnly ? 'Fictional Customer · Fictional property' : 'Start with the work you have in mind. Choose a customer before saving this Draft.'}</p></div>
+      {!estimatePracticeOnly && <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] md:items-end">
+        <DraftCustomerCombobox
+          testId="durable-draft-customer"
+          options={customerOptions}
+          value={selectedCustomerKey}
+          disabled={interactionDisabled}
+          onChange={option => updateDraftSubject(option
+            ? applyDraftCustomerSelection(draft, option)
+            : clearDraftCustomerSelection(draft))}
+        />
+        {onAddCustomer ? (
+          <button
+            type="button"
+            onClick={onAddCustomer}
+            disabled={interactionDisabled || addCustomerDisabled}
+            className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-blue-200 bg-white px-3 py-2 text-sm font-bold text-blue-700 shadow-sm hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50 md:w-auto"
+            data-testid="durable-draft-add-customer"
+          >
+            <Plus size={15} />
+            Add new customer
+          </button>
+        ) : null}
+        {composerField('Property', (
+          <select
+            data-testid="durable-draft-property"
+            className={fieldClass()}
+            value={selectedPropertyId}
+            onChange={event => updateDraftSubject({
+              ...draft,
+              home_id: draft.subject_type === 'connected' ? event.target.value : '',
+              local_home_id: draft.subject_type === 'local' ? event.target.value : '',
+              service_request_id: '',
+            })}
+            disabled={!selectedCustomer}
+          >
+            <option value="">Choose property...</option>
+            {(selectedCustomer?.properties ?? []).map(property => (
+              <option key={property.id} value={property.id}>{property.label}</option>
+            ))}
+          </select>
+        ))}
+      </div>}
+      {customerCreationPanel}
+      {subjectTypeLocked && !estimatePracticeOnly ? (
+        <p className="text-xs font-medium text-slate-500">
+          This saved work keeps its original customer type. You can choose another customer of the same type.
+        </p>
+      ) : null}
+
+      <div className="grid gap-3">
+        {composerField(jobLabels ? 'Job title' : 'What needs doing?', (
+          <input
+            className={fieldClass()}
+            aria-label={jobLabels ? 'Job title' : 'What needs doing?'}
+            value={draft.title}
+            onChange={event => onChange({ ...draft, title: event.target.value })}
+            placeholder="e.g. Kitchen faucet replacement"
+          />
+        ))}
+      </div>
+
+      {composerField(jobLabels ? 'What needs doing?' : 'Scope / description', (
+        <textarea {...validation.bind('scope')}
+          className={fieldClass() + ' min-h-[110px] resize-y'}
+          value={draft.scope}
+          onChange={event => onChange({ ...draft, scope: event.target.value })}
+          placeholder="Describe the work to perform, materials to use, or customer expectations."
+        />
+      ))}
+
+      {validation.note('scope')}
+
+      {extraDetails}
       </div>
   );
 
@@ -572,7 +576,7 @@ export function ContractorDraftComposer({
       </div>}
 
       <div className={pricing ? documentBar : 'sticky top-2 z-20 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white p-3 shadow-sm'} data-testid="draft-action-bar">
-        {pricing ? <h2 className="min-w-0 flex-1 text-sm font-bold text-slate-900 max-[350px]:text-xs">Scope &amp; Pricing</h2> : <div className="flex min-w-0 flex-col gap-0.5 text-sm">
+        {pricing ? <h2 ref={jobHeading} tabIndex={-1} className="outline-none min-w-0 flex-1 text-sm font-bold text-slate-900 max-[350px]:text-xs">Scope &amp; Pricing</h2> : <div className="flex min-w-0 flex-col gap-0.5 text-sm">
           {estimatePracticeOnly && <span className="text-xs font-bold text-amber-800">Practice only · Nothing is sent</span>}
           <span className="text-xs text-slate-600">{isChecklistDraft ? 'Inspection Checklist' : totalsTitle}</span>
           {!isChecklistDraft ? <strong className="text-slate-950">{invoiceTotals && <span className="text-sm font-normal">Subtotal </span>}{totalLabel}</strong> : null}
@@ -587,7 +591,7 @@ export function ContractorDraftComposer({
         ) : null}
         <button type="button" onClick={() => {
           if (pricing && !validation.validate('plan')) return;
-          if (pricing && needsDocument(draft)) setSaveChoice(true);
+          if (pricing && !pricing.pendingJob && needsDocument(draft)) setSaveChoice(true);
           else onSave();
         }} disabled={!canSave || saving || interactionDisabled} className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-blue-200 bg-white px-4 py-2 text-sm font-bold text-blue-700 shadow-sm hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50">
           {!pricing && <Save size={16} />}
@@ -605,23 +609,13 @@ export function ContractorDraftComposer({
 
       <fieldset disabled={interactionDisabled} className="contents" aria-label={pricing ? 'Job details' : 'Draft planning fields'}>
       <div className={pricing ? documentCanvas + ' mt-3' : 'contents'}>
-      <section aria-label="Customer and work" className={pricing ? "space-y-3 break-words" : "space-y-4"}>
-      {pricing && <>
-        <JobDocumentBanner business={previewBusinessName} logo={previewBusinessLogoUrl} stage="Unsent" />
-        <p className="text-xs font-semibold text-slate-700">* Required</p>
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
-          <h3 ref={jobHeading} tabIndex={-1} className="min-w-0 flex-1 basis-36 outline-none">
-            <label className="block"><span className="mb-1 block text-xs font-bold uppercase tracking-wider text-slate-700">Job title *</span>
-            <input required {...validation.bind('title')} className="min-h-11 w-full rounded-lg border border-slate-200 px-2 text-lg font-bold text-slate-950" aria-label="Job title"
-              value={draft.title} placeholder="Job title" onChange={event => onChange({ ...draft, title: event.target.value })}/>
-            </label>
-            {validation.note('title')}
-          </h3>
-          <strong className="text-lg tabular-nums text-slate-950">{totalLabel}</strong>
-        </div>
-      </>}
-      {detailFields}
-      </section>
+      {pricing ? (
+        <JobDocumentFields business={previewBusinessName} logo={previewBusinessLogoUrl} draft={draft}
+          stage={jobStage} starting={pricing.pendingJob} saving={saving} propertyIssue={propertyIssue}
+          customers={customerOptions} disabled={interactionDisabled} onAddCustomer={onAddCustomer}
+          addCustomerDisabled={addCustomerDisabled} customerCreationPanel={customerCreationPanel}
+          onChange={onChange} onSubjectChange={updateDraftSubject} validation={validation} totalLabel={totalLabel} />
+      ) : <section aria-label="Customer and work" className="space-y-4">{detailFields}</section>}
 
       <section aria-label="Scope and pricing" className="space-y-4 border-t border-slate-200 pt-3">
         {!pricing && <div><h3 className="text-base font-bold text-slate-950">2. Scope &amp; pricing</h3><p className="mt-1 text-sm text-slate-500">{estimatePracticeOnly ? 'Adjust the example quantities and prices, or add your own fictional lines.' : 'Build a work list or start from an inspection checklist.'}</p></div>}
@@ -888,6 +882,7 @@ export function ContractorDraftComposer({
       {showEstimateLaborControls && totals.missingLaborRate ? (
         <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">Labor hours need a rate. Open Labor settings to include them in the total.</p>
       ) : null}
+      {pricing && extraDetails}
       {pricing && <PricingFields validation={validation} value={draft.pricingOptions} change={pricingOptions => onChange({ ...draft, pricingOptions })}
         tools={pricing.tools} subtotal={totals.subtotalCents} />}
       {pricing ? <div className="ml-auto max-w-xs space-y-1 border-t border-slate-200 pt-3 text-sm text-slate-700">

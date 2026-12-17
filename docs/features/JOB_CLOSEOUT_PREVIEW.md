@@ -5,9 +5,16 @@ Only the active contractor owner can read or save a plan. The server checks cont
 
 ## Job page comparison
 
-In Work, select New Job, choose the customer, enter the job title and create the job. The saved plan opens in Scope & Pricing. Add expense stays with the line item tools. Job closeout expands below them for the owner, even with zero expenses. Save private plan is separate from saving the customer document.
+Work → New Job opens Scope & Pricing directly. Pick or add the customer and enter a job title. The first private save runs after a 900 ms pause with a valid selection and title. An empty visit saves nothing. The same editor stays open as the badge changes to Saved and the authorized expense tools appear. Additional edits use Save. Edits during the request and incomplete prices stay in the editor with an unsaved warning. Document-only settings still require the existing explicit choice. A confirmed failure allows a retry. If confirmation is lost, return to Work to check the saved jobs before trying again. The current create RPC allocates the ID, so the editor blocks a second create attempt after an uncertain result.
 
-After starting field work, the saved job uses the same header, customer, scope and line item layout. Job details opens the existing field controls. Documents appears when linked documents exist. The saved lines are read-only here. Approval, billing, job status and customer delivery keep their existing controls.
+| Prior intake at 26077449 | New Job | Before first save | After first save |
+| --- | --- | --- | --- |
+| ![Previous intake](job-page/old-phone.png) | ![One editor](job-page/new-phone.png) | ![Filled](job-page/before-phone.png) | ![Saved](job-page/after-phone.png) |
+| [Previous desktop](job-page/old-desktop.png) | [Desktop editor](job-page/new-desktop.png) | [Desktop filled](job-page/before-desktop.png) | [Desktop saved](job-page/after-desktop.png) |
+
+The first-save captures are 390 × 844 and 1280 × 960 WebKit viewports at scroll origin. The test asserts identical document coordinates and widths for the toolbar, Preview, business banner, customer, Rental, title, scope and line items before and after the response and on reopen. It clicks Work's real New Job control and uses the app's editor frame, composer, save handler, request mapper and response reconciliation with an in-memory fictional RPC. Network requests outside the local origin are blocked. No authenticated hosted session or physical device was used.
+
+After starting field work, the saved job keeps the same header and section order. Add expense stays with the line item tools. The owner can expand Job closeout even with zero expenses. Save private plan remains separate. Job details opens the field controls. Completing a simple service job in the workspace returns to that job without starting an invoice or recording payment. Direct invoices retain their separate Close job action. Review partial invoice opens the existing completed-item selection when prior billing can be reconciled and there is no payment schedule. Explicit invoice creation makes an unsent draft. Customer response still requires the homeowner or an authorized secure recipient. Contractor-recorded verbal approval needs a distinct supported operation.
 
 | Before at 4a3f31b | Editable plan | Saved field job | Reopened in progress | Completed |
 | --- | --- | --- | --- | --- |
@@ -16,7 +23,7 @@ After starting field work, the saved job uses the same header, customer, scope a
 [Desktop at completion](job-page/desktop.png). These WebKit captures use the app components with fictional records and simulated host callbacks with no authenticated data. The first column shows the old in-progress screen. The remaining columns follow one example with no recorded expenses.
 
 ## Local validation
-Run Vite with `VITE_SERVSYNC_DEV_JOB_EXPENSES=true VITE_SERVSYNC_JOB_CLOSEOUT_PREVIEW=true npm run dev -- --host 127.0.0.1`. The local Playwright test in `tests/e2e/private-expense-dialog.spec.ts` injects a fictional job, quote, partial payment and expense ledger, blocks all non-loopback requests, then saves and reopens the private plan through the simulated RPC. The local WebKit test in `tests/e2e/job-document-continuity.spec.ts` mounts the Work list, New Job form, pricing composer and saved view at 390 and 1280 pixels. It simulates creation, adoption and lifecycle updates in memory. It does not perform a live conversion or completion. The Sandbox allowlist and disabled-by-default build flag exclude Production and Demo. `node --import tsx --test tests/expenses/*.test.ts tests/work/job-workspace.test.ts` runs the data and workspace tests.
+Run Vite with `VITE_SERVSYNC_DEV_JOB_EXPENSES=true VITE_SERVSYNC_JOB_CLOSEOUT_PREVIEW=true npm run dev -- --host 127.0.0.1`. The local Playwright test in `tests/e2e/private-expense-dialog.spec.ts` injects a fictional job, quote, partial payment and expense ledger, blocks all non-loopback requests, then saves and reopens the private plan through the simulated RPC. Run `tests/e2e/job-create-continuity.spec.ts` for New Job, saved job recovery and canceled estimate and invoice reviews. The separate WebKit test in `tests/e2e/job-document-continuity.spec.ts` mounts the Work list, pricing composer and saved view at both widths. It simulates field adoption, lifecycle updates and the partial review callback in memory. It does not perform a live conversion or completion. The Sandbox allowlist and disabled-by-default build flag exclude Production and Demo. `node --import tsx --test tests/expenses/*.test.ts tests/work/job-workspace.test.ts` runs the data and workspace tests.
 
 The exact SQL in `servsync-owner-job-plan.sql` was rehearsed twice on disposable PostgreSQL with the same Sandbox work-scope and enrollment helper definitions, using fake identities. Verified owner edits, link conversion, stored zero, exact-retry idempotency, conflict detection, held workspace denial and absence of direct API role grants. The role checks included office, contractor admin, assigned technician, homeowner, platform admin, anonymous and cross-workspace. SQL was applied to the explicitly approved ServSync Sandbox only; no live records were used. Postflight confirmed private forced RLS and only the new authenticated RPC grant, no rows created by installation, and preserved enrollment/restart statuses.
 
@@ -25,7 +32,7 @@ The named review branch can activate the UI only on a Vercel Preview whose exist
 
 CPA export is separate. Do not assign lifetime invoice balances to a year by invoice or job date; actual dated payments, refunds, tax and incurred costs need their own verification.
 
-## Review evidence for the layout change
+## Earlier review evidence for the saved layout
 
 The protected Preview for `684468a0` built against the expected Sandbox target and redirected anonymous requests to Vercel authentication. Local checks passed for the 13 browser scenarios, 62 Work and expense cases, and 31 architecture cases. This revision used no signed-in hosted records.
 

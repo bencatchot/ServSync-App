@@ -30,7 +30,7 @@ import { overviewPropertySource, readPlanningProperty, savedPropertySubject } fr
 import { contractorInvoiceServiceAddress } from '../invoices/invoicePdfAddress';
 import { isComposerDraftJob } from '../jobs/jobRecordSelectors';
 import { estimateBillingSummary } from '../estimates/depositWorkflow';
-import { billingDifference, canBillApprovedScope, workAnchor, nextScheduleRow, workRecords, workStep, matchesWorkFilter, workFilters, type WorkFilter } from './workRecords';
+import { billingDifference, canBillApprovedScope, canReviewItemBilling, workAnchor, nextScheduleRow, workRecords, workStep, matchesWorkFilter, workFilters, type WorkFilter } from './workRecords';
 
 export type WorkLocation = { owner: string; selected: string; search: string; filter: WorkFilter;
   editor?: { inlineId?: string; title: string; recoveryAliases?: string[]; invoiceId?: string; draftId?: string };
@@ -65,6 +65,7 @@ type Props = {
   reopen?: (job: Inspection) => Promise<void>;
   resume: (target: DurableDraftOpenTarget) => void;
   openJob: (job: Inspection) => void;
+  reviewPartial?: (job: Inspection) => void;
   convert: (estimate: Estimate) => void;
   editEstimate: (estimate: Estimate) => void;
   editInvoice: (invoice: Invoice) => void;
@@ -340,18 +341,18 @@ export function JobWorkspace(p: Props) {
       <div className={p.editing ? 'contents' : documentCanvas}>
         {!p.editing && <section aria-label="Customer and work" className="space-y-3 break-words">
           <JobDocumentBanner business={contractor.business_name} logo={p.logo} stage={step.stage}/>
-          <div className="border-b border-slate-200 pb-3">
-            <p className="text-xs font-bold uppercase tracking-wider text-slate-700">Job title</p>
-            <h3 tabIndex={-1} id="job-overview-title" className="mt-1 text-lg font-bold text-slate-950 outline-none">
-              {row.title || 'Untitled work'}
-            </h3>
-          </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <div><p className="text-xs font-semibold uppercase tracking-wider text-slate-600">Customer</p>
               <p className="mt-1 text-sm text-slate-950">{describe(row)}</p>
             </div>
             {propertySource && <OverviewProperty key={row.key} client={client} source={propertySource}
               contractorId={contractor.id} locals={p.locals} connections={p.connections} />}
+          </div>
+          <div className="border-b border-slate-200 pb-3">
+            <p className="text-xs font-bold uppercase tracking-wider text-slate-700">Job title</p>
+            <h3 tabIndex={-1} id="job-overview-title" className="mt-1 text-lg font-bold text-slate-950 outline-none">
+              {row.title || 'Untitled work'}
+            </h3>
           </div>
           {content?.scope && <div>
             <p className="text-xs font-semibold uppercase tracking-wider text-slate-600">Scope of work</p>
@@ -374,6 +375,10 @@ export function JobWorkspace(p: Props) {
               <h3 className="text-base font-bold text-slate-950">Line items</h3>
               {expenses && <div className={lineTools} role="group" aria-label="Job expenses">{expenses}</div>}
               <SavedJobLines content={content} />
+              {billing && p.canCreateInvoice && p.reviewPartial && job && canReviewItemBilling(row, p.items[job.id] ?? [], p.invoices) &&
+                <button type="button" disabled={p.busy} className={secondary + ' mt-3'} onClick={() => p.reviewPartial?.(job)}>
+                  Review partial invoice
+                </button>}
               {content && !content.lines.length && <p className="mt-2 text-sm text-slate-600">No line items to display.</p>}
             </div>
           </section> : null}
