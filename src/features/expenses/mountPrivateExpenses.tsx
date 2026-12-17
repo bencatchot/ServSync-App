@@ -86,11 +86,12 @@ export function useExpenseDiscovery(client: SupabaseClient | null, company: stri
 
 export function createPlanningExpenseRenderer(
   access: ReturnType<typeof useExpenseEnrollment>, client: SupabaseClient | null,
-  company: string, user: string, role: TradeSectionContractorRole,
+  company: string, user: string, role: TradeSectionContractorRole, backendUrl?:string,
 ) {
   if (!client || !canManagePrivateExpenses(role)) return undefined;
-  return (id:string) => access.enabled
-    ? <PricingExpenseAction key={id} client={client} scope={{kind:'draft',id}} recoveryKey={user+':'+company} />
+  return (id:string, pricing = false) => access.enabled
+    ? <PricingExpenseAction key={[user,company,role,id].join(':')} client={client}
+      closeout={pricing && role === 'owner' && jobCloseoutPreviewEnabled(backendUrl) ? {estimates:[],invoices:[]} : undefined} scope={{kind:'draft',id}} recoveryKey={user+':'+company} />
     : expenseAccessHint(access);
 }
 

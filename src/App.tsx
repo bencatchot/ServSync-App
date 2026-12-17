@@ -40501,9 +40501,9 @@ function ContractorDashboard({
                   launchEnabled={sharedDraftComposerEnabled && !SERVSYNC_DEMO_PRESENTATION_MODE}
                   onRefreshCapabilities={refreshEffectiveDurableDraftCapabilities}
                   onLoadOutput={loadDurableDraftOutput}
-                  documentTools={workspace ? {reload: loadContractor, renderSchedule: renderEstimatePaymentScheduleEditor, estimateSend: !createEstimateCapability.disabled, invoiceSend: !sendInvoiceCapability.disabled, billing: canManageFinancialActions, locals: localCustomerContext, connections} : undefined}
+                  documentTools={workspace ? {loadJobItems: refreshJobWorkItemsForJob, reload: loadContractor, renderSchedule: renderEstimatePaymentScheduleEditor, estimateSend: !createEstimateCapability.disabled, invoiceSend: !sendInvoiceCapability.disabled, billing: canManageFinancialActions, locals: localCustomerContext, connections} : undefined}
                   renderPlanningExpenses={workspace && contractor ? createPlanningExpenseRenderer(
-                    expenseAccess, supabase, contractor.id, profile.id, currentContractorTeamRole) : undefined}
+                    expenseAccess, supabase, contractor.id, profile.id, currentContractorTeamRole, configuredSupabaseUrl) : undefined}
                   onJobCreated={workspace ? ({draft}) => setDurableDraftOpenTarget({kind:'durable', draftId:draft.draftId}) : undefined}
                   onAdoptOutput={workspace ? adoptWorkspaceOutput : adoptDurableDraftOutput}
                 />

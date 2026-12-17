@@ -1,3 +1,4 @@
+import { documentBar, documentCanvas, JobDocumentBanner, lineSection, lineTools } from '../work/JobDocument';
 import { usePricingValidation } from '../work/usePricingValidation';
 import '../work/pricing.css';
 import { PricingFields } from '../work/PricingFields';
@@ -570,7 +571,7 @@ export function ContractorDraftComposer({
         <span className="w-fit shrink-0 rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">Private Draft</span>
       </div>}
 
-      <div className={'sticky z-20 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white shadow-sm ' + (pricing ? 'top-[4.25rem] p-2 sm:top-2' : 'top-2 p-3')} data-testid="draft-action-bar">
+      <div className={pricing ? documentBar : 'sticky top-2 z-20 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white p-3 shadow-sm'} data-testid="draft-action-bar">
         {pricing ? <h2 className="min-w-0 flex-1 text-sm font-bold text-slate-900 max-[350px]:text-xs">Scope &amp; Pricing</h2> : <div className="flex min-w-0 flex-col gap-0.5 text-sm">
           {estimatePracticeOnly && <span className="text-xs font-bold text-amber-800">Practice only · Nothing is sent</span>}
           <span className="text-xs text-slate-600">{isChecklistDraft ? 'Inspection Checklist' : totalsTitle}</span>
@@ -603,14 +604,10 @@ export function ContractorDraftComposer({
       {inlineFeedback}
 
       <fieldset disabled={interactionDisabled} className="contents" aria-label={pricing ? 'Job details' : 'Draft planning fields'}>
-      <div className={pricing ? 'pricing-canvas min-w-0 space-y-4 rounded-xl border border-slate-200 bg-white p-3 shadow-sm sm:p-6' : 'contents'}>
+      <div className={pricing ? documentCanvas + ' mt-3' : 'contents'}>
       <section aria-label="Customer and work" className={pricing ? "space-y-3 break-words" : "space-y-4"}>
       {pricing && <>
-        <div className="-mx-3 -mt-3 flex items-center justify-between gap-3 rounded-t-xl bg-[#0078FF] px-4 py-5 text-white sm:-mx-6 sm:-mt-6 sm:px-6">
-          {previewBusinessLogoUrl && <img src={previewBusinessLogoUrl} alt="" className="size-11 rounded bg-white object-contain" />}
-          <p className="min-w-0 flex-1 text-lg font-semibold">{previewBusinessName || 'Contractor'}</p>
-          <span className="rounded-full bg-white/20 px-2 py-1 text-xs font-semibold">Unsent</span>
-        </div>
+        <JobDocumentBanner business={previewBusinessName} logo={previewBusinessLogoUrl} stage="Unsent" />
         <p className="text-xs font-semibold text-slate-700">* Required</p>
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
           <h3 ref={jobHeading} tabIndex={-1} className="min-w-0 flex-1 basis-36 outline-none">
@@ -728,12 +725,12 @@ export function ContractorDraftComposer({
       {pricing && templatePickerOpen && <PricingSheet title="Use template" close={() => { setTemplatePickerOpen(false); setPendingTemplate(null); }}>
         {templateChoices}
       </PricingSheet>}
-      <div className={pricing ? 'rounded-xl border border-blue-200 bg-blue-50 p-3 sm:p-4' : 'rounded-2xl border border-slate-200 bg-slate-50 p-4'} data-testid="durable-draft-work-items">
+      <div className={pricing ? lineSection : 'rounded-2xl border border-slate-200 bg-slate-50 p-4'} data-testid="durable-draft-work-items">
         <div className="mb-3">
           <div>
             <h3 className="text-base font-bold text-slate-950">{workItemsHeading}</h3>
             {pricing && <p className="mt-1 text-sm leading-5 text-slate-700">Price at least one line for an estimate and every line for an invoice. Enter 0 for included work.</p>}
-            {pricing ? <div className="mt-2 grid grid-cols-2 gap-2 max-[350px]:[&>button]:text-xs sm:flex sm:flex-wrap sm:items-center" role="group" aria-label={actionBarExtra ? 'Line item tools and expenses' : 'Line item tools'}>
+            {pricing ? <div className={lineTools} role="group" aria-label={actionBarExtra ? 'Line item tools and expenses' : 'Line item tools'}>
               <button type="button" onClick={addLine} {...addLineTouch} className="inline-flex min-h-11 items-center justify-center gap-1 rounded-lg bg-blue-600 px-1 text-sm font-semibold text-white sm:px-2.5"><Plus size={14}/>Add blank line</button>
               {canViewPriceBook && <button type="button" onClick={() => setBookOpen(true)} className="min-h-11 rounded-lg border border-blue-200 bg-white px-2 text-sm font-semibold text-blue-700">Price Book</button>}
               <button type="button" onClick={() => { setPendingTemplate(null); setTemplatePickerOpen(true); }} className="min-h-11 rounded-lg border border-blue-200 bg-white px-2 text-sm font-semibold text-blue-700">Use template</button>

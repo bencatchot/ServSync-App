@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { savedJobContent } from '../../src/features/work/savedJobContent';
 import { overviewPropertySource, savedPropertySubject, readPlanningProperty } from '../../src/features/work/planningProperty';
 import type { DurableDraftSupabaseClient } from '../../src/features/drafts/durableDraftLaunchApi';
 import type { Estimate, Inspection, Invoice, JobWorkItem } from '../../src/types';
@@ -267,4 +268,29 @@ test('importing legacy work keeps the draft once without hiding a different same
   assert.deepEqual(after.map(row=>row.key), ['draft:source','draft:other']);
   assert.ok(after.every(row => !row.legacy));
   assert.ok(workStep(workRecords('office', [], [job], [], [])[0], [], true).attention);
+});
+
+
+test('the saved job shows only current field lines, with no private note or invoice substitution', () => {
+  const [row] = workRecords('office', [], [job], [estimate], [paid]);
+  const line = { id:'field', contractor_id:'office', inspection_id:'j', title:'Install', quantity:1,
+    unit:'each', billable:true, completion_status:'open', unit_price_cents:0, internal_notes:'private' } as JobWorkItem;
+  const view = savedJobContent(row, [line, {...line,id:'blank',unit_price_cents:null},
+    {...line,id:'excluded',billable:false,unit_price_cents:15000},
+    {...line,contractor_id:'different'}, {...line,inspection_id:'elsewhere'},
+    {...line,completion_status:'removed'}, {...line,completion_status:'declined'}]);
+  assert.deepEqual(view?.lines.map(l => [l.id,l.price,l.nonBillable]),[
+    ['field',0,false], ['blank',null,false], ['excluded',null,true],
+  ]);
+  assert.ok(!JSON.stringify(view).includes('private'));
+  assert.equal(savedJobContent({...row,unavailable:true},[line]),null);
+});
+
+test('without a field job, show the single quote in order and never combine it with payment documents', () => {
+  const quote = {...estimate, inspection_id:null, scope:'Install', line_items:[
+    {id:'b',sort_order:2,description:'Second'}, {id:'a',sort_order:1,line_title:'First'},
+  ]} as Estimate;
+  const [row] = workRecords('office',[],[],[quote],[paid]);
+  assert.deepEqual(savedJobContent(row,[])?.lines.map(i=>i.title),['First','Second']);
+  assert.equal(savedJobContent({...row,estimates:[],invoices:[paid,{...paid,id:'other'}]},[]),null);
 });

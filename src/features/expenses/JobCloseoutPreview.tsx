@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from 'react';
-import { LockKeyhole } from 'lucide-react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Scope } from './ledger';
 import { jobPlanGateway, type PlanReply } from './jobPlanGateway';
@@ -13,8 +12,10 @@ const hint = 'text-xs text-slate-600';
 type PlanState = PlanReply | { kind:'loading' };
 const fieldText = (n:number) => (n/100).toFixed(2).replace(/\.00$/, '');
 
+export type JobPlanContext = Pick<WorkRecord, 'estimates' | 'invoices' | 'unavailable'>;
+
 export function JobCloseoutPreview({ row, recordedCosts, client, scope }: {
-  row: WorkRecord; recordedCosts: number; client:SupabaseClient; scope:Scope;
+  row: JobPlanContext; recordedCosts: number; client:SupabaseClient; scope:Scope;
 }) {
   const [materials, setMaterials] = useState('');
   const [hours, setHours] = useState('');
@@ -81,11 +82,8 @@ export function JobCloseoutPreview({ row, recordedCosts, client, scope }: {
   const result = compareJobCloseout(facts, recordedCosts, ready ? materials : '', ready ? hours : '', ready ? rate : '');
   const quoteLabel = facts.quoteStatus === 'draft' ? 'Unsent estimate, before tax'
     : facts.quoteStatus === 'accepted' ? 'Accepted estimate, before tax' : 'Estimate, before tax';
-  return <section aria-label="Job closeout preview" className="mb-4 space-y-4 rounded-xl border border-blue-200 bg-blue-50/40 p-4">
-    <div>
-      <h3 className="flex items-center gap-2 text-lg font-bold text-slate-950"><LockKeyhole size={16} aria-hidden />Job closeout</h3>
-      <p className={hint}>Owner only · Preview. Nothing here changes the quote, invoices, or expenses.</p>
-    </div>
+  return <section aria-label="Job closeout preview" className="min-w-0 space-y-4 border-t border-slate-200 p-3 sm:p-4">
+    <p className={hint}>Private preview. Nothing here changes the quote, invoices, or expenses.</p>
     <dl className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-3">
       {[[quoteLabel, money(facts.quote)], ['Recorded collections (includes tax)', money(facts.collected)],
         ['Recorded direct costs', money(result.actual)]].map(([label, value]) =>

@@ -90,8 +90,8 @@ import {
 } from './draftCustomerOptions';
 
 type DurableDraftWorkspaceProps = {
-  documentTools?: DocumentTools;
-  renderPlanningExpenses?: (draftId: string) => ReactNode;
+  documentTools?: DocumentTools & { loadJobItems: (id: string) => Promise<unknown> };
+  renderPlanningExpenses?: (draftId: string, pricing: boolean) => ReactNode;
   onJobCreated?: (created: { draft: DurableDraftListPresentation; subject: DurableDraftCanonicalState['draft']['subject'] }) => void;
   previewBusinessName?: string;
   previewBusinessLogoUrl?: string;
@@ -1582,6 +1582,12 @@ export function DurableDraftWorkspace({
       if (!isCurrent()) return;
       const validated = validateDurableDraftLoadedOutput(loaded, { outputType, outputId, contractorId });
       if (!validated.ok) throw new Error('DRAFT_RESPONSE_INVALID');
+      // The job record arrives before the next Work refresh. Include its saved
+      // lines on first display, under the same open/retry and stale-target checks.
+      if (loaded.type === 'job' && documentTools) {
+        await documentTools.loadJobItems(loaded.id);
+        if (!isCurrent()) return;
+      }
       if (source === 'automatic' && intent) {
         dispatchPostLaunchNavigation({ type: 'START_ADOPTION', token: intent.token });
       }
@@ -1897,7 +1903,7 @@ export function DurableDraftWorkspace({
       {target?.kind === 'new' && target.practiceHandoff && !canonical?.draft.draftId && <p className="rounded-xl bg-amber-50 p-3 text-sm">New unsaved Draft copied from Practice. Choose a real customer and Save Draft. Until then, leaving or reloading this editor discards changes made here; Practice can reopen the original transferred copy. After a save starts, check Work for the result before retrying. Nothing is sent by saving.</p>}
       <div aria-live="polite" className="sr-only">{saveState === 'saving' ? onJobCreated ? 'Saving job' : 'Saving Draft' : launchState.phase === 'preparing' ? 'Preparing launch protection' : launchState.phase === 'launching' ? `Creating ${outputFamilyLabel(outputType)}` : launchState.phase === 'reconciling_consumed' || launchState.phase === 'reconciling_lifecycle' ? 'Refreshing canonical Draft status' : saveState === 'saved' ? onJobCreated ? 'Job saved' : 'Draft saved' : saveState === 'failed' ? onJobCreated ? 'Job save failed' : 'Draft save failed' : ''}</div>
       <ContractorDraftComposer
-        actionBarExtra={canonical?.draft.draftId && renderPlanningExpenses?.(canonical.draft.draftId)}
+        actionBarExtra={canonical?.draft.draftId && renderPlanningExpenses?.(canonical.draft.draftId, pricing)}
         jobLabels={Boolean(onJobCreated)}
         pricing={pricing && documentTools ? {
           tools: documentTools,

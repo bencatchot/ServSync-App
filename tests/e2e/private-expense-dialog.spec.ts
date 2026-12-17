@@ -124,12 +124,12 @@ test('job overview starts a private entry directly and still opens history separ
       recoveryKey:'fixture',overview:true}));
   });
   const btn=(name:string)=>page.getByRole('button',{name,exact:true});
-  await expect(page.getByRole('heading',{name:'Expenses (0)'})).toBeVisible();
+  await expect(btn('View job expenses')).toContainText('(0)');
   await btn('Add expense').click();
   await expect(page.getByLabel(/Amount/)).toBeVisible();
   await btn('Close expenses').click();
   await btn('View job expenses').click();
-  await expect(btn('Add expense')).toBeVisible();
+  await expect(page.getByRole('dialog').getByRole('button',{name:'Add expense'})).toBeVisible();
   await expect(page.getByLabel(/Amount/)).toHaveCount(0);
 });
 
@@ -220,7 +220,13 @@ test('Work → job closeout saves and reopens a private owner plan without expos
   });
   test.skip(!flag, 'Set VITE_SERVSYNC_DEV_JOB_EXPENSES=true and VITE_SERVSYNC_JOB_CLOSEOUT_PREVIEW=true on the local Vite server');
   await page.getByRole('button', {name:/Fictional porch job/}).click();
+  await page.getByRole('button',{name:'Documents',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Preview estimate'})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Preview progress invoice'})).toBeVisible();
   const summary = page.getByRole('region',{name:'Job closeout preview'});
+  const closeout = page.locator('summary').filter({hasText:'Job closeout'});
+  await expect(summary).toHaveCount(0);
+  await closeout.click();
   await expect(summary).toBeVisible();
   await summary.getByLabel('Estimated materials ($)',{exact:true}).fill('502.51');
   await summary.getByLabel('Estimated labor hours',{exact:true}).fill('21');
@@ -230,9 +236,10 @@ test('Work → job closeout saves and reopens a private owner plan without expos
   await expect(summary.getByText('$480.00',{exact:true})).toBeVisible();
   await summary.getByRole('button',{name:'Save private plan',exact:true}).click();
   await expect(summary.getByRole('status',{name:''}).filter({hasText:'Plan saved privately.'})).toBeVisible();
-  await page.getByRole('button',{name:'All jobs',exact:true}).click();
+  await page.getByRole('button',{name:'Back to Work',exact:true}).click();
   await expect(summary).toHaveCount(0);
   await page.getByRole('button', {name:/Fictional porch job/}).click();
+  await closeout.click();
   await expect(summary.getByLabel('Estimated materials ($)',{exact:true})).toHaveValue('502.51');
   await expect(summary.getByLabel('Estimated labor hours',{exact:true})).toHaveValue('21');
   await expect(summary.getByLabel('Internal labor cost per hour ($)',{exact:true})).toHaveValue('75');
@@ -242,5 +249,6 @@ test('Work → job closeout saves and reopens a private owner plan without expos
   await expect(summary.getByLabel('Estimated materials ($)',{exact:true})).toHaveValue('502.51');
   await page.getByRole('button',{name:'Switch to office',exact:true}).click();
   await expect(summary).toHaveCount(0);
+  await expect(closeout).toHaveCount(0);
   await expect(page.getByRole('button',{name:'View job expenses',exact:true})).toBeVisible();
 });

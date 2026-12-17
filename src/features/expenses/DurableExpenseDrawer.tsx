@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { LockKeyhole, Plus } from 'lucide-react';
-import type { WorkRecord } from '../work/workRecords';
+import type { JobPlanContext } from './JobCloseoutPreview';
 import { JobCloseoutPreview } from './JobCloseoutPreview';
 import { ExpensePanel } from './ExpensePanel';
 import { expenseRpc, type ExpenseTech } from './durableGateway';
@@ -86,58 +86,29 @@ function OpenExpenseDrawer({client,scope,close,recoveryKey,recoveryAliases,start
   </div>;
 }
 
-export function DurableExpenseDrawer({client,scope,recoveryKey,recoveryAliases,initiallyOpen=false,overview=false,closeout}:DrawerProps & {initiallyOpen?:boolean;overview?:boolean;closeout?:WorkRecord}) {
-  const [open,setOpen]=useState(initiallyOpen);
-  const [adding,setAdding]=useState(false);
-  const addTrigger=useRef<HTMLButtonElement>(null);
-  const trigger=useRef<HTMLButtonElement>(null);
-  const [count, setCount] = useState<string>();
-  const [closeoutCosts, setCloseoutCosts] = useState<number|null>(null);
-  const showCloseout = Boolean(closeout);
-  useEffect(() => {
-    if (!overview || open) return;
-    let active = true;
-    setCount(undefined);
-    void expenseRpc(client,{kind:scope.kind,id:scope.id}).read().then(view => {
-      if (active && view.kind === 'manage') {
-        setCount(view.entries.length === 25 ? '25+' : String(view.entries.length));
-        if (showCloseout) setCloseoutCosts(view.costsCents);
-      } else if (active) setCloseoutCosts(null);
-    }).catch(() => { if (active) setCloseoutCosts(null); });
-    return () => { active = false; };
-  }, [client,open,overview,scope.id,scope.kind,showCloseout]);
-  return <div className={overview ? 'ex-embedded rounded-2xl border border-slate-200 bg-white p-4 shadow-sm' : 'ex-embedded'}>
-    {closeout && closeoutCosts !== null && <div hidden={open}>
-      <JobCloseoutPreview row={closeout} recordedCosts={closeoutCosts} client={client} scope={scope} />
-    </div>}
-    {overview && !open && <div className="mb-2 flex items-center gap-2">
-      <h3 className="text-lg font-bold text-slate-950">Expenses{count !== undefined && ' (' + count + ')'}</h3>
-      <span className="text-sm text-slate-600">Private to this job</span>
-    </div>}
-    {open ? <OpenExpenseDrawer
-      key={[recoveryKey,scope.kind,scope.id,recoveryAliases?.join('|')].join('/')}
-      recoveryAliases={recoveryAliases} client={client} scope={scope} recoveryKey={recoveryKey}
-      startAdding={adding}
-      close={initiallyOpen && scope.kind==='draft' ? undefined : ()=>{
-        setOpen(false);
-        requestAnimationFrame(()=>((adding && addTrigger.current) || trigger.current)?.focus());
-      }}
-    /> : <div className={overview ? 'flex flex-wrap gap-2' : undefined}>
-      {overview && count !== undefined && <button ref={addTrigger} type="button" className="ex-primary min-h-11"
-        onClick={()=>{setAdding(true);setOpen(true);}}><Plus size={16} aria-hidden/> Add expense</button>}
-      <button ref={trigger} type="button" onClick={()=>{setAdding(false);setOpen(true);}}>
-        <LockKeyhole size={16}/> {overview ? 'View job expenses' : 'Private expenses'}
-      </button>
-    </div>}
+export function DurableExpenseDrawer({overview,closeout,...props}:DrawerProps & {overview?:boolean;closeout?:JobPlanContext}) {
+  const [open,setOpen]=useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  if (overview) return <PricingExpenseAction {...props} closeout={closeout} requireManaged />;
+  return <div className="ex-embedded">
+    {open ? <OpenExpenseDrawer {...props} close={()=>{
+      setOpen(false);
+      requestAnimationFrame(()=>trigger.current?.focus());
+    }} /> : <button ref={trigger} type="button" onClick={()=>setOpen(true)}>
+      <LockKeyhole size={16}/> Private expenses
+    </button>}
   </div>;
 }
 
 // A modal keeps the pricing editor mounted and its scroll position intact.
-export function PricingExpenseAction(props: DrawerProps) {
+export function PricingExpenseAction({closeout,requireManaged,...props}: DrawerProps & {
+  closeout?:JobPlanContext; requireManaged?:boolean;
+}) {
+  const [ledger,setLedger] = useState<{costs:number; count:string}>();
+  const [inspectPlan,setInspectPlan] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const [saved,setSaved] = useState(false);
   const [adding,setAdding] = useState(false);
-  const [count,setCount] = useState<string>();
   const history = useRef<HTMLButtonElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
@@ -145,10 +116,14 @@ export function PricingExpenseAction(props: DrawerProps) {
   useEffect(() => {
     if (open) return;
     let live = true;
-    setCount(undefined);
+    // Keep the same trigger mounted while refreshing so dialog focus returns to it.
     void expenseRpc(client,{kind:scope.kind,id:scope.id}).read().then(view => {
-      if (live && view.kind === 'manage') setCount(view.entries.length === 25 ? '25+' : String(view.entries.length));
-    }).catch(() => { /* Opening the dialog retries. Never report a false zero. */ });
+      if (!live) return;
+      setLedger(view.kind === 'manage' ? {
+        count:view.entries.length === 25 ? '25+' : String(view.entries.length),
+        costs:view.costsCents,
+      } : undefined);
+    }).catch(() => { if (live) setLedger(undefined); });
     return () => { live = false; };
   }, [client,scope.kind,scope.id,open]);
   function show(add:boolean) {
@@ -158,20 +133,27 @@ export function PricingExpenseAction(props: DrawerProps) {
     dialog.current?.showModal();
   }
   return <>
-    <button ref={trigger} type="button" aria-haspopup="dialog" aria-description="Private job expense. Never added to customer prices."
+    {(!requireManaged || ledger) && <button ref={trigger} type="button" aria-haspopup="dialog" aria-description="Private job expense. Never added to customer prices."
       className="inline-flex min-h-11 items-center justify-center gap-1 rounded-lg bg-[#223D67] px-1 text-sm font-semibold text-white shadow-sm hover:bg-slate-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 sm:px-3"
       onClick={() => show(true)}>
       <Plus size={16} aria-hidden="true"/> Add expense
       <LockKeyhole size={14} aria-hidden="true" className="ml-1 hidden sm:block"/>
-    </button>
+    </button>}
     <div className="col-span-full flex flex-wrap items-center gap-x-3">
       <button type="button" aria-haspopup="dialog" aria-label="View job expenses" ref={history}
         className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-blue-700 underline underline-offset-2"
         onClick={()=>show(false)}>
-        <LockKeyhole size={14} aria-hidden/> View job expenses{count !== undefined && ' (' + count + ')'}
+        <LockKeyhole size={14} aria-hidden/> View job expenses{ledger && ' (' + ledger.count + ')'}
       </button>
       {saved && !open && <p role="status" className="text-sm font-semibold text-emerald-800">Expense saved to this job.</p>}
     </div>
+    {closeout && ledger && <details className="col-span-full w-full min-w-0 rounded-lg border border-slate-200 bg-white"
+      onToggle={event=>{if(event.currentTarget.open) setInspectPlan(true);}}>
+      <summary className="min-h-11 cursor-pointer px-3 py-3 text-sm font-semibold text-slate-800">
+        Job closeout <span className="ml-1 text-xs font-normal text-slate-600">Owner only</span>
+      </summary>
+      {inspectPlan && <JobCloseoutPreview row={closeout} recordedCosts={ledger.costs} client={client} scope={scope} />}
+    </details>}
     <dialog aria-label="Private expenses" ref={dialog} onClose={event => {
       // React also forwards close events from the nested receipt preview.
       if (event.target !== event.currentTarget) return;

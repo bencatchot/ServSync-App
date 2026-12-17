@@ -1,9 +1,11 @@
+import { savedJobContent } from './savedJobContent';
+import { documentBar, documentCanvas, JobDocumentBanner, lineSection, lineTools, SavedJobLines } from './JobDocument';
 import { JobDocumentActions, type JobDocumentControls } from './JobDocumentActions';
 import { isSimpleServiceJob } from './contractorJobWorkflow';
 import { directInvoice, directState, useDirectJobs } from './directJobStatus';
 import type { ContractorWorkDashboardProps } from './ContractorWorkDashboard';
 import type { createPrivateExpenseRenderer } from '../expenses/mountPrivateExpenses';
-import { useEffect, useLayoutEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { ArrowLeft, ChevronRight, FileText, Plus } from 'lucide-react';
 import type {
@@ -100,6 +102,7 @@ export function JobWorkspace(p: Props) {
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [sendProblem,setSendProblem] = useState('');
+  const documents = useRef<HTMLDivElement>(null);
   const [sending,setSending] = useState(false);
   const [reopening,setReopening] = useState(false);
   async function sendSaved(doc:Estimate|Invoice) {
@@ -171,7 +174,7 @@ export function JobWorkspace(p: Props) {
   const back = !p.editing && location.selected && (
     <button
       type="button"
-      className={secondary}
+      className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-blue-700"
       onClick={() => {
         setSendProblem('');
         setPdfError(false);
@@ -180,7 +183,7 @@ export function JobWorkspace(p: Props) {
       }}
     >
       <ArrowLeft size={16} />
-      {location.filter === 'all' && !location.search ? 'All jobs' : 'Back to results'}
+      {location.filter === 'all' && !location.search ? 'Back to Work' : 'Back to results'}
     </button>
   );
   if (readDrafts && !drafts)
@@ -316,29 +319,64 @@ export function JobWorkspace(p: Props) {
     : legacy && capabilities.canImportLegacyDraft
       ? () => p.resume({ kind: 'legacy', inspectionId: legacy.id })
       : null;
+  const content = !p.editing && manager ? savedJobContent(row, p.items[job?.id ?? ''] ?? []) : null;
+  const expenses = scope && (p.renderExpenses(scope.kind, scope.id, p.contractor.id, row.aliases, true,
+    row.unavailable ? undefined : row) ?? p.expenseHint);
+  const hasDocuments = estimates.length + invoices.length > 0;
   return (
-    <section className="space-y-4" data-testid="job-workspace-overview">
+    <section className="pricing-editor min-w-0 space-y-3" data-testid="job-workspace-overview">
       {back}
-      <div className={card}>
-        <span className={stageClass}>{step.stage}</span>
-        <h2 tabIndex={-1} id="job-overview-title" className="mt-2 break-words text-xl font-bold text-slate-950">
-          {row.title || 'Untitled work'}
-        </h2>
-        <p className="break-words text-sm text-slate-600">{describe(row)}</p>
-        {propertySource && (
-          <OverviewProperty key={row.key} client={client} source={propertySource}
-            contractorId={contractor.id} locals={p.locals} connections={p.connections} />
-        )}
-        {row.unlinked && scope?.kind !== 'draft' && (
-          <p>
-            {estimate
-              ? 'No linked job.'
-              : 'Unlinked invoice.'}
-          </p>
-        )}
-        {row.unavailable && (
-          <p role="status">A saved link is missing or inconsistent. Related work has been kept separate.</p>
-        )}
+      {!p.editing && <div className={documentBar}>
+        <h2 className="min-w-0 flex-1 text-sm font-bold text-slate-900 max-[350px]:text-xs">Scope &amp; Pricing</h2>
+        {job && <button type="button" className={primary} onClick={() => {
+          navigate({ ...location, editor: { title: row.title, recoveryAliases: row.aliases } });
+          p.openJob(job);
+        }}>Job details</button>}
+        {hasDocuments && <button type="button" className={job ? secondary : primary} onClick={() => {
+          documents.current?.focus({preventScroll:true});
+          documents.current?.scrollIntoView({block:'start'});
+        }}>Documents</button>}
+      </div>}
+      <div className={p.editing ? 'contents' : documentCanvas}>
+        {!p.editing && <section aria-label="Customer and work" className="space-y-3 break-words">
+          <JobDocumentBanner business={contractor.business_name} logo={p.logo} stage={step.stage}/>
+          <div className="border-b border-slate-200 pb-3">
+            <p className="text-xs font-bold uppercase tracking-wider text-slate-700">Job title</p>
+            <h3 tabIndex={-1} id="job-overview-title" className="mt-1 text-lg font-bold text-slate-950 outline-none">
+              {row.title || 'Untitled work'}
+            </h3>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div><p className="text-xs font-semibold uppercase tracking-wider text-slate-600">Customer</p>
+              <p className="mt-1 text-sm text-slate-950">{describe(row)}</p>
+            </div>
+            {propertySource && <OverviewProperty key={row.key} client={client} source={propertySource}
+              contractorId={contractor.id} locals={p.locals} connections={p.connections} />}
+          </div>
+          {content?.scope && <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-600">Scope of work</p>
+            <p className="mt-1 whitespace-pre-wrap text-sm text-slate-900">{content.scope}</p>
+          </div>}
+          {row.unlinked && scope?.kind !== 'draft' && (
+            <p>
+              {estimate
+                ? 'No linked job.'
+                : 'Unlinked invoice.'}
+            </p>
+          )}
+          {row.unavailable && (
+            <p role="status">A saved link is missing or inconsistent. Related work has been kept separate.</p>
+          )}
+        </section>}
+        {p.editing ? expenses && <div className={lineTools}>{expenses}</div> :
+          (expenses || content?.lines.length) ? <section aria-label="Scope and pricing" className="border-t border-slate-200 pt-3">
+            <div className={lineSection}>
+              <h3 className="text-base font-bold text-slate-950">Line items</h3>
+              {expenses && <div className={lineTools} role="group" aria-label="Job expenses">{expenses}</div>}
+              <SavedJobLines content={content} />
+              {content && !content.lines.length && <p className="mt-2 text-sm text-slate-600">No line items to display.</p>}
+            </div>
+          </section> : null}
         {directInvoice(row) && <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t pt-3">
           {decision ? <>
             <span role="status" className="text-sm font-bold">{decision.closed?'Job closed':'Job open'}</span>
@@ -352,8 +390,7 @@ export function JobWorkspace(p: Props) {
             <button type="button" className={secondary} onClick={direct.refresh}>Refresh status</button>
           </> : <span role="status">Checking job status…</span>}
         </div>}
-        {!p.editing && <div className="mt-4 space-y-2 rounded-xl bg-blue-50 p-3">
-          <h3 className="text-xs font-bold uppercase tracking-wide text-blue-700">Next action</h3>
+        {!p.editing && <div className="flex flex-wrap items-center gap-2 text-sm text-slate-700 empty:hidden">
           {schedule ? (
             <>
               <p className="font-bold">{step.label}</p>
@@ -389,19 +426,11 @@ export function JobWorkspace(p: Props) {
               Start field work from accepted estimate
             </button>
           ) : (
-            <p className="font-bold">{draft?.status === 'active' ? 'Add work details or prepare an estimate' : step.label}</p>
+            (!job || step.attention) && <p className="font-semibold">{draft?.status === 'active' ? 'Add work details or prepare an estimate' : step.label}</p>
           )}
           {resume && (
             <button className={primary} onClick={resume}>
               {row.unavailable ? 'Review saved work' : 'Open saved work'}
-            </button>
-          )}
-          {job && (
-            <button className={secondary} onClick={() => {
-              navigate({ ...location, editor: { title: row.title, recoveryAliases: row.aliases } });
-              p.openJob(job);
-            }}>
-              Job details
             </button>
           )}
           {job && p.reopen && billing && !row.unavailable && job.status==='draft' && job.job_status==='completed' &&
@@ -413,7 +442,6 @@ export function JobWorkspace(p: Props) {
             }}>Reopen job</button>}
         </div>}
       </div>
-      {scope && (p.renderExpenses(scope.kind, scope.id, p.contractor.id, row.aliases, true, row.unavailable ? undefined : row) ?? p.expenseHint)}
       {summary && <section className={card + ' space-y-2'} aria-label="Approved pricing">
         <h3 className="font-bold">Approved estimate · {formatMoney(estimate.total_cents)}</h3>
         <p className="text-sm text-slate-600">Approval applies to this estimate. Invoice edits leave it unchanged.</p>
@@ -425,7 +453,7 @@ export function JobWorkspace(p: Props) {
         }}>Create invoice from approved estimate</button>}
       </section>}
       {estimates.length + invoices.length > 0 && (
-        <div className={card}>
+        <div ref={documents} tabIndex={-1} className="scroll-mt-40 pt-3 outline-none">
           <h3 className="font-bold">{p.editing ? 'Saved document' : 'Documents'}</h3>
           {p.editing && <p className="text-sm text-slate-600">Preview and send use the saved version. Save any edits first.</p>}
           {sendProblem && <p role="alert">{sendProblem}</p>}
@@ -520,7 +548,10 @@ function OverviewProperty({ client, contractorId, source, locals, connections }:
     return () => { live = false; };
   }, [client, contractorId, source, connections, locals]);
   const property = label;
-  return property ? <p className="break-words text-sm text-slate-600" data-testid="job-overview-property">{property}</p> : null;
+  return property ? <div>
+    <p className="text-xs font-semibold uppercase tracking-wider text-slate-600">Property</p>
+    <p className="mt-1 text-sm text-slate-950" data-testid="job-overview-property">{property}</p>
+  </div> : null;
 }
 
 function savedDocuments(p: DocumentContext) {
