@@ -348,7 +348,7 @@ export function JobWorkspace(p: Props) {
           items={(p.items[job.id]??[]).filter(i=>i.inspection_id===job.id && i.contractor_id===contractor.id &&
             i.source_type==='work_draft_item' && i.completion_status==='open' && i.billing_status==='unbilled' &&
             i.billable && !i.approval_required && !i.reserved_invoice_id && !i.invoiced_invoice_id)
-            .map(i=>({id:i.id,title:i.title,price:i.unit_price_cents}))}
+            .map(i=>({id:i.id,title:i.title,quantity:i.quantity,price:i.unit_price_cents}))}
           complete={id=>direct.move(progress,'complete_work:'+id,async()=>{await p.documents?.reload();})}/>
       )}
       {job && direct.failed && row.key.startsWith('draft:') && <button type="button" className="job-link" onClick={direct.refresh}>Check work status</button>}

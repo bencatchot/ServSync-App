@@ -1988,7 +1988,7 @@ export function DurableDraftWorkspace({
         {dirty && <p className="text-sm text-slate-600">Save your changes before completing work or closing the job.</p>}
         {!dirty && capabilities.canLaunchJob && canonical && <WorkProgress first busy={blocked}
           hourly={Boolean(plan?.laborMode==='job_total' ? plan.jobLaborHours : canonical.items.some(i=>i.lineType!=='labor' && i.laborHours))} key={state.revision}
-          items={canonical.items.flatMap(i=>i.durableItemId ? [{id:i.durableItemId,title:i.title,price:i.unitPriceCents}] : [])}
+          items={canonical.items.flatMap(i=>i.durableItemId ? [{id:i.durableItemId,title:i.title,quantity:i.quantity,price:i.unitPriceCents}] : [])}
           complete={id=>progress.move(state,'complete_plan:'+id,async(job,current)=>{
             const output=await onLoadOutput('job',job);
             if (output.type!=='job' || output.id!==job || output.record.id!==job || output.record.contractor_id!==plan?.contractorId) throw Error();

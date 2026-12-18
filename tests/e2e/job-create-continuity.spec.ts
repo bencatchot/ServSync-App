@@ -318,9 +318,14 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     await expect(button(page,'Close job')).toBeEnabled();
     await page.getByLabel(/line item 1 description/i).fill('Fictional fitting');
     await page.getByLabel(/line item 1 unit price/i).fill('120');
+    await button(page,'Add line').click();
+    await page.getByLabel(/line item 2 description/i).fill('Fictional fitting');
+    await page.getByLabel(/line item 2 unit price/i).fill('80');
     await button(page,'Save').click();
-    await page.getByText('Work items · 1 open').click();
-    await button(page,'Mark complete: Fictional fitting').click();
+    await page.getByText('Work items · 2 open').click();
+    await expect(button(page,'Mark complete: Fictional fitting · 1 × $120.00')).toBeVisible();
+    await button(page,'Mark complete: Fictional fitting · 1 × $80.00').click();
+    await expect(page.getByRole('dialog')).toContainText('1 × $80.00');
     await expect(page.getByRole('dialog')).toContainText('Other items stay open');
     await button(page,'Cancel').click();
     expect(await commits(page)).toBe(2);
