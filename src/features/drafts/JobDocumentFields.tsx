@@ -1,6 +1,7 @@
-import { useId, useRef, type ReactNode } from 'react';
-import { ChevronDown, Plus } from 'lucide-react';
-import { JobDocumentBanner } from '../work/JobDocument';
+import { useId, useRef, useLayoutEffect, useState, type ReactNode } from 'react';
+import { ChevronDown, Pencil, Plus } from 'lucide-react';
+import type { PricingActionsProps } from '../work/PricingActions';
+import { JobContact, JobDocumentBanner } from '../work/JobDocument';
 import { writing } from '../work/pricingModel';
 import type { PricingValidation } from '../work/usePricingValidation';
 import { DraftCustomerCombobox } from './DraftCustomerCombobox';
@@ -22,7 +23,7 @@ type Props = {
   customerCreationPanel?: ReactNode;
   onSubjectChange?: Props['onChange'];
   validation?: PricingValidation;
-  totalLabel?: string;
+  pricing?: PricingActionsProps;
   addCustomerDisabled?: boolean;
   starting?: boolean;
   stage?: string;
@@ -35,7 +36,7 @@ const suggestions = ['Service call', 'Repair', 'Installation'];
 
 // The customer, property and title stay mounted while the job receives its durable ID.
 export function JobDocumentFields({business, logo, draft, customers, disabled, onAddCustomer, addCustomerDisabled,
-  customerCreationPanel, onChange, onSubjectChange = onChange, validation, totalLabel, starting, saving, stage, propertyIssue}: Props) {
+  customerCreationPanel, onChange, onSubjectChange = onChange, validation, pricing, starting, saving, stage, propertyIssue}: Props) {
   const id = useId();
   const key = selectedDraftCustomerKey(draft);
   const selected = customers.find(option => option.key === key);
@@ -43,9 +44,33 @@ export function JobDocumentFields({business, logo, draft, customers, disabled, o
   const showProperty = selected && (selected.properties.length > 0 || propertyId);
   const title = useRef<HTMLInputElement>(null);
   const errorId = id + '-error';
+  const [editing,setEditing] = useState(!selected || !draft.title.trim());
+  const invalid = propertyIssue || validation?.problem?.field === 'customer' || validation?.problem?.field === 'title';
+  const expanded = editing || !selected || !draft.title.trim() || Boolean(invalid);
+  const [address,setAddress] = useState({serviceLabel:'',serviceAddress:''});
+  const read = useRef(pricing?.service);
+  useLayoutEffect(() => {read.current = pricing?.service;});
+  useLayoutEffect(() => {
+    let current = true;
+    setAddress({serviceLabel:'',serviceAddress:''});
+    if (!expanded && propertyId && read.current) {
+      void read.current().then(result => {if (current) setAddress(result);}).catch(() => {});
+    }
+    return () => {current = false;};
+  }, [expanded, key, propertyId, pricing?.tools.connections, pricing?.tools.locals]);
+  function editTitle() {
+    setEditing(true);
+    requestAnimationFrame(() => title.current?.focus());
+  }
   return (
-    <section aria-label="Customer and work" className="space-y-3 break-words">
-      <JobDocumentBanner business={business} logo={logo} stage={stage ?? 'Unsent'} />
+    <section aria-label="Customer and work">
+      <JobDocumentBanner business={business} logo={logo} title={draft.title.trim()} stage={stage ?? 'Unsent'} edit={editTitle}/>
+      {!expanded && <JobContact customer={selected?.label ?? ''} edit={() => setEditing(true)}
+        property={<div data-testid="job-overview-property">
+          <strong>{address.serviceLabel || (!propertyId ? 'Not selected' : !address.serviceAddress ? '—' : '')}</strong>
+          {address.serviceAddress && <p className="whitespace-pre-line text-sm text-slate-600">{address.serviceAddress}</p>}
+        </div>}/>}
+      <div hidden={!expanded} className="space-y-2 border-b py-3">
       <p className="text-xs text-slate-600"><strong>* Required</strong> · {starting ? 'Customer and title auto-save.' : 'Saving this job sends nothing.'}</p>
       <div className={showProperty ? 'grid gap-3 sm:grid-cols-2 sm:items-end' : ''}>
         <DraftCustomerCombobox
@@ -87,7 +112,7 @@ export function JobDocumentFields({business, logo, draft, customers, disabled, o
           <input id={id + '-title'} ref={title} className={field + ' min-w-0 font-semibold'} required value={draft.title}
             aria-label="Job title"
             {...validation?.bind('title')} placeholder="e.g. Kitchen faucet replacement" onChange={event => onChange({...draft, title: event.target.value})} />
-          {totalLabel && draft.line_items.length > 0 && <strong className="text-lg tabular-nums text-slate-950">{totalLabel}</strong>}
+          {selected && !!draft.title.trim() && !propertyIssue && <button type="button" className="job-link shrink-0" onClick={() => setEditing(false)}>Done</button>}
         </div>
         {validation?.note('title')}
         {starting && !draft.title.trim() && <div role="group" aria-label="Quick job titles" className="mt-2 flex flex-wrap gap-2">
@@ -99,11 +124,13 @@ export function JobDocumentFields({business, logo, draft, customers, disabled, o
           ))}
         </div>}
       </div>
-      <div>
-        <label className={label} htmlFor={id + '-scope'}>Scope of work <span className="font-normal normal-case tracking-normal">(required for estimates)</span></label>
-        <textarea id={id + '-scope'} className={field + ' block resize-y'} rows={3} value={draft.scope}
+      </div>
+      <div className="job-scope relative">
+        <label htmlFor={id + '-scope'}>Scope of work</label>
+        <textarea id={id + '-scope'} rows={1} className="resize-y pr-7 text-base sm:text-[15px]" value={draft.scope}
           {...writing} {...validation?.bind('scope')} aria-label="Scope of work"
-          placeholder="What needs doing?" onChange={event => onChange({...draft, scope: event.target.value})}/>
+          placeholder="What needs doing? Required for estimates." onChange={event => onChange({...draft, scope: event.target.value})}/>
+        <Pencil aria-hidden className="pointer-events-none absolute right-1 top-12 text-blue-600" size={15}/>
         {validation?.note('scope')}
       </div>
     </section>

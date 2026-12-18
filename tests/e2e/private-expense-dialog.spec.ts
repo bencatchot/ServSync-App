@@ -223,9 +223,11 @@ test('Work → job closeout saves and reopens a private owner plan without expos
   });
   test.skip(!flag, 'Set VITE_SERVSYNC_DEV_JOB_EXPENSES=true and VITE_SERVSYNC_JOB_CLOSEOUT_PREVIEW=true on the local Vite server');
   await page.getByRole('button', {name:/Fictional porch job/}).click();
-  await page.getByRole('button',{name:'Documents',exact:true}).click();
+  await expect(page.getByRole('region',{name:'Customer documents'})).toBeVisible();
+  await page.getByRole('button',{name:'Preview',exact:true}).click();
   await expect(page.getByRole('button',{name:'Preview estimate'})).toBeVisible();
   await expect(page.getByRole('button',{name:'Preview progress invoice'})).toBeVisible();
+  await page.getByRole('button',{name:'Close Preview'}).click();
   const summary = page.getByRole('region',{name:'Job costs and profit'});
   const closeout = page.getByRole('button',{name:/Job costs & profit/});
   await expect(summary).toHaveCount(0);

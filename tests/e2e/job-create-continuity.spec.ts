@@ -14,10 +14,11 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
       const load = new Function('path','return import(path)');
       const {default:React} = await load('/node_modules/.vite/deps/react.js');
       const {default:dom} = await load('/node_modules/.vite/deps/react-dom_client.js');
-      const {JobWorkspace} = await load('/src/features/work/JobWorkspace.tsx');
+      const {JobSurface} = await load('/src/features/work/JobDocument.tsx');
+      const {JobWorkspace,JobEditorHeader} = await load('/src/features/work/JobWorkspace.tsx');
       const {DurableDraftWorkspace,JobEditorFrame} = await load('/src/features/drafts/DurableDraftWorkspace.tsx');
       const {createBlankSharedDraftComposerDraft} = await load('/src/features/drafts/draftComposerMappings.ts');
-      const {createPlanningExpenseRenderer} = await load('/src/features/expenses/mountPrivateExpenses.tsx');
+      const {createPlanningExpenseRenderer,createPrivateExpenseRenderer} = await load('/src/features/expenses/mountPrivateExpenses.tsx');
       const el = React.createElement;
       const node = document.createElement('main');
       node.style.cssText='max-width:1100px;margin:auto;padding:16px';
@@ -44,6 +45,11 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
         },
         rpc:async(name:string,args:Record<string,unknown>)=>{
           calls.push(name);
+          if (name==='servsync_list_local_customer_summaries')
+            return {data:[{id:customer,display_name:'Taylor Sample',homes:customers[0].properties.map(item=>({
+              id:item.id,nickname:item.label,address_line1:item.label==='Rental'?'18 Sample Lane':'1 Other Place',
+            }))}]};
+          if (name==='servsync_job_expense_view' && (args.p_id===quote || args.p_id===field)) return {data:{kind:'manage',entries:[],costs_cents:0}};
           if (name==='servsync_owner_job_plan' && args.p_id===plan && args.p_kind==='draft'){
             if (args.p_action==='read') return {data:costs ?? {kind:'empty'}};
             if (args.p_action==='save' && args.p_revision===0 && !costs) {
@@ -81,6 +87,43 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
       };
       let target:Record<string,unknown>|null=null;
       let location={owner:company,selected:'',filter:'all',search:''};
+      // Model exact, persisted output links without sending a document or starting real work.
+      const quote=crypto.randomUUID(), field=crypto.randomUUID(), bill=crypto.randomUUID();
+      const ownerExpenses=createPrivateExpenseRenderer(client,company,'fictional','owner','http://127.0.0.1:54321');
+      const output=(stage:string)=>{
+        if(!saved || !fixture.committed) throw Error('Missing plan');
+        const active=['active','invoiced','completed','resumed'].includes(stage);
+        const billed=['invoiced','completed','resumed'].includes(stage);
+        const common={contractor_id:company,local_contact_id:customer,local_home_id:customers[0].properties[1].id,
+          title:'Faucet replacement',scope:'Replace the kitchen faucet and test for leaks.',updated_at:'2026-12-17T03:00:00Z'};
+        const lines=[{id:'faucet',line_title:'Kitchen faucet',quantity:1,unit_price_cents:6800},
+          {id:'supply',line_title:'Supply lines',quantity:2,unit_price_cents:600}]
+          .map((line,sort_order)=>({...line,sort_order,line_type:'material',unit:'each'}));
+        const price={...common,line_items:lines,subtotal_cents:20000,total_cents:20000,material_total_cents:8000,
+          labor_mode:'job_total',job_labor_hours:1.5,labor_rate_cents:8000,labor_total_cents:12000,tax_cents:0};
+        const estimate={...price,id:quote,status:active?'accepted':stage,inspection_id:active?field:null};
+        const job={...common,id:field,name:common.title,summary:common.scope,estimate_id:quote,job_type:'service_visit',
+          status:'draft',job_status:stage==='completed'?'completed':'in_progress',rooms_with_findings:[]};
+        const invoice=Object.freeze({...price,id:bill,invoice_type:'total',estimate_id:quote,job_id:field,
+          invoice_number:'F-01',status:'draft',amount_paid_cents:0,discount_cents:0});
+        const work=lines.map(line=>({...line,inspection_id:field,contractor_id:company,title:line.line_title,
+          completion_status:billed?'completed':'open',billable:true,billing_status:billed?'reserved':'unbilled',
+          reserved_invoice_id:billed?bill:null,internal_notes:'NEVER-IN-DOCUMENT'}));
+        saved={...saved,status:'consumed',launched_output_type:'estimate',intended_output:'estimate',
+          launched_estimate_id:quote,launched_estimate_id_snapshot:quote,launched_at:common.updated_at};
+        node.dataset.billing=billed?[invoice.status,invoice.amount_paid_cents].join(':'):'';
+        const show=(editing=false)=>root.render(el(JobSurface,{editing,
+          pane:el(JobWorkspace,{contractor,client,location:{...location,selected:'draft:'+plan},capabilities,manager:true,
+            renderExpenses:ownerExpenses,editing,canCreateInvoice:true,billing:true,tools:{},jobs:active?[job]:[],
+            estimates:[estimate],invoices:billed?[invoice]:[],items:{[field]:work},connections:[],
+            locals:[{id:customer,contractor_id:company,display_name:'Taylor Sample'}],
+            navigate:()=>{},openJob:()=>show(true),editEstimate:()=>show(true),
+            closeJob:async(entity:{id:string})=>{if(entity.id!==field)throw Error('Wrong job');output('completed');},
+            reopen:async(entity:{id:string})=>{if(entity.id!==field)throw Error('Wrong job');output('resumed');},
+          })},editing && el(JobEditorHeader,{title:common.title,back:()=>show(false)})));
+        show();
+      };
+      Object.assign(window,{showOutput:output});
       const onOpenTarget=(next:typeof target)=>{ target=next; render(); };
       function render() {
         if (!target) return root.render(el(JobWorkspace,{contractor,client,location,capabilities,manager:true,
@@ -112,7 +155,7 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     await expect(button(page,'Create job')).toHaveCount(0);
     await expect(button(page,'Price Book')).toBeVisible();
     await expect(button(page,'Add expense')).toHaveCount(0);
-    await expect(button(page,'Send as invoice')).toBeDisabled();
+    await expect(button(page,'Send as')).toBeDisabled();
   };
   const select=async (page:Page)=>{
     await page.getByTestId('durable-draft-customer').fill('Taylor');
@@ -127,7 +170,7 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
       return [x+scrollX,y+scrollY,width];
     };
     return {scroll:[scrollX,scrollY], bar:box('[data-testid=draft-action-bar]'), banner:box('[data-testid=job-document-banner]'),
-      preview:box('[data-testid=draft-action-bar] button:last-child'), customer:box('[data-testid=durable-draft-customer]'),
+      save:box('[data-testid=draft-action-bar] button:last-child'), customer:box('[data-testid=durable-draft-customer]'),
       property:box('[data-testid=durable-draft-property]'), title:box('input[aria-label="Job title"]'),
       scope:box('textarea[aria-label="Scope of work"]'), lines:box('[data-testid=durable-draft-work-items]')};
   });
@@ -167,16 +210,17 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     await expect(page.getByLabel(/line item 1 unit price/i)).toHaveValue('');
     await expect(button(page,'Close job')).toHaveCount(0);
     await page.screenshot({path:info.outputPath('saved-empty.png'),fullPage:true});
-    await button(page,'Preview').click();
-    await documents.scrollIntoViewIfNeeded();
-    await page.screenshot({path:info.outputPath('documents.png')});
-    for(const name of ['Preview estimate','Send as estimate','Preview invoice','Send as invoice']) {
-      const control=documents.getByRole('button',{name,exact:true});
-      await expect(control).toBeVisible();
-      await expect(control).toBeEnabled();
-      await control.click({trial:true});
+    for(const menu of ['Preview','Send as']) {
+      await button(page,menu).click();
+      await page.screenshot({path:info.outputPath(menu+'.png')});
+      for(const kind of ['estimate','invoice']) {
+        const control=documents.getByRole('button',{name:menu+' '+kind,exact:true});
+        await expect(control).toBeVisible();
+        await expect(control).toBeEnabled();
+        await control.click({trial:true});
+      }
+      if(menu==='Preview') await button(page,'Close Preview').click();
     }
-    await expect(documents).toContainText('Enter a description and price on Line 1');
     if(mobile) await button(page,'Send as estimate').tap();
     else await button(page,'Send as estimate').click();
     await expect(page.getByLabel(/line item 1 description/i)).toBeFocused();
@@ -186,9 +230,10 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     expect(await commits(page)).toBe(1);
     const costButton=page.getByRole('button',{name:/Job costs & profit/});
     const jobActions=page.getByRole('region',{name:'Job actions'});
-    await expect(jobActions).toContainText('Plans can’t be closed directly.');
+    await expect(jobActions).toContainText('Close job is unavailable while planning.');
     await expect(jobActions.getByRole('button',{name:/Job costs & profit/})).toBeVisible();
-    await expect(tools.getByRole('button',{name:'Add expense'})).toBeVisible();
+    await expect(jobActions.getByRole('button',{name:'Add expense'})).toBeVisible();
+    await expect(tools.getByRole('button',{name:'Add expense'})).toHaveCount(0);
     await expect(tools).not.toContainText('Job costs');
     await expect(tools).not.toContainText('Start field work');
     await expect(button(page,'Start field work')).toHaveCount(0);
@@ -202,6 +247,9 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     await expect(panel).toContainText('Estimated costs saved privately.');
     await button(page,'Back to Work').click();
     await page.getByRole('button',{name:/Faucet replacement/}).click();
+    await expect(page.getByTestId('job-contact')).toContainText('18 Sample Lane');
+    await expect(page.getByTestId('job-contact')).not.toContainText('1 Other Place');
+    await button(page,'Edit').click();
     await expect(title).toHaveValue('Faucet replacement');
     await expect(customer).toHaveValue('Taylor Sample');
     await expect(page.getByTestId('durable-draft-property').locator('option:checked')).toHaveText('Rental');
@@ -216,12 +264,14 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     await page.screenshot({path:info.outputPath('projected.png'),fullPage:true});
     await costButton.click();
     await expect(button(page,'Start field work')).toBeHidden();
+    await jobActions.getByText('More job tools').click();
     await jobActions.getByText('Field work · Optional').click();
     await button(page,'Start field work').click();
     const start = page.getByRole('dialog',{name:'Start field work?'});
     await expect(start).toContainText('No invoice is created or sent.');
     await start.getByRole('button',{name:'Cancel'}).click();
     for(const kind of ['estimate','invoice']) {
+      await button(page,'Send as').click();
       await button(page,'Send as '+kind).click();
       const review=page.getByRole('dialog',{name:'Review '+kind});
       await expect(review).toContainText('$120.00');
@@ -230,7 +280,133 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     }
     expect((await calls(page)).filter(name=>name==='servsync_save_work_draft')).toHaveLength(1);
     expect(await commits(page)).toBe(1);
-    expect((await calls(page)).every(name=>['servsync_get_work_draft','servsync_save_work_draft','servsync_job_expense_view','servsync_owner_job_plan'].includes(name))).toBe(true);
+    expect((await calls(page)).every(name=>['servsync_list_local_customer_summaries','servsync_get_work_draft','servsync_save_work_draft','servsync_job_expense_view','servsync_owner_job_plan'].includes(name))).toBe(true);
+  });
+  test('Customer labor pricing stays separate from private costs across a save and reopen', async({page},info)=>{
+    await open(page);
+    await select(page);
+    await page.getByLabel('Scope of work',{exact:true}).fill('Replace the kitchen faucet and test for leaks.');
+    const item=(n:number,field:string)=>page.getByLabel('Job line item '+n+' '+field,{exact:true});
+    const prices=page.locator('.job-sums');
+    const setMaterial=async(n:number,description:string,quantity:string,amount:string)=>{
+      if(n>1) await button(page,'Add line').click();
+      await item(n,'description').fill(description);
+      await item(n,'quantity').fill(quantity);
+      await item(n,'unit price').fill(amount);
+      await button(page,'Show job line item '+n+' more details').click();
+      await item(n,'type').selectOption('material');
+      await button(page,'Hide job line item '+n+' more details').click();
+    };
+    await setMaterial(1,'Kitchen faucet','1','68.00');
+    await setMaterial(2,'Supply lines','2','6.00');
+    await button(page,'Labor pricing').click();
+    const dialog = page.getByRole('dialog',{name:'Labor pricing'});
+    await button(page,'Whole job').click();
+    await dialog.getByLabel('Job total labor hours').fill('1.5');
+    const rate=dialog.getByLabel('Job labor rate');
+    await rate.fill('');
+    await expect(dialog).toContainText('Add a rate');
+    await rate.fill('0');
+    await expect(dialog).toContainText('$0.00');
+    await rate.fill('80');
+    await expect(dialog).toContainText('$120.00');
+    await button(page,'Apply pricing').click();
+    await expect(prices).toContainText('$200.00');
+    await page.getByLabel('Job title',{exact:true}).fill('Faucet replacement');
+    await expect(button(page,'Add expense')).toBeVisible();
+    await button(page,'Back to Work').click();
+    await page.getByRole('button',{name:/Faucet replacement/}).click();
+    await expect(page.getByTestId('job-contact')).toContainText('18 Sample Lane');
+    await expect(prices).toContainText('$200.00');
+    await expect(page.getByTestId('job-sheet')).not.toContainText(/Job costs|Add expense|Private notes/);
+    await expect(button(page,'View job expenses')).toContainText('(0)');
+    await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
+    const layout=async (name:string)=>{
+      await expect(page.getByTestId('job-contact')).toContainText('18 Sample Lane');
+      await expect(page.getByTestId('job-contact')).not.toContainText('1 Other Place');
+      await expect(button(page,'View job expenses')).toContainText('(0)');
+      await expect(page.getByTestId('job-sheet')).not.toContainText(/NEVER-IN-DOCUMENT|Add expense|Job costs/);
+      await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
+      const marks=await page.evaluate(()=>['.job-mast','.job-contact','.job-scope','.job-heading','.job-columns',
+        '.job-after-lines','.job-sums','.job-documents','.job-operations'].map(selector=>{
+        const box=document.querySelector(selector)!.getBoundingClientRect();
+        return [box.x,box.y,box.width];
+      }));
+      expect(marks.map(mark=>mark[1])).toEqual(marks.map(mark=>mark[1]).sort((a,b)=>a-b));
+      expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+      await page.screenshot({path:info.outputPath(name+'.png'),fullPage:true});
+      return marks;
+    };
+    const saved=await layout('saved-job');
+    await button(page,'Labor pricing').click();
+    await expect(dialog).toContainText('$120.00');
+    await page.screenshot({path:info.outputPath('labor-pricing.png')});
+    await button(page,'By line item').click();
+    await button(page,'Cancel').click();
+    await expect(prices).toContainText('$200.00');
+    await button(page,'Labor pricing').click();
+    await button(page,'By line item').click();
+    await expect(dialog).toContainText('All use this rate');
+    await button(page,'Apply pricing').click();
+    await expect(prices).toContainText('Total$80.00');
+    await button(page,'Show job line item 1 more details').click();
+    await item(1,'labor hours').fill('0.5');
+    await button(page,'Hide job line item 1 more details').click();
+    await button(page,'Add line').click();
+    await item(3,'description').fill('Separate labor');
+    await item(3,'unit price').fill('25');
+    await expect(prices).toContainText('Total$145.00');
+    await button(page,'Labor pricing').click();
+    await expect(dialog).toContainText('$40.00');
+    await expect(dialog).toContainText('Priced Labor lines add $25.00 separately.');
+    await rate.fill('');
+    await button(page,'Apply pricing').click();
+    await button(page,'Preview').click();
+    await button(page,'Preview estimate').click();
+    await expect(rate).toBeFocused();
+    await rate.fill('0');
+    await button(page,'Apply pricing').click();
+    await expect(prices).toContainText('Total$105.00');
+    expect(await commits(page)).toBe(1);
+    // Continue from the saved fixture, replacing the unsaved labor experiments with
+    // its original $200 snapshot. Only simulate the backend output and status.
+    for (const stage of ['draft','sent','accepted','active','invoiced','completed','resumed']) {
+      if (stage==='completed') {
+        await button(page,'Close job').click();
+        await button(page,'Confirm close').click();
+        await expect(button(page,'Reopen job')).toBeVisible();
+      } else if (stage==='resumed') {
+        page.once('dialog',d=>d.accept());
+        await button(page,'Reopen job').click();
+        await expect(button(page,'Close job')).toBeVisible();
+      } else await page.evaluate(phase=>(window as unknown as {showOutput:(value:string)=>void}).showOutput(phase),stage);
+      await expect(page.locator('.job-sums')).toContainText('$200.00');
+      const marks=await layout(stage);
+      // Document controls and the private row retain their own slots.
+      for(const [n,mark] of marks.entries()){
+        expect(mark[0]).toBe(saved[n][0]);
+        expect(mark[2]).toBe(saved[n][2]);
+        expect(Math.abs(mark[1]-saved[n][1]),stage+' landmark '+n).toBeLessThanOrEqual(5);
+      }
+      if(stage==='draft'||stage==='active') {
+        await button(page,stage==='draft'?'Edit estimate':'Job details').click();
+        await expect(page.getByRole('region',{name:'Edit saved work'})).toBeVisible();
+        await expect(page.getByTestId('job-sheet')).toHaveCount(1);
+        page.once('dialog',d=>d.accept());
+        await button(page,'Back to job').click();
+      }
+      if(stage==='invoiced'||stage==='completed'||stage==='resumed'){
+        await expect(page.locator('main')).toHaveAttribute('data-billing','draft:0');
+        await button(page,'Activity, billing and document details').click();
+        await expect(page.getByRole('region',{name:'Approved pricing'})).toContainText('Paid $0.00');
+        await button(page,'Activity, billing and document details').click();
+        await button(page,'Preview').click();
+        await expect(button(page,'Preview estimate')).toBeVisible();
+        await expect(button(page,'Preview invoice')).toBeVisible();
+        await button(page,'Close Preview').click();
+      }
+    }
+
   });
   test('Pricing can be entered before the first save and remains on the same job',async ({page})=>{
     await open(page);
@@ -272,7 +448,7 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
       await expect(page.getByRole('alert')).toContainText('Save unconfirmed');
       await scope.fill('Still here');
       await expect(button(page,'Save')).toBeDisabled();
-      await expect(button(page,'Send as estimate')).toBeDisabled();
+      await expect(button(page,'Send as')).toBeDisabled();
       await page.waitForTimeout(1200);
       await expect(scope).toHaveValue('Still here');
       page.once('dialog',dialog=>dialog.accept());

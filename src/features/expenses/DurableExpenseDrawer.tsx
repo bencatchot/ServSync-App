@@ -1,10 +1,9 @@
-import { createPortal } from 'react-dom';
-import { JobActionTarget } from '../work/jobActionTarget';
+import { outline } from '../work/JobDocument';
 import { cash } from './jobCloseout';
 import { JobClosing, type CloseAction } from './JobClosing';
-import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { ChevronDown, LockKeyhole, Plus } from 'lucide-react';
+import { BarChart3, LockKeyhole, ReceiptText } from 'lucide-react';
 import type { JobPlanContext } from './JobCloseoutPreview';
 import { JobCloseoutPreview } from './JobCloseoutPreview';
 import { ExpensePanel } from './ExpensePanel';
@@ -148,23 +147,21 @@ export function PricingExpenseAction({closeout,closing,requireManaged,...props}:
     setOpen(true);
     dialog.current?.showModal();
   }
-  const target = useContext(JobActionTarget);
-  const jobActions = <>
-    <div className="col-span-full flex flex-wrap items-center gap-x-3">
-      <button type="button" aria-haspopup="dialog" aria-label="View job expenses" ref={history}
-        className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-blue-700 underline underline-offset-2"
-        onClick={()=>show(false)}>
-        <LockKeyhole size={14} aria-hidden/> View job expenses{ledger && ' (' + ledger.count + ')'}
-      </button>
-    </div>
-    {(closeout && ledger || closing) && <div className="col-span-full flex w-full min-w-0 flex-wrap items-stretch gap-2">
+  return <>
+    <button type="button" aria-haspopup="dialog" aria-label="View job expenses" ref={history}
+      className="job-link text-xs" onClick={()=>show(false)}>
+      <LockKeyhole size={13} aria-hidden/> Expenses{ledger && ' (' + ledger.count + ')'}
+    </button>
+    <div className="job-tools">
+      {(!requireManaged || ledger) && <button ref={trigger} type="button" aria-haspopup="dialog" aria-description="Private job expense. Never added to customer prices."
+        className={outline} onClick={() => show(true)}>
+        <ReceiptText size={16} aria-hidden/> Add expense
+      </button>}
       {closeout && ledger && <button type="button" aria-expanded={expanded}
         onClick={()=>{setInspectPlan(true); setExpanded(!expanded);}}
-        className="flex min-h-12 min-w-0 flex-1 basis-44 items-center justify-between gap-1 rounded-xl border border-teal-600 bg-teal-50 px-3 py-2 text-left text-sm text-teal-950 hover:bg-teal-100">
-        <span><strong className="block">Job costs &amp; profit</strong>
-          <span className="block text-xs">{cash(ledger.costs)} expenses · Owner only</span>
-        </span>
-        <ChevronDown aria-hidden="true" size={17} className={expanded?'rotate-180':''}/>
+        className={outline}>
+        <BarChart3 size={16} aria-hidden/> Job costs &amp; profit
+        <span className="sr-only">{cash(ledger.costs)} expenses · Owner only</span>
       </button>}
       {closing && <JobClosing action={{...closing,busy:closing.busy || planBusy}} review={closeout ? {
         row:closeout,
@@ -175,20 +172,11 @@ export function PricingExpenseAction({closeout,closing,requireManaged,...props}:
         editor:(close,recorded,pending)=><OpenExpenseDrawer {...props} startAdding close={close} onRecorded={recorded} reviewPending={pending}/>,
         refresh:()=>refresh(n=>n+1),
       } : undefined}/>}
-    </div>}
-    {closeout && ledger && inspectPlan && <div className="col-span-full w-full min-w-0" hidden={!expanded}>
+    </div>
+    {closeout && ledger && inspectPlan && <div className="w-full min-w-0" hidden={!expanded}>
       <JobCloseoutPreview row={closeout} recordedCosts={ledger.costs} client={client} scope={scope} setBusy={setPlanBusy}/>
     </div>}
-  </>;
-  return <>
-    {(!requireManaged || ledger) && <button ref={trigger} type="button" aria-haspopup="dialog" aria-description="Private job expense. Never added to customer prices."
-      className="inline-flex min-h-11 items-center justify-center gap-1 rounded-lg bg-[#223D67] px-1 text-sm font-semibold text-white shadow-sm hover:bg-slate-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 sm:px-3"
-      onClick={() => show(true)}>
-      <Plus size={16} aria-hidden="true"/> Add expense
-      <LockKeyhole size={14} aria-hidden="true" className="ml-1 hidden sm:block"/>
-    </button>}
-      {saved && !open && <p role="status" className="col-span-full text-sm font-semibold text-emerald-800">Expense saved to this job.</p>}
-    {target === undefined ? jobActions : target && createPortal(jobActions,target)}
+    {saved && !open && <p role="status" className="text-sm font-semibold text-emerald-800">Expense saved to this job.</p>}
     <dialog aria-label="Private expenses" ref={dialog} onClose={event => {
       // React also forwards close events from the nested receipt preview.
       if (event.target !== event.currentTarget) return;

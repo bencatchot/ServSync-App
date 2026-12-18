@@ -85,7 +85,7 @@ export function DurableDraftLaunchConfirmation({
           </div>
           <button type="button" aria-label="Close confirmation" onClick={onCancel} disabled={busy} className="inline-flex min-h-11 min-w-11 items-center justify-center text-slate-600 disabled:opacity-50"><X size={18} /></button>
         </div>
-        <p id="durable-draft-launch-description" className="mt-3 text-sm leading-6 text-slate-700">{start?'This saves the current scope for field work. Review tasks in Job details and use Close job when finished. No invoice is created or sent.':description}</p>
+        <p id="durable-draft-launch-description" className="mt-3 text-sm leading-6 text-slate-700">{start?'This creates a linked service job and makes the plan read-only. Review tasks in Job details before closing. No invoice is created or sent.':description}</p>
         <dl className="mt-4 divide-y divide-slate-100 rounded-lg border border-slate-200 px-4 text-sm">
           <div className="flex justify-between gap-4 py-3"><dt className="text-slate-500">{start?'Job':'Draft'}</dt><dd className="text-right font-semibold text-slate-900">{title || 'Untitled Draft'}</dd></div>
           <div className="flex justify-between gap-4 py-3"><dt className="text-slate-500">Customer</dt><dd className="text-right font-semibold text-slate-900">{customer || 'Selected customer'}</dd></div>

@@ -100,7 +100,8 @@ export function WorkComposerLineItemRow({
   };
   const descriptionField = (
     <WorkComposerField label={pricing ? 'Description *' : 'Description'}>
-      <div className="space-y-2">
+      <div className={pricing && line.line_title ? 'job-edit-text' : 'space-y-2'}>
+        {pricing && line.line_title && <span aria-hidden>{line.line_title}</span>}
         <input
           aria-label={`${inputPrefix} line item ${index + 1} description`}
           {...validation?.bind('description', index)}
@@ -110,7 +111,7 @@ export function WorkComposerLineItemRow({
           {...writingAssistProps}
           value={line.line_title}
           onChange={event => onChange({ line_title: event.target.value, description: event.target.value })}
-          placeholder="Labor, material, trip fee..."
+          placeholder={pricing ? "Item" : "Labor, material, trip fee..."}
         />
         {!compactAdvanced && sourceNote ? (
           <p className="rounded-lg bg-blue-50 px-3 py-2 text-xs font-medium text-blue-800">
@@ -118,7 +119,7 @@ export function WorkComposerLineItemRow({
           </p>
         ) : null}
       </div>
-      {validation?.note('description', index)}
+      {!pricing && validation?.note('description', index)}
     </WorkComposerField>
   );
   const quantityField = (
@@ -287,6 +288,36 @@ export function WorkComposerLineItemRow({
     </div>
   ) : null;
 
+  if (pricing && draftLayout) return (
+    <div data-testid="draft-compact-line">
+      <div className="job-columns">
+        {descriptionField}
+        {quantityField}
+        <div className="job-unit">{unitField}</div>
+        {unitPriceField}
+        <strong>{isPlaceholder || needsCorrection ? '—' : workComposerLineIsUnpriced(line) ? 'Pending' : workComposerLineTotalLabel(line)}</strong>
+        <button type="button" className="grid min-h-11 place-items-center text-[#506789]"
+          aria-expanded={advancedDetailsOpen}
+          aria-label={`${advancedDetailsOpen ? 'Hide' : 'Show'} job line item ${index + 1} more details`}
+          onClick={() => setAdvancedDetailsOpen(!advancedDetailsOpen)}>
+          {advancedDetailsOpen ? <ChevronUp size={16}/> : <ChevronDown size={16}/>}
+        </button>
+      </div>
+      {validation?.note('description', index)}
+      {validation?.note('quantity', index)}
+      {validation?.note('price', index)}
+      {advancedDetailsOpen && <div className="grid gap-3 rounded-b-lg border bg-slate-50 p-3 sm:grid-cols-2">
+        {lineTypeField}
+        <div className="job-unit-detail">{unitField}</div>
+        {laborHoursField}
+        {showModelSpec && modelSpecField}
+        {showSupplyStatus && supplyStatusField}
+        {roomField}{locationField}{internalNotesField}
+        {sourceNote && <p className="text-xs text-blue-800">{sourceNote}</p>}
+        <div className="col-span-full flex justify-end">{actionButtons}</div>
+      </div>}
+    </div>
+  );
   if (compactAdvanced) {
     return (
       <div key={line.id} className={pricing ? 'rounded-xl border border-slate-300 bg-white p-3 shadow-sm' : 'rounded-xl border border-slate-200 bg-white p-3'}>

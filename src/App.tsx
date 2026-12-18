@@ -9,6 +9,7 @@ import { createPlanningExpenseRenderer, createPrivateExpenseRenderer,
 import { HomeownerPortalCard } from './features/work/PortalActivity';
 import { ExpenseWorkspace } from './features/expenses/ExpenseWorkspace';
 import { WorkPricingTools } from './features/work/WorkPricingTools';
+import { JobSurface } from './features/work/JobDocument';
 import { JobWorkspace, JobEditorHeader, SavedDocumentTools, SavedInvoiceTools, type WorkLocation } from './features/work/JobWorkspace';
 import { InvoicePropertyField } from './features/invoices/InvoicePropertyField';
 import type { InvoicePdfContext } from './utils/pdfDocuments';
@@ -31518,14 +31519,14 @@ function ContractorDashboard({
     },
   ];
 
-  const inlineDocument = Boolean(workspace?.editor?.inlineId && !workHome);
-  const inlineInvoice = inlineDocument && invoices.find(i=>i.id===editingInvoiceId && i.id===workspace?.editor?.inlineId);
-  const canSendSaved = !inlineDocument || (inlineInvoice ? JSON.stringify(invoiceDraft)===JSON.stringify(invoiceDraftFromInvoice(inlineInvoice))
-    : workspaceEstimate && JSON.stringify(estimateDraft)===JSON.stringify(estimateDraftFromEstimate(workspaceEstimate))
-      && JSON.stringify(estimatePaymentScheduleDraft)===JSON.stringify(estimatePaymentScheduleDraftFromEstimate(workspaceEstimate)));
-  const jobPane = workspace && supabase && contractor ? <JobWorkspace portalRefresh={portalRefresh} key={workOwner} client={supabase} contractor={contractor} manager editing={inlineDocument} expenseHint={expenseAccessHint(expenseAccess)} billing={canManageFinancialActions}
-    sendEstimate={canSendSaved && !createEstimateCapability.disabled ? sendEstimateToHomeowner : undefined}
-    sendInvoice={canSendSaved && canManageFinancialActions && !sendInvoiceCapability.disabled ? sendInvoiceToHomeowner : undefined}
+  // Saved documents and job details open over their own Work record.
+  // No send action is available behind an unsaved editor.
+  const editingJob = Boolean(
+    workspace && !workHome && (inspectionView === 'detail' || inspectionView === 'list'),
+  );
+  const jobPane = workspace && supabase && contractor ? <JobWorkspace portalRefresh={portalRefresh} key={workOwner} client={supabase} contractor={contractor} manager editing={editingJob} expenseHint={expenseAccessHint(expenseAccess)} billing={canManageFinancialActions}
+    sendEstimate={!editingJob && !createEstimateCapability.disabled ? sendEstimateToHomeowner : undefined}
+    sendInvoice={!editingJob && canManageFinancialActions && !sendInvoiceCapability.disabled ? sendInvoiceToHomeowner : undefined}
     renderExpenses={renderPrivateExpenses} capabilities={effectiveDurableDraftCapabilities} jobs={inspections} estimates={estimates} invoices={invoices}
     items={jobWorkItemsByJobId} logo={contractorLogoUrl(contractor.logo_url)} connections={connections} locals={localCustomerContext}
     location={workspace} navigate={setWorkLocation} start={()=>{setWorkLocation({...workspace,filter:'all',search:''});startCleanDraftJobComposer();}}
@@ -37284,11 +37285,11 @@ function ContractorDashboard({
       )}
 
       {(contractorTab === 'work' || (contractorTab === 'financials' && (canManageFinancialActions || Boolean(focusedInvoiceRecordId))) || (contractorTab === 'connections' && inspectionView === 'detail' && activeInspection)) && (
-        <div className="space-y-5">
-          {workspace && !workHome && (inspectionView === 'detail' || inspectionView === 'list') &&
-            <JobEditorHeader inline={inlineDocument} title={workspace.editor?.title} busy={savingInvoice || savingEstimate || savingInspection} back={()=>{
+        <JobSurface pane={workHome || editingJob ? jobPane : null} editing={editingJob}>
+          {workspace && editingJob &&
+            <JobEditorHeader title={workspace.editor?.title} busy={savingInvoice || savingEstimate || savingInspection} back={()=>{
               setEstimateComposerOpen(false); setInvoiceComposerOpen(false); setEditingEstimateId(null); setEditingInvoiceId(null);
-              returnToWorkspace(inlineDocument ? '' : undefined);
+              returnToWorkspace();
             }}/>}
           {/* ── LIST VIEW ── */}
           {(inspectionView === 'list' || workHome) && (
@@ -37326,8 +37327,8 @@ function ContractorDashboard({
                 );
               })()}
 
-              {contractorTab === 'work' && (contractorWorkView === 'overview' || workHome) && (
-                jobPane ?? (durableDraftCohortSafeHold ? (
+              {!jobPane && contractorTab === 'work' && (contractorWorkView === 'overview' || workHome) && (
+                (durableDraftCohortSafeHold ? (
                   <section
                     className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
                     data-testid={durableDraftCohortUnavailable ? 'durable-draft-cohort-unavailable' : 'durable-draft-cohort-loading'}
@@ -37922,7 +37923,7 @@ function ContractorDashboard({
                         <div className="mt-4">
                           {renderEstimatePaymentScheduleEditor()}
                         </div>
-                        {!inlineDocument && workspace && workspaceEstimate && documentContext && <SavedDocumentTools doc={workspaceEstimate} context={documentContext}>
+                        {workspace && workspaceEstimate && documentContext && <SavedDocumentTools doc={workspaceEstimate} context={documentContext}>
                           {renderPrivateExpenses('estimate',workspaceEstimate.id,workspaceEstimate.contractor_id)}
                         </SavedDocumentTools>}
                         <div className="mt-4 flex flex-wrap gap-2">
@@ -37930,7 +37931,7 @@ function ContractorDashboard({
                             <Receipt size={15} />
                             {savingEstimate ? 'Saving...' : editingEstimateId ? 'Update draft' : `Save ${estimateDocumentLabel({ title: estimateDraft.title, scope: estimateDraft.scope, notes: estimateDraft.notes }).toLowerCase()} draft`}
                           </button>
-                          <button type="button" onClick={() => { if (inlineDocument && !window.confirm('Discard estimate edits?')) return; setEstimateComposerOpen(false); setEditingEstimateId(null); setEstimateLineSourcePanel(null); setEstimatePaymentScheduleDraft(createDefaultEstimatePaymentScheduleDraft()); if (workspace) returnToWorkspace(); }} disabled={savingEstimate} className={buttonClass('secondary')}>
+                          <button type="button" onClick={() => { if (editingJob && !window.confirm('Discard estimate edits?')) return; setEstimateComposerOpen(false); setEditingEstimateId(null); setEstimateLineSourcePanel(null); setEstimatePaymentScheduleDraft(createDefaultEstimatePaymentScheduleDraft()); if (workspace) returnToWorkspace(); }} disabled={savingEstimate} className={buttonClass('secondary')}>
                             {workspace ? 'Cancel' : 'Discard draft'}
                           </button>
                         </div>
@@ -38106,7 +38107,7 @@ function ContractorDashboard({
                           </Field>
                         </div>
 
-                        {!inlineDocument && workspace && documentContext && <SavedInvoiceTools context={documentContext}
+                        {workspace && documentContext && <SavedInvoiceTools context={documentContext}
                           workspace={workspace} invoices={invoices} editingInvoiceId={editingInvoiceId} invoiceDraft={invoiceDraft}
                           operationalInspections={operationalInspections} estimates={estimates} renderPrivateExpenses={renderPrivateExpenses} />}
                         {!workspace && !invoiceDraftCanSendToHomeowner && (
@@ -38179,7 +38180,7 @@ function ContractorDashboard({
                             Delete
                           </button>
                           </>}
-                          <button type="button" onClick={()=>{if (!inlineDocument || window.confirm('Discard invoice edits?')) closeActiveInvoiceEditor();}} disabled={savingInvoice} className={buttonClass('secondary')}>
+                          <button type="button" onClick={()=>{if (!editingJob || window.confirm('Discard invoice edits?')) closeActiveInvoiceEditor();}} disabled={savingInvoice} className={buttonClass('secondary')}>
                             Cancel
                           </button>
                         </div>
@@ -38188,7 +38189,6 @@ function ContractorDashboard({
                         )}
                       </div>
                     )}
-                    {inlineDocument && jobPane}
                   </div>
                 </Card>
                 )
@@ -43279,7 +43279,7 @@ function ContractorDashboard({
             );
           })()}
 
-        </div>
+        </JobSurface>
       )}
 
       {recordPaymentInvoice && (

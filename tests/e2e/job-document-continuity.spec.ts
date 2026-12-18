@@ -120,6 +120,7 @@ for (const mobile of [false, true]) test.describe(mobile ? 'phone' : 'desktop', 
       const box = await banner.boundingBox();
       return [box?.x,box?.y,box?.width];
     };
+    await button('Done').click();
     const header = await check('planning','Unsent');
     await button('Add expense').click();
     await expect(page.getByRole('dialog').getByLabel(/Amount/)).toBeVisible();
@@ -128,6 +129,7 @@ for (const mobile of [false, true]) test.describe(mobile ? 'phone' : 'desktop', 
     await closeout.click();
     await expect(page.getByRole('region',{name:'Job costs and profit'}).getByText('Recorded expenses',{exact:true})).toBeVisible();
     await closeout.click();
+    await page.getByText('More job tools').click();
     await page.getByText('Field work · Optional').click();
     await button('Start field work').click();
     expect(await check('saved','Planning')).toEqual(header);

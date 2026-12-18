@@ -1961,7 +1961,7 @@ export function DurableDraftWorkspace({
   });
   const jobStage = saveState === 'saving' ? 'Saving…' : startingJob
     ? startError ? 'Check save' : 'New job'
-    : dirty ? 'Unsaved changes' : saveState === 'saved' ? 'Saved' : 'Unsent';
+    : dirty ? 'Unsaved changes' : saveState === 'saved' || canonical?.draft.draftId ? 'Saved' : 'Unsent';
 
   return (
     <div className={pricing ? "min-w-0" : "space-y-3"} data-testid={startingJob ? 'new-job-start' : undefined}>

@@ -21,10 +21,3 @@
   background: #fff7f7;
   outline-color: #b91c1c;
 }
-.pricing-editor details:not([open]) {
-  background-color: #f1f5f9;
-  border-color: #cbd5e1;
-}
-.pricing-editor [data-testid="draft-compact-line"] label > span:first-child {
-  color: #223d67;
-}
