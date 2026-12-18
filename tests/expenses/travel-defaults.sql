@@ -78,3 +78,36 @@ do $$begin
  assert not exists(table snapshots except table servsync_expense_private.owner_job_plans);
  assert not exists(table servsync_expense_private.owner_job_plans except table snapshots);
 end$$;
+
+-- Two new jobs consume separate default revisions. The client snapshots only
+-- numeric mileage and rate, and subsequent default changes leave both intact.
+begin;
+insert into public.contractor_work_drafts
+  select u.id,c.id,'active',null,null,null from contractor_profiles c
+  cross join (values('00000000-0000-4000-8000-000000000005'::uuid),
+                    ('00000000-0000-4000-8000-000000000006'::uuid)) u(id);
+set local role authenticated;
+do $$
+declare
+  a uuid:='00000000-0000-4000-8000-000000000005';
+  b uuid:='00000000-0000-4000-8000-000000000006';
+  snap_a jsonb;
+  snap_b jsonb;
+  settings jsonb;
+begin
+  settings:=servsync_owner_travel_defaults('draft',a,'save',3,'Fictional start A',500);
+  assert settings->>'revision'='4';
+  snap_a:=servsync_owner_job_plan('draft',a,'save_mileage:'||
+    jsonb_build_object('mode','total','miles',3000,'rateMills',settings->'rateMills')::text,4000,100,3000,0);
+  assert snap_a->'travel'->>'rateMills'='500';
+  settings:=servsync_owner_travel_defaults('draft',a,'save',4,'Fictional start B',740);
+  assert settings=servsync_owner_travel_defaults('draft',b,'read');
+  snap_b:=servsync_owner_job_plan('draft',b,'save_mileage:'||
+    jsonb_build_object('mode','total','miles',1500,'rateMills',settings->'rateMills')::text,4000,100,3000,0);
+  assert snap_b->'travel'->>'rateMills'='740';
+  assert servsync_owner_travel_defaults('draft',b,'clear',5)->>'revision'='6';
+  assert servsync_owner_job_plan('draft',a,'read')=snap_a;
+  assert servsync_owner_job_plan('draft',b,'read')=snap_b;
+  assert (snap_a::text||snap_b::text) not like '%Fictional%';
+end$$;
+rollback;
