@@ -30,7 +30,7 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
         canLaunchInvoice:true,canLaunchJob:true};
       const customers=[{key:'local:'+customer,subjectType:'local',customerId:customer,label:'Taylor Sample',
         statusLabel:'Local',properties:[{id:crypto.randomUUID(),label:'Main'},{id:crypto.randomUUID(),label:'Rental'}]}];
-      const fixture={expense:0,fail:'', committed:0, release:()=>{}};
+      const fixture={travelEnabled:false,expense:0,fail:'', committed:0, release:()=>{}};
       Object.assign(window,{jobFixture:fixture});
       let revision=crypto.randomUUID(), closed=false;
       let costs:Record<string,unknown>|undefined;
@@ -63,9 +63,11 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
             }))}]};
           if (name==='servsync_job_expense_view' && (args.p_id===quote || args.p_id===field)) return {data:{kind:'manage',entries:[],costs_cents:0}};
           if (name==='servsync_owner_job_plan' && args.p_id===plan && args.p_kind==='draft'){
-            if (args.p_action==='read') return {data:costs ?? {kind:'empty'}};
-            if (args.p_action==='save' && args.p_revision===0 && !costs) {
-              costs={kind:'plan',revision:1,materials_cents:args.p_materials_cents,
+            if (args.p_action==='read') return {data:costs ?? (fixture.travelEnabled?{kind:'empty',travel:null}:{kind:'empty'})};
+            const action=String(args.p_action);
+            const saving=fixture.travelEnabled?action.startsWith('save_mileage:'):action==='save';
+            if (saving && args.p_revision===0 && !costs) {
+              costs={kind:'plan',revision:1,...(fixture.travelEnabled && {travel:JSON.parse(action.slice(13))}),materials_cents:args.p_materials_cents,
                 labor_hours_hundredths:args.p_labor_hours_hundredths,labor_rate_cents:args.p_labor_rate_cents};
               return {data:costs};
             }
@@ -352,6 +354,79 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     await expect(panel).toContainText('Price less planned costs$230.00');
     await expect(panel).toContainText('Working price less recorded costs$275.00');
     expect((await calls(page)).filter(name=>name==='servsync_job_expense_submit')).toHaveLength(2);
+  });
+
+  for(const persistent of [false,true]) test('Owner plans travel while estimating · '+(persistent?'simulated storage':'preview only'),async({page},info)=>{
+    await page.evaluate(enabled=>{
+      (window as unknown as {jobFixture:{travelEnabled:boolean}}).jobFixture.travelEnabled=enabled;
+    },persistent);
+    await open(page);
+    await select(page);
+    await page.getByLabel('Job title',{exact:true}).fill('Fictional valve service');
+    await expect(button(page,'Add expense')).toBeVisible();
+    await page.getByLabel('Scope of work',{exact:true}).fill('Install the synthetic fixture.');
+    await page.getByLabel(/line item 1 description/i).fill('Fictional installation');
+    await page.getByLabel(/line item 1 unit price/i).fill('300');
+    await button(page,'Save').click();
+    await button(page,'Add expense').click();
+    await page.getByRole('dialog').getByLabel('Amount ($)').fill('20');
+    await button(page,'Record expense').click();
+    await button(page,'Close expenses').click();
+    const panel=page.getByRole('region',{name:'Job costs and profit'});
+    const expand=async()=>{
+      await page.getByRole('button',{name:/Job costs & profit/}).click();
+      await panel.getByText(/Planned materials/).click();
+    };
+    await expand();
+    await panel.getByLabel('Total miles for this job').fill('30');
+    await panel.getByLabel('Cost per mile ($)').fill('0.50');
+    await expect(panel).toContainText('Planned travel · 30 mi$15.00');
+    await expect(panel).toContainText('Materials and labor not entered');
+    await expect(panel).toContainText('Projected margin before taxUnknown');
+    await panel.getByLabel('Materials ($)').fill('40');
+    await panel.getByLabel('Labor hours').fill('1');
+    await panel.getByLabel('Business cost per hour ($)').fill('30');
+    await expect(panel).toContainText('Total planned costs$85.00');
+    await expect(panel).toContainText('Projected margin before tax$215.00');
+    await expect(panel).toContainText('Working price less recorded costs$280.00');
+    await expect(panel).toContainText('No invoice issued');
+    await page.getByLabel(/line item 1 unit price/i).fill('320');
+    await expect(panel).toContainText('Projected margin before tax$235.00');
+    await page.getByLabel(/line item 1 unit price/i).fill('300');
+    if(await button(page,'Save').isEnabled()) await button(page,'Save').click();
+    await panel.getByLabel('Enter miles').selectOption('trips');
+    await panel.getByLabel('Miles per visit').fill('12');
+    await panel.getByLabel('Visits',{exact:true}).fill('2');
+    await panel.getByLabel('Hardware store').selectOption('round');
+    await panel.getByLabel('Miles per store run').fill('6');
+    await expect(panel).toContainText('Planned travel · 30 mi$15.00');
+    await panel.getByLabel('Hardware store').selectOption('detour');
+    await panel.getByLabel('Extra miles per visit').fill('6');
+    await expect(panel).toContainText('Projected margin before tax$215.00');
+    await expect(page.getByTestId('job-sheet')).not.toContainText(/Planned travel|Projected margin|Cost per mile/);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    await panel.locator('details').screenshot({path:info.outputPath('planned.png')});
+    for (const kind of ['estimate','invoice']) {
+      await button(page,'Preview').click();
+      await button(page,'Preview '+kind).click();
+      const frame=page.getByRole('dialog',{name:'PDF preview'}).locator('iframe');
+      const pdf=await frame.evaluate(async(el:HTMLIFrameElement)=>new TextDecoder('latin1').decode(await (await fetch(el.src)).arrayBuffer()));
+      const text=[...pdf.matchAll(/\((.*?)\)\s*Tj/g)].map(m=>m[1]).join(' ');
+      expect(text).toContain('$300.00');
+      expect(text).not.toMatch(/mileage|planned travel|margin|store run|detour|\$(15|85|215|280)\.00/i);
+      await button(page,'Close PDF preview').click();
+    }
+    await button(page,persistent?'Save estimated costs':'Save materials and labor only').click();
+    await expect(panel).toContainText(persistent?'Estimated costs saved privately':'Materials and labor saved. Mileage is still a preview.');
+    await expect(panel).toContainText('Projected margin before tax$215.00');
+    await button(page,'Back to Work').click();
+    await page.getByRole('button',{name:/Fictional valve service/}).click();
+    await expand();
+    await expect(panel).toContainText('Working price less recorded costs$280.00');
+    await expect(panel).toContainText(persistent?'Projected margin before tax$215.00':'Price less planned costs$230.00');
+    if(persistent) await expect(panel.getByLabel('Extra miles per visit')).toHaveValue('6');
+    else await expect(panel.getByLabel('Total miles for this job')).toHaveValue('');
+    expect((await calls(page)).some(name=>/invoice|send|payment/.test(name))).toBe(false);
   });
 
   test('Saved job closes and reopens independently before billing or completing real items',async({page},info)=>{

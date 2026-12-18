@@ -1,7 +1,9 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Scope } from './ledger';
-import { jobPlanGateway, type PlanReply } from './jobPlanGateway';
+import { TravelFields } from './TravelFields';
+import { blankTravel, plannedTravel, travelInputs } from './plannedTravel';
+import { jobPlanGateway, sameTravel, type PlanReply } from './jobPlanGateway';
 import { RecordedResults } from './JobClosing';
 import { cash, compareJobCloseout, hundredths, recordedJobResults, type JobPlanContext } from './jobCloseout';
 
@@ -20,6 +22,7 @@ export function JobCloseoutPreview({ row, recordedCosts, client, scope, setBusy 
   const [materials, setMaterials] = useState('');
   const [hours, setHours] = useState('');
   const [rate, setRate] = useState('');
+  const [travel,setTravel] = useState(blankTravel);
   const [plan, setPlan] = useState<PlanState>({kind:'loading'});
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState('');
@@ -32,6 +35,8 @@ export function JobCloseoutPreview({ row, recordedCosts, client, scope, setBusy 
     void gateway.read().then(reply => {
       if (!live) return;
       setPlan(reply);
+      if ((reply.kind==='plan'||reply.kind==='empty') && reply.travel!==undefined)
+        setTravel(travelInputs(reply.travel));
       if (reply.kind === 'plan') {
         setMaterials(fieldText(reply.costs.materialsCents));
         setHours(fieldText(reply.costs.laborHoursHundredths));
@@ -48,9 +53,15 @@ export function JobCloseoutPreview({ row, recordedCosts, client, scope, setBusy 
   const materialsCents = hundredths(materials), laborHoursHundredths = hundredths(hours), laborRateCents = hundredths(rate);
   const valid = materialsCents !== null && laborHoursHundredths !== null && laborHoursHundredths <= 1000000
     && laborRateCents !== null;
+  const facts = recordedJobResults(row, recordedCosts);
+  const result = compareJobCloseout(facts, recordedCosts, ready && valid ? materials : '', hours, rate);
+  const preview = plannedTravel(travel,result.planned,facts.quote);
+  const persistent = ready && plan.travel!==undefined;
+  const temporary = !persistent && preview.entered;
   const dirty = plan.kind === 'empty' || (plan.kind === 'plan' &&
     (materialsCents !== plan.costs.materialsCents || laborHoursHundredths !== plan.costs.laborHoursHundredths ||
-     laborRateCents !== plan.costs.laborRateCents));
+     laborRateCents !== plan.costs.laborRateCents ||
+     (plan.travel!==undefined && (Boolean(preview.issue) || !sameTravel(plan.travel,preview.travel)))));
 
   const inputs = [
     ['Materials ($)', materials, setMaterials, materialsCents],
@@ -63,14 +74,14 @@ export function JobCloseoutPreview({ row, recordedCosts, client, scope, setBusy 
       fields.current?.querySelectorAll('input')[inputs.findIndex(field=>field[3]===null)]?.focus();
       return;
     }
-    if (!ready || !valid || !dirty || saving || conflict) return;
+    if (!ready || !valid || !dirty || saving || conflict || (persistent && preview.issue)) return;
     setSaving(true); setBusy(true); setFeedback('');
     const response = await gateway.save({ materialsCents, laborHoursHundredths, laborRateCents },
-      plan.kind === 'plan' ? plan.revision : 0);
+      plan.kind === 'plan' ? plan.revision : 0, persistent ? preview.travel : undefined);
     setSaving(false); setBusy(false);
     if (response.kind === 'plan') {
       setPlan(response);
-      setFeedback('Estimated costs saved privately.');
+      setFeedback(temporary ? 'Materials and labor saved. Mileage is still a preview.' : 'Estimated costs saved privately.');
     } else if (response.kind === 'conflict') {
       setConflict(true);
       setFeedback('The saved plan changed elsewhere. Reload it before saving again.');
@@ -88,21 +99,19 @@ export function JobCloseoutPreview({ row, recordedCosts, client, scope, setBusy 
     setFeedback('');
     setAttempt(n=>n+1);
   }
-  const facts = recordedJobResults(row, recordedCosts);
-  const result = compareJobCloseout(facts, recordedCosts, ready && valid ? materials : '', hours, rate);
   return <section aria-label="Job costs and profit" className="col-span-full w-full min-w-0 space-y-3 rounded-xl border border-blue-200 bg-white p-3 text-slate-900 sm:p-4">
     <RecordedResults result={facts}/>
     <p className={hint}>Owner only · Use Add expense for actual costs, including labor. A receipt is optional.</p>
     <details className="rounded-xl border border-slate-200 px-3 open:pb-3">
       <summary className="cursor-pointer py-3 text-sm font-semibold">
-        Planned materials &amp; labor · Optional{plan.kind==='plan' && !dirty ? ' · Saved' : ''}
+        Planned materials, labor &amp; mileage{temporary ? ' · Preview only' : plan.kind==='plan' && !dirty ? ' · Saved' : ' · Optional'}
       </summary>
-      <p className="mb-2 text-sm">Use your full cost estimate for this job. It stays separate from recorded expenses.</p>
+      <p className="mb-2 text-sm">Estimate the full job here. Recorded expenses stay separate.</p>
       {plan.kind==='loading' && <p role="status">Loading estimated costs…</p>}
       {!ready && plan.kind!=='loading' && <p role="status">Estimated costs unavailable. <button type="button" className="font-semibold text-blue-800" onClick={reload}>Retry plan</button></p>}
       {ready && <fieldset ref={fields} className="min-w-0 space-y-3" disabled={saving}>
         <legend className="sr-only">Estimated job costs</legend>
-        <p className="text-sm">Enter all three to save. Use 0 for none. Use what an hour of labor costs your business, excluding any markup you charge.</p>
+        <p className="text-sm">Enter all three to save. Use 0 for none and your own labor cost per hour.</p>
         <div className="grid gap-2 sm:grid-cols-3">
           {inputs.map(([label,value,set,parsed],i)=>{
             const invalid = (tried || value!=='') && parsed===null;
@@ -118,17 +127,29 @@ export function JobCloseoutPreview({ row, recordedCosts, client, scope, setBusy 
             </div>;
           })}
         </div>
-        <dl className="space-y-1 rounded-xl bg-blue-50 p-3 text-sm">
+        <TravelFields input={travel} result={preview} persistent={persistent}
+          change={next=>{setTravel(next); if(!conflict && !dirty) setFeedback('');}}/>
+        <dl aria-live="polite" className="space-y-1 rounded-xl bg-blue-50 p-3 text-sm">
+          <div className="flex justify-between gap-2"><dt>{facts.basis} before tax</dt><dd>{cash(facts.quote)}</dd></div>
           <div className="flex justify-between gap-2"><dt>Materials + labor</dt><dd>{cash(result.planned)}</dd></div>
-          <div className="flex flex-wrap justify-between gap-x-2 font-bold text-blue-950"><dt>Price less planned costs</dt><dd>{cash(result.projectedMargin)}</dd></div>
+          {preview.entered && <>
+            <div className="flex justify-between gap-2"><dt>Travel</dt><dd>{cash(preview.trip)}</dd></div>
+            <div className="flex justify-between gap-2 font-semibold"><dt>Total planned costs</dt><dd>{cash(preview.total)}</dd></div>
+          </>}
+          <div className="flex flex-wrap justify-between gap-x-2 font-bold text-blue-950">
+            <dt>{preview.entered?'Projected margin before tax':'Price less planned costs'}</dt><dd className="ml-auto">{cash(preview.margin)}</dd>
+          </div>
         </dl>
+        {preview.entered && !valid && <p className={hint}>{!materials && !hours && !rate
+          ? 'Materials and labor not entered.' : 'Complete the materials and labor fields.'} Enter 0 for known zero costs to see the full projection.</p>}
         {facts.quote===null && <p className={hint}>A fully priced scope or estimate is needed to project profit.</p>}
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" disabled={!dirty || saving || conflict} onClick={()=>void savePlan()}
+          <button type="button" disabled={!dirty || saving || conflict || Boolean(persistent && preview.issue)} onClick={()=>void savePlan()}
             className="min-h-11 rounded-lg bg-blue-700 px-3 text-sm font-semibold text-white disabled:opacity-60">
-            {saving?'Saving…':!dirty?'Estimated costs saved':feedback && !conflict?'Retry save':'Save estimated costs'}</button>
+            {saving?'Saving…':temporary ? (dirty?'Save materials and labor only':'Materials and labor saved')
+            :!dirty?'Estimated costs saved':feedback && !conflict?'Retry save':'Save estimated costs'}</button>
           {conflict && <button type="button" className="min-h-11 font-semibold text-blue-800" onClick={reload}>Reload saved plan</button>}
-          {dirty && !saving && !feedback && <span className={hint}>{!materials && !hours && !rate?'No costs estimated yet.':'Unsaved changes'}</span>}
+          {dirty && !saving && !feedback && <span className={hint}>{!materials && !hours && !rate?'Materials and labor are blank.':'Unsaved changes'}</span>}
         </div>
         {feedback && <p className={hint} role="status">{feedback}</p>}
       </fieldset>}
