@@ -422,6 +422,9 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     await panel.getByText('Estimate road mileage').click();
     await expect(panel).toContainText('18 Sample Lane');
     await expect(panel).not.toContainText('1 Other Place');
+    const calculate=button(page,'Calculate mileage');
+    await expect(calculate).toHaveAccessibleDescription(/Calculate mileage sends your base and service addresses to Geoapify/);
+    await expect(panel.getByText(/Calculate mileage sends your base and service addresses/)).toBeVisible();
     await panel.getByLabel('Private base address').fill('22 Fictional Base');
     expect(requests).toBe(0);
     await button(page,'Calculate mileage').click();
@@ -436,6 +439,7 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     await panel.getByLabel('Hardware store').selectOption('detour');
     await panel.getByLabel('Visits with detour').fill('2');
     await panel.getByLabel('Hardware store address').fill('44 Fictional Hardware');
+    await expect(calculate).toHaveAccessibleDescription(/sends your base, service and hardware store addresses to Geoapify/);
     mode='slow';
     await button(page,'Calculate mileage').click();
     await expect.poll(()=>requests).toBe(3);
@@ -447,8 +451,32 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     await expect(panel).toContainText('30 miles estimated');
     await expect(panel.getByLabel('Miles per visit',{exact:true})).toHaveValue('11');
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-    await panel.getByLabel('Private base address').scrollIntoViewIfNeeded();
+    const result=panel.getByRole('status').filter({hasText:'30 miles estimated'});
+    const attribution=result.locator('+ p');
+    await expect(attribution).toHaveText('Powered by Geoapify · © OpenStreetMap contributors');
+    for(const [name,url] of [['Geoapify','https://www.geoapify.com/'],['OpenStreetMap contributors','https://www.openstreetmap.org/copyright']]){
+      const link=attribution.getByRole('link',{name,exact:true});
+      await expect(link).toBeVisible();
+      await expect(link).toHaveAttribute('href',url);
+      await expect(link).toHaveAttribute('rel','noreferrer');
+    }
+    await result.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+    await expect(attribution).toBeInViewport({ratio:1});
+    await expect(page.getByTestId('job-sheet')).not.toContainText(/Geoapify|OpenStreetMap|Calculate mileage/);
     await page.screenshot({path:info.outputPath('routing.png')});
+    const checkPrivateRouteExcludedFromPdfs=async()=>{
+      for(const kind of ['estimate','invoice']){
+        await button(page,'Preview').click();
+        await button(page,'Preview '+kind).click();
+        const frame=page.getByRole('dialog',{name:'PDF preview'}).locator('iframe');
+        const pdf=await frame.evaluate(async(el:HTMLIFrameElement)=>new TextDecoder('latin1').decode(await (await fetch(el.src)).arrayBuffer()));
+        const text=[...pdf.matchAll(/\((.*?)\)\s*Tj/g)].map(m=>m[1]).join(' ');
+        expect(text).toContain('$300.00');
+        expect(text).not.toMatch(/Fictional Base|Fictional Hardware|Geoapify|OpenStreetMap|driving directions|mileage|margin|\$(15|85|215)\.00/i);
+        await button(page,'Close PDF preview').click();
+      }
+    };
+    await checkPrivateRouteExcludedFromPdfs();
     await button(page,'Use these miles').click();
     await expect(panel.getByLabel('Miles per visit',{exact:true})).toHaveValue('12');
     await expect(panel.getByLabel('Extra miles per visit')).toHaveValue('3');
@@ -469,16 +497,7 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     await expect(panel.getByLabel('Hardware store address')).toHaveValue('');
     expect(requests).toBe(4);
     expect(paths).toEqual(['31,-87|32,-87|31,-87','31,-87|33,-87|32,-87|31,-87']);
-    for(const kind of ['estimate','invoice']){
-      await button(page,'Preview').click();
-      await button(page,'Preview '+kind).click();
-      const frame=page.getByRole('dialog',{name:'PDF preview'}).locator('iframe');
-      const pdf=await frame.evaluate(async(el:HTMLIFrameElement)=>new TextDecoder('latin1').decode(await (await fetch(el.src)).arrayBuffer()));
-      const text=[...pdf.matchAll(/\((.*?)\)\s*Tj/g)].map(m=>m[1]).join(' ');
-      expect(text).toContain('$300.00');
-      expect(text).not.toMatch(/Fictional Base|Fictional Hardware|Geoapify|mileage|margin|\$(15|85|215)\.00/i);
-      await button(page,'Close PDF preview').click();
-    }
+    await checkPrivateRouteExcludedFromPdfs();
     expect((await calls(page)).some(name=>/invoice|send|payment|expense_submit/.test(name))).toBe(false);
   });
 

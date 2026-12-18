@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { TravelInput } from './plannedTravel';
 
@@ -15,6 +15,7 @@ const field='mt-1 block w-full min-h-11 rounded-lg border border-slate-400 bg-wh
 export function RoadMileage({client,draft,site,input,change,saving}:{
   client:SupabaseClient; draft:string; site:RouteProperty; input:TravelInput; change:(next:TravelInput)=>void; saving:boolean;
 }) {
+  const noticeId=useId();
   const [base,setBase]=useState('');
   const [store,setStore]=useState('');
   const [address,setAddress]=useState<string>();
@@ -95,22 +96,31 @@ export function RoadMileage({client,draft,site,input,change,saving}:{
         <p>{kind==='round'?'Separate runs go from the job to the store and back.':kind==='detour'
           ?'Detours stop at the store on the way to the job. Only the extra miles count.'
           :input.mode==='total'?'One round trip from your base. Choose By trip for repeat visits or a store stop.':'Each visit goes from your base to the job and back.'}</p>
-        <p className="text-xs text-slate-600">Sandbox · Use fictional addresses only. Calculate sends these locations to Geoapify for driving directions. Base and store addresses aren’t saved with your plan.</p>
+        <p id={noticeId} className="rounded-lg bg-slate-50 p-2 text-sm text-slate-800">
+          <strong>Sandbox · Use fictional addresses only.</strong>{' '}
+          Calculate mileage sends {kind==='none'?'your base and service addresses':'your base, service and hardware store addresses'} to Geoapify for driving directions.
+          Your plan saves miles only when you apply and save them. Base and store addresses are temporary.
+        </p>
         {!validCounts && <p>Check the visit and store counts below before calculating.</p>}
         <button type="button" className="min-h-11 rounded-lg border border-blue-700 px-3 font-semibold text-blue-800 disabled:opacity-60"
-          disabled={!validCounts||busy||base.trim().length<5||(kind!=='none'&&store.trim().length<5)}
+          aria-describedby={noticeId} disabled={!validCounts||busy||base.trim().length<5||(kind!=='none'&&store.trim().length<5)}
           onClick={()=>void calculate()}>{busy?'Calculating…':'Calculate mileage'}</button>
       </>}
-      <div role="status">{message}
-        {result && total!==null && <>
-          <p>{count} × {units(result.round)} mi round trip{kind!=='none'? ' + '+stops+' × '+units(result.storeMiles)+(kind==='round'?' mi store run':' mi extra'):''}</p>
-          <p className="font-semibold">{units(total)} miles estimated</p>
-          <button type="button" className="mt-2 min-h-11 rounded-lg bg-blue-700 px-3 font-semibold text-white"
-            onClick={()=>change(input.mode==='total'?{...input,total:units(total)}:{...input,round:units(result.round),
-              storeMiles:kind==='none'?'':units(result.storeMiles)})}>Use these miles</button>
-        </>}
+      <div className={result?'rounded-lg bg-blue-50 p-3 text-blue-950':''}>
+        <div role="status">{message}
+          {result && total!==null && <>
+            <p>{count} × {units(result.round)} mi round trip{kind!=='none'? ' + '+stops+' × '+units(result.storeMiles)+(kind==='round'?' mi store run':' mi extra'):''}</p>
+            <p className="font-semibold">{units(total)} miles estimated</p>
+          </>}
+        </div>
+        <p className="mt-1 text-xs leading-5 text-slate-700">
+          Powered by <a className="font-medium underline" href="https://www.geoapify.com/" target="_blank" rel="noreferrer">Geoapify</a>{' · '}
+          <span className="inline-block">© <a className="underline" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a></span>
+        </p>
+        {result && total!==null && <button type="button" className="mt-2 min-h-11 rounded-lg bg-blue-700 px-3 font-semibold text-white"
+          onClick={()=>change(input.mode==='total'?{...input,total:units(total)}:{...input,round:units(result.round),
+            storeMiles:kind==='none'?'':units(result.storeMiles)})}>Use these miles</button>}
       </div>
-      <p className="text-xs text-slate-600">Powered by <a className="underline" href="https://www.geoapify.com/" target="_blank" rel="noreferrer">Geoapify</a> · © <a className="underline" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a></p>
     </div>
   </details>;
 }
