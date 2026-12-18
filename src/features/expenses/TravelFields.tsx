@@ -1,10 +1,10 @@
 import { ChevronDown } from 'lucide-react';
-import { useId } from 'react';
+import { useId, type ReactNode } from 'react';
 import { cash } from './jobCloseout';
 import type { TravelInput, plannedTravel } from './plannedTravel';
 
-export function TravelFields({input, change, result, persistent}:{
-  input:TravelInput; change:(next:TravelInput)=>void; result:ReturnType<typeof plannedTravel>; persistent:boolean;
+export function TravelFields({input, change, result, persistent, routing}:{
+  input:TravelInput; change:(next:TravelInput)=>void; result:ReturnType<typeof plannedTravel>; persistent:boolean; routing?:ReactNode;
 }) {
   const help=useId();
   const control='mt-1 w-full min-h-11 rounded-lg border border-slate-400 bg-white px-2 text-base font-normal';
@@ -22,6 +22,7 @@ export function TravelFields({input, change, result, persistent}:{
     {!persistent && <p className="rounded-lg bg-amber-50 p-2 text-sm text-amber-950">
       Preview only. Mileage isn’t saved and clears when you leave this job or refresh.
     </p>}
+    {routing}
     <div className="grid grid-cols-2 items-end gap-2">
       <label className="min-w-0 text-sm font-semibold">Enter miles
         <span className="relative block"><select className={control+' appearance-none pr-7'} value={input.mode} onChange={e=>change({...input,mode:e.target.value as TravelInput['mode']})}>

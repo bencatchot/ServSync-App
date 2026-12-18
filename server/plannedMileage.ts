@@ -1,0 +1,69 @@
+import { get } from 'node:https';
+
+// No shared geocoder, request tracing or URL logging. The provider's GET
+// parameters contain both private locations and the server credential.
+export type GeoRead = (path:string, params:Record<string,string>, signal:AbortSignal)=>Promise<unknown>;
+export function geoReader(key:string):GeoRead {
+  return (path,params,signal)=>new Promise((resolve,reject)=>{
+    const fail=()=>reject(new Error('Route unavailable'));
+    const query=new URLSearchParams({...params,apiKey:key});
+    const req=get({hostname:'api.geoapify.com',path:path+'?'+query,signal},res=>{
+      res.on('error',fail);
+      if (res.statusCode!==200) {res.destroy();fail();return;}
+      const chunks:Buffer[]=[];
+      let size=0;
+      res.on('data',(part:Buffer)=>{
+        size+=part.length;
+        if (size>2_000_000) {res.destroy();fail();return;}
+        chunks.push(part);
+      });
+      res.on('end',()=>{
+        try {resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));}
+        catch {fail();}
+      });
+    });
+    req.on('error',fail);
+  });
+}
+
+export type StoreTrip='none'|'round'|'detour';
+const object=(v:unknown):Record<string,unknown>=>v && typeof v==='object'?v as Record<string,unknown>:{};
+const coordinate=(x:unknown,max:number)=>typeof x==='number' && Number.isFinite(x) && Math.abs(x)<=max;
+
+async function locate(address:string,read:GeoRead,signal:AbortSignal) {
+  const result=object(await read('/v1/geocode/search',{text:address,format:'json',limit:'2',bias:'countrycode:none'},signal));
+  if (!Array.isArray(result.results)) throw Error('address');
+  const matches=result.results.map(object).filter(place=>{
+    const rank=object(place.rank);
+    return place.result_type==='building' && typeof rank.confidence==='number' && rank.confidence>=0.9
+      && coordinate(place.lat,90) && coordinate(place.lon,180);
+  });
+  if (matches.length!==1) throw Error('address');
+  return String(matches[0].lat)+','+String(matches[0].lon);
+}
+
+async function drive(stops:string[],read:GeoRead,signal:AbortSignal) {
+  const payload=object(await read('/v1/routing',{waypoints:stops.join('|'),mode:'drive',units:'metric',format:'json'},signal));
+  const route=object(Array.isArray(payload.results) && payload.results[0]);
+  if (route.distance_units!=='meters' && route.distance_units!=='Meters') throw Error('units');
+  if (!Array.isArray(route.legs) || route.legs.length!==stops.length-1 ||
+      typeof route.distance!=='number' || !Number.isFinite(route.distance) || route.distance<=0) throw Error('route');
+  return Math.round(route.distance*100/1609.344);
+}
+
+export async function roadEstimate(base:string,site:string,kind:StoreTrip,store:string,read:GeoRead,signal:AbortSignal) {
+  const from=await locate(base,read,signal);
+  const to=await locate(site,read,signal);
+  if (from===to) throw Error('location');
+  const round=await drive([from,to,from],read,signal);
+  if (!round || round>99999999) throw Error('distance');
+  if (kind==='none') return {round,storeMiles:0};
+  const shop=await locate(store,read,signal);
+  if (shop===to || shop===from) throw Error('location');
+  // A separate supply run starts and ends at the job. A detour replaces
+  // one base → job → base loop. Store only its incremental miles.
+  const loop=await drive(kind==='round'?[to,shop,to]:[from,shop,to,from],read,signal);
+  const storeMiles=kind==='round'?loop:loop-round;
+  if (storeMiles<0 || storeMiles>99999999 || (kind==='round' && !storeMiles)) throw Error('distance');
+  return {round,storeMiles};
+}

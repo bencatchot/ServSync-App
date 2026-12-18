@@ -1,0 +1,119 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash, randomUUID } from 'node:crypto';
+import { mileageHandler } from '../../api/planned-mileage';
+import { roadEstimate,type GeoRead } from '../../server/plannedMileage';
+import { plannedTravel,blankTravel } from '../../src/features/expenses/plannedTravel';
+
+const here='https://fictional.invalid';
+const env={VERCEL_ENV:'preview',VERCEL_GIT_COMMIT_REF:'codex/servsync-job-closeout-save-20261216',
+  VITE_SUPABASE_URL:'https://zpzdkoaubyjtsomccxya.supabase.co',VITE_SUPABASE_ANON_KEY:'mock',SERVSYNC_GEOAPIFY_API_KEY:'mock'};
+const site='18 Sample Lane\nTestville, XY 00000';
+const home={id:randomUUID(),address_line1:'18 Sample Lane',city:'Testville',state:'XY',zip_code:'00000'};
+const input={draft:randomUUID(),customer:randomUUID(),property:home.id,base:'22 Sample Base',kind:'detour',store:'44 Sample Shop',
+  fingerprint:createHash('sha256').update(site).digest('hex')};
+const request=(body=input,token=true,origin=here)=>new Request(here+'/api/planned-mileage',{
+  method:'POST',headers:{origin,'content-type':'application/json',...(token?{Authorization:'Bearer fictional'}:{})},
+  body:JSON.stringify(body),
+});
+function roads(log:string[]):GeoRead {
+  return async(path,params)=>{
+    if(path==='/v1/geocode/search'){
+      const i=['22 Sample Base','18 Sample Lane, Testville, XY 00000','44 Sample Shop'].indexOf(params.text);
+      assert.notEqual(i,-1);
+      return {results:[{result_type:'building',lat:30+i,lon:-88,rank:{confidence:1}}]};
+    }
+    assert.equal(path,'/v1/routing');
+    assert.equal(params.mode,'drive');
+    assert.equal(params.units,'metric');
+    const {waypoints}=params;
+    log.push(waypoints);
+    const miles=waypoints.startsWith('31')?6:waypoints.includes('32')?15:12;
+    return {results:[{distance:miles*1609.344,distance_units:'meters',legs:waypoints.split('|').slice(1)}]};
+  };
+}
+
+function mock(role='owner',connected=true,shared=true){
+  const company=randomUUID();
+  const calls:string[]=[],routes:string[]=[];
+  const rpc:typeof fetch=async(url,init)=>{
+    assert.equal(String(url).startsWith(env.VITE_SUPABASE_URL+'/rest/v1/rpc/'),true);
+    const call=String(url).split('/').pop()!.split('?')[0];
+    const args=JSON.parse(String(init?.body));
+    assert.equal(new Headers(init?.headers).get('Authorization'),'Bearer fictional');
+    calls.push(call);
+    switch(call){
+      case 'servsync_owner_job_plan':
+        assert.deepEqual(args,{p_action:'read',p_kind:'draft',p_id:input.draft});
+        return Response.json({kind:role==='owner'?'empty':'unavailable'});
+      case 'servsync_get_work_draft':
+        return Response.json({draft:{id:input.draft,status:'active',contractor_id:company,...(connected?
+          {subject_type:'connected_homeowner',homeowner_user_id:input.customer,home_id:home.id}:
+          {subject_type:'local_contact',local_contact_id:input.customer,local_home_id:home.id})}});
+      case 'servsync_get_local_customer_management_detail':
+        return Response.json({id:input.customer,contractor_id:company,homes:[{...home,local_contact_id:input.customer,contractor_id:company}]});
+      case 'servsync_contractor_connected_homeowners':
+        return Response.json([{status:'active',homeowner_user_id:input.customer,permissions:{share_address:true},
+          homes:[{...home,id:randomUUID(),address_line1:'10 Wrong Home'}, {...home,share_address:shared}]}]);
+      default:throw Error('Unexpected API');
+    }
+  };
+  return {calls,routes,rpc,handle:mileageHandler(env,rpc,roads(routes))};
+}
+test('only the protected review branch and exact Sandbox, no calls without key or authentication',async()=>{
+  const {rpc,calls}=mock();
+  for(const change of [{VERCEL_ENV:'production'},{VERCEL_GIT_COMMIT_REF:'other'},{VITE_SUPABASE_URL:here}]){
+    assert.equal((await mileageHandler({...env,...change},rpc,roads([]))(request())).status,404);
+  }
+  const run=mileageHandler({...env,SERVSYNC_GEOAPIFY_API_KEY:''},rpc,roads([]));
+  assert.equal((await run(request())).status,503);
+  assert.equal((await run(request(input,false))).status,401);
+  assert.equal((await run(request(input,true,'https://other.invalid'))).status,403);
+  assert.equal(calls.length,0);
+});
+test('owner RPC denial, mismatched property and revoked sharing all stop before provider',async()=>{
+  for (const role of ['office','tech','homeowner','other company']){
+    const {handle,calls,routes}=mock(role);
+    assert.equal((await handle(request())).status,403);
+    assert.deepEqual(calls,['servsync_owner_job_plan']); assert.equal(routes.length,0);
+  }
+  const denied=mock('owner',true,false);
+  assert.equal((await denied.handle(request())).status,403);
+  assert.equal(denied.routes.length,0);
+  for (const change of [{property:randomUUID()},{customer:randomUUID()},{fingerprint:'stale'}]){
+    const {handle,routes}=mock();
+    assert.equal((await handle(request({...input,...change}))).status,403);assert.equal(routes.length,0);
+  }
+});
+test('connected and local exact home, private numeric reply, two detours use extra miles only',async()=>{
+  for(const linked of [true,false]){
+    const {handle,routes}=mock('owner',linked);
+    const response=await handle(request());
+    assert.equal(response.status,200);
+    assert.match(response.headers.get('cache-control')!,/no-store/);
+    const result=await response.json();
+    assert.deepEqual(result,{round:1200,storeMiles:300});
+    assert.deepEqual(routes,['30,-88|31,-88|30,-88','30,-88|32,-88|31,-88|30,-88']);
+    const plan=plannedTravel({...blankTravel,mode:'trips',round:String(result.round/100),visits:'2',
+      store:'detour',storeMiles:String(result.storeMiles/100),stops:'2',rate:'.50'},7000,30000);
+    assert.equal(plan.margin,21500);
+    assert.equal((await handle(request())).status,429);
+  }
+});
+test('independent store run begins and ends at job, visits do not repeat provider calls',async()=>{
+  const {handle,routes}=mock();
+  assert.deepEqual(await (await handle(request({...input,kind:'round'}))).json(),{round:1200,storeMiles:600});
+  assert.deepEqual(routes,['30,-88|31,-88|30,-88','31,-88|32,-88|31,-88']);
+  const direct=mock();
+  assert.deepEqual(await (await direct.handle(request({...input,kind:'none',store:''}))).json(),{round:1200,storeMiles:0});
+  assert.equal(direct.routes.length,1);
+});
+test('ambiguous, incomplete or failed routes cannot be substituted with zero or leak provider diagnostics',async()=>{
+  const point={result_type:'building',lat:33,lon:-88,rank:{confidence:1}};
+  for(const results of [[],[point,point],[{...point,result_type:'street'}],[{...point,rank:{confidence:0.1}}]]){
+    await assert.rejects(roadEstimate(input.base,site,'none','',async()=>({results}),new AbortController().signal));
+  }
+  const {rpc}=mock();
+  const res=await mileageHandler(env,rpc,async()=>{throw Error('raw private address')})(request());
+  assert.equal(res.status,503);assert.deepEqual(await res.json(),{error:'route'});
+});

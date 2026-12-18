@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Scope } from './ledger';
+import { RoadMileage } from './RoadMileage';
 import { TravelFields } from './TravelFields';
 import { blankTravel, plannedTravel, travelInputs } from './plannedTravel';
 import { jobPlanGateway, sameTravel, type PlanReply } from './jobPlanGateway';
@@ -93,6 +94,10 @@ export function JobCloseoutPreview({ row, recordedCosts, client, scope, setBusy 
       setFeedback('Save not confirmed. Retry to check or save the same values.');
     }
   }
+  function updateTravel(next:typeof travel){
+    setTravel(next);
+    if(!conflict && !dirty)setFeedback('');
+  }
   function reload() {
     setPlan({kind:'loading'}); setTried(false);
     setConflict(false);
@@ -128,7 +133,9 @@ export function JobCloseoutPreview({ row, recordedCosts, client, scope, setBusy 
           })}
         </div>
         <TravelFields input={travel} result={preview} persistent={persistent}
-          change={next=>{setTravel(next); if(!conflict && !dirty) setFeedback('');}}/>
+          change={updateTravel} routing={row.routeProperty && scope.kind==='draft' &&
+            <RoadMileage key={[scope.id,row.routeProperty.customer,row.routeProperty.property].join(':')}
+              client={client} draft={scope.id} site={row.routeProperty} input={travel} change={updateTravel} saving={saving}/>}/>
         <dl aria-live="polite" className="space-y-1 rounded-xl bg-blue-50 p-3 text-sm">
           <div className="flex justify-between gap-2"><dt>{facts.basis} before tax</dt><dd>{cash(facts.quote)}</dd></div>
           <div className="flex justify-between gap-2"><dt>Materials + labor</dt><dd>{cash(result.planned)}</dd></div>

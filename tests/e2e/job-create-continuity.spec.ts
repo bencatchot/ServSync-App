@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { mileageHandler } from '../../api/planned-mileage';
 
 test.use({ browserName:'webkit' });
 
@@ -31,7 +32,7 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
       const customers=[{key:'local:'+customer,subjectType:'local',customerId:customer,label:'Taylor Sample',
         statusLabel:'Local',properties:[{id:crypto.randomUUID(),label:'Main'},{id:crypto.randomUUID(),label:'Rental'}]}];
       const fixture={travelEnabled:false,expense:0,fail:'', committed:0, release:()=>{}};
-      Object.assign(window,{jobFixture:fixture});
+      Object.assign(window,{jobFixture:fixture,routeFixture:{company,plan,customer,rental:customers[0].properties[1].id}});
       let revision=crypto.randomUUID(), closed=false;
       let costs:Record<string,unknown>|undefined;
       let items:Record<string,unknown>[]=[];
@@ -39,6 +40,7 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
       const calls:string[]=[];
       Object.assign(window,{jobTestCalls:calls});
       const client={
+        auth:{getSession:async()=>({data:{session:{access_token:'fictional-test-only'}}})},
         from:(table:string)=>{
           if (table!=='contractor_work_drafts') throw Error('Unexpected table');
           const q={select:()=>q,in:()=>q,order:()=>q,data:saved?[saved]:[]};
@@ -59,7 +61,7 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
           }
           if (name==='servsync_list_local_customer_summaries')
             return {data:[{id:customer,display_name:'Taylor Sample',homes:customers[0].properties.map(item=>({
-              id:item.id,nickname:item.label,address_line1:item.label==='Rental'?'18 Sample Lane':'1 Other Place',
+              id:item.id,nickname:item.label,address_line1:item.label==='Rental'?'18 Sample Lane':'1 Other Place',city:'Testville',state:'XY',zip_code:'00000',
             }))}]};
           if (name==='servsync_job_expense_view' && (args.p_id===quote || args.p_id===field)) return {data:{kind:'manage',entries:[],costs_cents:0}};
           if (name==='servsync_owner_job_plan' && args.p_id===plan && args.p_kind==='draft'){
@@ -356,6 +358,130 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     expect((await calls(page)).filter(name=>name==='servsync_job_expense_submit')).toHaveLength(2);
   });
 
+  test('Private road miles require a deliberate calculation and never overwrite manual edits',async({page},info)=>{
+    let mode='missing',requests=0;
+    let release=()=>{};
+    const deferred=new Promise<void>(resolve=>{release=resolve;});
+    const sent:Record<string,string>[]=[];
+    const source=await page.evaluate(()=>(window as unknown as {routeFixture:Record<string,string>}).routeFixture);
+    const paths:string[]=[];
+    const handle=mileageHandler({VERCEL_ENV:'preview',VERCEL_GIT_COMMIT_REF:'codex/servsync-job-closeout-save-20261216',
+      VITE_SUPABASE_URL:'https://zpzdkoaubyjtsomccxya.supabase.co',VITE_SUPABASE_ANON_KEY:'mock',SERVSYNC_GEOAPIFY_API_KEY:'mock'},
+      async(url,init)=>{
+        const args=JSON.parse(String(init?.body));
+        if(String(url).endsWith('servsync_owner_job_plan')&&args.p_id===source.plan&&args.p_action==='read')return Response.json({kind:'empty'});
+        if(String(url).endsWith('servsync_get_work_draft')&&args.p_draft_id===source.plan)return Response.json({draft:{
+          id:source.plan,contractor_id:source.company,subject_type:'local_contact',local_contact_id:source.customer,
+          local_home_id:source.rental,status:'active'}});
+        if(String(url).endsWith('servsync_get_local_customer_management_detail')&&args.p_local_contact_id===source.customer)
+          return Response.json({id:source.customer,contractor_id:source.company,homes:[{id:source.rental,contractor_id:source.company,
+            local_contact_id:source.customer,address_line1:'18 Sample Lane',city:'Testville',state:'XY',zip_code:'00000'}]});
+        throw Error('Unexpected RPC');
+      },async(path,params)=>{
+        if(path==='/v1/geocode/search'){
+          const i=['22 Fictional Base','18 Sample Lane, Testville, XY 00000','44 Fictional Hardware'].indexOf(params.text);
+          if(i===-1)throw Error('Unexpected address');
+          return {results:[{result_type:'building',rank:{confidence:1},lat:31+i,lon:-87}]};
+        }
+        paths.push(params.waypoints);
+        const legs=params.waypoints.split('|').slice(1);
+        return {results:[{distance_units:'meters',distance:1609.344*(legs.length===2?12:15),legs}]};
+      });
+    await page.route('**/api/planned-mileage',async route=>{
+      requests++;
+      const req=route.request();
+      expect(req.method()).toBe('POST');
+      expect(new URL(req.url()).search).toBe('');
+      sent.push(req.postDataJSON());
+      if(mode==='missing')return route.fulfill({status:503,json:{error:'unconfigured'}});
+      if(mode==='failed')return route.fulfill({status:503,json:{error:'route'}});
+      if(mode==='slow'){
+        await deferred;
+        return route.fulfill({json:{round:9999,storeMiles:9999}}).catch(()=>{});
+      }
+      const response=await handle(new Request(req.url(),{method:'POST',headers:req.headers(),body:req.postData()}));
+      return route.fulfill({status:response.status,json:await response.json()});
+    });
+    await page.evaluate(()=>{(window as unknown as {jobFixture:{travelEnabled:boolean}}).jobFixture.travelEnabled=true;});
+    await open(page);
+    await select(page);
+    await page.getByLabel('Job title',{exact:true}).fill('Fictional fixture');
+    await expect(button(page,'Add expense')).toBeVisible();
+    await page.getByLabel('Scope of work',{exact:true}).fill('Replace the fictional valve.');
+    await page.getByLabel(/line item 1 description/i).fill('Fictional service');
+    await page.getByLabel(/line item 1 unit price/i).fill('300');
+    await button(page,'Save').click();
+    await page.getByRole('button',{name:/Job costs & profit/}).click();
+    const panel=page.getByRole('region',{name:'Job costs and profit'});
+    await panel.getByText(/Planned materials/).click();
+    await panel.getByLabel('Materials ($)').fill('40');
+    await panel.getByLabel('Labor hours').fill('1');
+    await panel.getByLabel('Business cost per hour ($)').fill('30');
+    await panel.getByLabel('Cost per mile ($)').fill('0.50');
+    await panel.getByLabel('Total miles for this job').fill('10');
+    await panel.getByText('Estimate road mileage').click();
+    await expect(panel).toContainText('18 Sample Lane');
+    await expect(panel).not.toContainText('1 Other Place');
+    await panel.getByLabel('Private base address').fill('22 Fictional Base');
+    expect(requests).toBe(0);
+    await button(page,'Calculate mileage').click();
+    await expect(panel).toContainText('isn’t connected');
+    await expect(panel.getByLabel('Total miles for this job')).toHaveValue('10');
+    mode='failed';
+    await button(page,'Calculate mileage').click();
+    await expect(panel).toContainText('Couldn’t verify the route');
+    await panel.getByLabel('Enter miles').selectOption('trips');
+    await panel.getByLabel('Miles per visit',{exact:true}).fill('10');
+    await panel.getByLabel('Visits',{exact:true}).fill('2');
+    await panel.getByLabel('Hardware store').selectOption('detour');
+    await panel.getByLabel('Visits with detour').fill('2');
+    await panel.getByLabel('Hardware store address').fill('44 Fictional Hardware');
+    mode='slow';
+    await button(page,'Calculate mileage').click();
+    await expect.poll(()=>requests).toBe(3);
+    await panel.getByLabel('Miles per visit',{exact:true}).fill('11');
+    release();
+    await expect(button(page,'Use these miles')).toHaveCount(0);
+    mode='success';
+    await button(page,'Calculate mileage').click();
+    await expect(panel).toContainText('30 miles estimated');
+    await expect(panel.getByLabel('Miles per visit',{exact:true})).toHaveValue('11');
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    await panel.getByLabel('Private base address').scrollIntoViewIfNeeded();
+    await page.screenshot({path:info.outputPath('routing.png')});
+    await button(page,'Use these miles').click();
+    await expect(panel.getByLabel('Miles per visit',{exact:true})).toHaveValue('12');
+    await expect(panel.getByLabel('Extra miles per visit')).toHaveValue('3');
+    await expect(panel).toContainText('Projected margin before tax$215.00');
+    await expect(panel).toContainText('Recorded expenses$0.00');
+    await expect(panel).toContainText('No invoice issued');
+    await button(page,'Save estimated costs').click();
+    await expect(panel).toContainText('Estimated costs saved privately');
+    expect(Object.keys(sent[3]).sort()).toEqual(['base','customer','draft','fingerprint','kind','property','store']);
+    expect(sent[3].kind).toBe('detour');
+    await button(page,'Back to Work').click();
+    await page.getByRole('button',{name:/Fictional fixture/}).click();
+    await page.getByRole('button',{name:/Job costs & profit/}).click();
+    await panel.getByText(/Planned materials/).click();
+    await expect(panel).toContainText('Projected margin before tax$215.00');
+    await panel.getByText('Estimate road mileage').click();
+    await expect(panel.getByLabel('Private base address')).toHaveValue('');
+    await expect(panel.getByLabel('Hardware store address')).toHaveValue('');
+    expect(requests).toBe(4);
+    expect(paths).toEqual(['31,-87|32,-87|31,-87','31,-87|33,-87|32,-87|31,-87']);
+    for(const kind of ['estimate','invoice']){
+      await button(page,'Preview').click();
+      await button(page,'Preview '+kind).click();
+      const frame=page.getByRole('dialog',{name:'PDF preview'}).locator('iframe');
+      const pdf=await frame.evaluate(async(el:HTMLIFrameElement)=>new TextDecoder('latin1').decode(await (await fetch(el.src)).arrayBuffer()));
+      const text=[...pdf.matchAll(/\((.*?)\)\s*Tj/g)].map(m=>m[1]).join(' ');
+      expect(text).toContain('$300.00');
+      expect(text).not.toMatch(/Fictional Base|Fictional Hardware|Geoapify|mileage|margin|\$(15|85|215)\.00/i);
+      await button(page,'Close PDF preview').click();
+    }
+    expect((await calls(page)).some(name=>/invoice|send|payment|expense_submit/.test(name))).toBe(false);
+  });
+
   for(const persistent of [false,true]) test('Owner plans travel while estimating · '+(persistent?'simulated storage':'preview only'),async({page},info)=>{
     await page.evaluate(enabled=>{
       (window as unknown as {jobFixture:{travelEnabled:boolean}}).jobFixture.travelEnabled=enabled;
@@ -395,7 +521,7 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     await page.getByLabel(/line item 1 unit price/i).fill('300');
     if(await button(page,'Save').isEnabled()) await button(page,'Save').click();
     await panel.getByLabel('Enter miles').selectOption('trips');
-    await panel.getByLabel('Miles per visit').fill('12');
+    await panel.getByLabel('Miles per visit',{exact:true}).fill('12');
     await panel.getByLabel('Visits',{exact:true}).fill('2');
     await panel.getByLabel('Hardware store').selectOption('round');
     await panel.getByLabel('Miles per store run').fill('6');
@@ -405,7 +531,7 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     await expect(panel).toContainText('Projected margin before tax$215.00');
     await expect(page.getByTestId('job-sheet')).not.toContainText(/Planned travel|Projected margin|Cost per mile/);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-    await panel.locator('details').screenshot({path:info.outputPath('planned.png')});
+    await panel.locator(':scope > details').screenshot({path:info.outputPath('planned.png')});
     for (const kind of ['estimate','invoice']) {
       await button(page,'Preview').click();
       await button(page,'Preview '+kind).click();

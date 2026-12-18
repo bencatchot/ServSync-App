@@ -1,3 +1,4 @@
+import type { RouteProperty } from './RoadMileage';
 import type { SavedScope } from './savedScopePrice';
 import { formatMoney } from '../../utils/format';
 import type { Estimate, Invoice } from '../../types';
@@ -54,7 +55,7 @@ export function jobCloseoutFacts(row: Pick<WorkRecord, 'estimates' | 'invoices' 
   };
 }
 
-export type JobPlanContext = Pick<WorkRecord, 'estimates' | 'invoices' | 'unavailable'> & { workingPrice?:number|null; savedScope?:SavedScope };
+export type JobPlanContext = Pick<WorkRecord, 'estimates' | 'invoices' | 'unavailable'> & { routeProperty?:RouteProperty; workingPrice?:number|null; savedScope?:SavedScope };
 
 // A missing working price is different from a job that only has an estimate.
 export function recordedJobResults(row: JobPlanContext, costs: number | null) {

@@ -1,3 +1,4 @@
+import type { RouteProperty } from './RoadMileage';
 import type { SavedScope } from './savedScopePrice';
 import { JobClosing, type CloseAction } from './JobClosing';
 import { useEffect, useState } from 'react';
@@ -91,9 +92,9 @@ export function createPlanningExpenseRenderer(
   company: string, user: string, role: TradeSectionContractorRole, backendUrl?:string,
 ) {
   if (!client || !canManagePrivateExpenses(role)) return undefined;
-  return (id:string, pricing = false, workingPrice?:number|null, closing?:CloseAction) => access.enabled
+  return (id:string, pricing = false, workingPrice?:number|null, closing?:CloseAction, routeProperty?:RouteProperty) => access.enabled
     ? <PricingExpenseAction closing={closing} key={[user,company,role,id].join(':')} client={client}
-      closeout={pricing && role === 'owner' && jobCloseoutPreviewEnabled(backendUrl) ? {estimates:[],invoices:[],workingPrice} : undefined} scope={{kind:'draft',id}} recoveryKey={user+':'+company} />
+      closeout={pricing && role === 'owner' && jobCloseoutPreviewEnabled(backendUrl) ? {estimates:[],invoices:[],workingPrice,routeProperty} : undefined} scope={{kind:'draft',id}} recoveryKey={user+':'+company} />
     : <>{expenseAccessHint(access)}{closing && <JobClosing action={closing}/>}</>;
 }
 

@@ -7,6 +7,7 @@ import { OneTimeLinkDialog as OneTimeInvoiceLinkDialog } from '../invoices/Local
 import { DeliveryReview, type Consent, type Review } from '../work/DeliveryReview';
 import type { DocumentTools } from '../work/PricingFields';
 import { finishPricing, type DeliveryResult } from '../work/finishPricing';
+import type { RouteProperty } from '../expenses/RoadMileage';
 import { readPlanningProperty } from '../work/planningProperty';
 import { beginPracticeHandoffSave, completePracticeHandoffSave, PracticeHandoffError } from '../practice/businessPractice';
 import { type ReactNode, useCallback, useEffect, useReducer, useRef, useState } from 'react';
@@ -95,7 +96,7 @@ import {
 
 type DurableDraftWorkspaceProps = {
   documentTools?: DocumentTools & { loadJobItems: (id: string) => Promise<unknown> };
-  renderPlanningExpenses?: (draftId: string, pricing: boolean, workingPrice?:number|null, closing?:CloseAction) => ReactNode;
+  renderPlanningExpenses?: (draftId: string, pricing: boolean, workingPrice?:number|null, closing?:CloseAction, routeProperty?:RouteProperty) => ReactNode;
   onJobCreated?: (created: { draft: DurableDraftListPresentation; subject: DurableDraftCanonicalState['draft']['subject'] }) => void;
   previewBusinessName?: string;
   previewBusinessLogoUrl?: string;
@@ -1966,7 +1967,12 @@ export function DurableDraftWorkspace({
   const close:CloseAction|undefined = canChange && !state.closed ? {
     title:plan?.title ?? form.title, busy:blocked, confirm:()=>progress.move(state,'close_plan'),
   } : undefined;
-  const expenses = plan?.draftId && renderPlanningExpenses?.(plan.draftId,pricing,pricing ? workingPrice(form) : undefined,close);
+  const service = () => readPlanningProperty(client, capabilities.contractorId!, form.subject_type === 'connected'
+    ? { type: 'connected_homeowner', homeownerUserId: form.homeowner_user_id, homeId: form.home_id, serviceRequestId: form.service_request_id }
+    : { type: 'local_contact', localContactId: form.local_contact_id, localHomeId: form.local_home_id });
+  const expenses = plan?.draftId && renderPlanningExpenses?.(plan.draftId,pricing,pricing ? workingPrice(form) : undefined,close,
+    pricing && !stale && !state?.closed && selectedPropertyId && confirmationProperty && confirmationCustomer
+      ? {customer:confirmationCustomer.customerId,property:selectedPropertyId,resolve:service} : undefined);
   const progressUI = supportsProgress && <>
     {progress.failed ? <p role="alert">Job status unconfirmed. <button type="button" className="job-link" onClick={progress.refresh}>Check status</button></p>
       : stale ? <p role="alert">This job changed. Return to Work and open it again before continuing.</p>
@@ -2011,9 +2017,7 @@ export function DurableDraftWorkspace({
           invoice: launchEnabled && capabilities.canLaunchInvoice,
           job: launchEnabled && capabilities.canLaunchJob,
           prepare: handleOpenLaunchConfirmation,
-          service: () => readPlanningProperty(client, capabilities.contractorId!, form.subject_type === 'connected'
-            ? { type: 'connected_homeowner', homeownerUserId: form.homeowner_user_id, homeId: form.home_id, serviceRequestId: form.service_request_id }
-            : { type: 'local_contact', localContactId: form.local_contact_id, localHomeId: form.local_home_id }),
+          service,
 
         } : undefined}
         previewBusinessName={pricing || capabilities.canLaunchEstimate ? previewBusinessName : undefined}
