@@ -34,6 +34,7 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
       const fixture={travelEnabled:false,expense:0,fail:'', committed:0, release:()=>{}};
       Object.assign(window,{jobFixture:fixture,routeFixture:{company,plan,customer,rental:customers[0].properties[1].id}});
       let revision=crypto.randomUUID(), closed=false;
+      let prefs:{revision:number;base:unknown;rateMills:unknown}={revision:0,base:null,rateMills:null};
       let costs:Record<string,unknown>|undefined;
       let items:Record<string,unknown>[]=[];
       let saved:Record<string,unknown>|undefined;
@@ -64,6 +65,13 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
               id:item.id,nickname:item.label,address_line1:item.label==='Rental'?'18 Sample Lane':'1 Other Place',city:'Testville',state:'XY',zip_code:'00000',
             }))}]};
           if (name==='servsync_job_expense_view' && (args.p_id===quote || args.p_id===field)) return {data:{kind:'manage',entries:[],costs_cents:0}};
+          if (name==='servsync_owner_travel_defaults' && args.p_id===plan && args.p_kind==='draft'){
+            if(args.p_action!=='read'){
+              if(args.p_revision!==prefs.revision)return {data:{kind:'conflict'}};
+              prefs={revision:prefs.revision+1,base:args.p_base??null,rateMills:args.p_rate_mills??null};
+            }
+            return {data:{kind:'defaults',...prefs}};
+          }
           if (name==='servsync_owner_job_plan' && args.p_id===plan && args.p_kind==='draft'){
             if (args.p_action==='read') return {data:costs ?? (fixture.travelEnabled?{kind:'empty',travel:null}:{kind:'empty'})};
             const action=String(args.p_action);
@@ -356,6 +364,61 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     await expect(panel).toContainText('Price less planned costs$230.00');
     await expect(panel).toContainText('Working price less recorded costs$275.00');
     expect((await calls(page)).filter(name=>name==='servsync_job_expense_submit')).toHaveLength(2);
+  });
+
+  test('Private defaults suggest one visit, never overwrite saved travel or calculate on edit',async({page})=>{
+    let requests=0;
+    await page.route('**/api/planned-mileage',r=>{requests++;return r.abort();});
+    await page.evaluate(()=>{(window as unknown as {jobFixture:{travelEnabled:boolean}}).jobFixture.travelEnabled=true;});
+    await open(page);
+    await select(page);
+    await page.getByLabel('Job title',{exact:true}).fill('Fictional fixture');
+    await expect(button(page,'Add expense')).toBeVisible();
+    await page.getByLabel('Scope of work',{exact:true}).fill('Replace the fictional valve.');
+    await page.getByLabel(/line item 1 description/i).fill('Fictional service');
+    await page.getByLabel(/line item 1 unit price/i).fill('300');
+    await button(page,'Save').click();
+    await page.getByRole('button',{name:/Job costs & profit/}).click();
+    const panel=page.getByRole('region',{name:'Job costs and profit'});
+    await panel.getByText(/Planned materials/).click();
+    await panel.getByLabel('Materials ($)').fill('40');
+    await panel.getByLabel('Labor hours').fill('1');
+    await panel.getByLabel('Business cost per hour ($)').fill('30');
+    await button(page,'Set mileage defaults').click();
+    await panel.getByLabel('Default starting address').fill('22 Fictional Base');
+    await panel.getByLabel('Default cost per mile ($)').fill('0');
+    await button(page,'Save defaults').click();
+    const rate=panel.getByLabel('Cost per mile ($)',{exact:true});
+    await expect(rate).toHaveValue('0');
+    await expect(panel.getByLabel('Visits',{exact:true})).toHaveValue('1');
+    await expect(button(page,'Save estimated costs')).toBeEnabled();
+    await panel.getByText('Estimate road mileage').click();
+    await expect(panel.getByLabel('Private base address')).toHaveValue('22 Fictional Base');
+    await expect(panel).toContainText('18 Sample Lane');
+    await rate.fill('0.5');
+    await panel.getByLabel('Miles per visit',{exact:true}).fill('30');
+    await button(page,'Save estimated costs').click();
+    await expect(panel).toContainText('Estimated costs saved privately');
+    await button(page,'Edit mileage defaults').click();
+    await panel.getByLabel('Default starting address').fill('55 Other Base');
+    await panel.getByLabel('Default cost per mile ($)').fill('0.99');
+    await button(page,'Save defaults').click();
+    await expect(panel).toContainText('Private defaults saved');
+    await expect(rate).toHaveValue('0.5');
+    await expect(panel).toContainText('Projected margin before tax$215.00');
+    await button(page,'Edit mileage defaults').click();
+    await button(page,'Clear defaults').click();
+    await expect(panel).toContainText('Defaults cleared');
+    await button(page,'Back to Work').click();
+    await page.getByRole('button',{name:/Fictional fixture/}).click();
+    await page.getByRole('button',{name:/Job costs & profit/}).click();
+    await panel.getByText(/Planned materials/).click();
+    await expect(rate).toHaveValue('0.5');
+    await expect(panel).toContainText('Projected margin before tax$215.00');
+    await panel.getByText('Estimate road mileage').click();
+    await expect(panel.getByLabel('Private base address')).toHaveValue('');
+    expect(await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage]))).not.toMatch(/Fictional Base|Other Base/);
+    expect(requests).toBe(0);
   });
 
   test('Private road miles require a deliberate calculation and never overwrite manual edits',async({page},info)=>{

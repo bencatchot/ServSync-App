@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Scope } from './ledger';
 import { RoadMileage } from './RoadMileage';
+import { TravelDefaults, type Defaults } from './TravelDefaults';
 import { TravelFields } from './TravelFields';
 import { blankTravel, plannedTravel, travelInputs } from './plannedTravel';
 import { jobPlanGateway, sameTravel, type PlanReply } from './jobPlanGateway';
@@ -24,6 +25,7 @@ export function JobCloseoutPreview({ row, recordedCosts, client, scope, setBusy 
   const [hours, setHours] = useState('');
   const [rate, setRate] = useState('');
   const [travel,setTravel] = useState(blankTravel);
+  const [defaults,setDefaults]=useState<Defaults|null>(null);
   const [plan, setPlan] = useState<PlanState>({kind:'loading'});
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState('');
@@ -58,6 +60,11 @@ export function JobCloseoutPreview({ row, recordedCosts, client, scope, setBusy 
   const result = compareJobCloseout(facts, recordedCosts, ready && valid ? materials : '', hours, rate);
   const preview = plannedTravel(travel,result.planned,facts.quote);
   const persistent = ready && plan.travel!==undefined;
+  // Display a starting suggestion only. It must not make an empty plan incomplete
+  // or change a saved numeric snapshot. Any job edit takes precedence.
+  const suggested=plan.kind==='empty' && travel===blankTravel && defaults?.rateMills!=null;
+  const displayed=useMemo<typeof travel>(()=>suggested && defaults?.rateMills!=null
+    ? {...travel,mode:'trips',rate:String(defaults.rateMills/1000)} : travel,[suggested,defaults,travel]);
   const temporary = !persistent && preview.entered;
   const dirty = plan.kind === 'empty' || (plan.kind === 'plan' &&
     (materialsCents !== plan.costs.materialsCents || laborHoursHundredths !== plan.costs.laborHoursHundredths ||
@@ -132,10 +139,13 @@ export function JobCloseoutPreview({ row, recordedCosts, client, scope, setBusy 
             </div>;
           })}
         </div>
-        <TravelFields input={travel} result={preview} persistent={persistent}
-          change={updateTravel} routing={row.routeProperty && scope.kind==='draft' &&
+        <TravelFields input={displayed} result={preview} persistent={persistent}
+          change={updateTravel} routing={<>
+            {persistent && <TravelDefaults key={kind+id} client={client} scope={scope} disabled={saving} onChange={setDefaults}/>}
+            {row.routeProperty && scope.kind==='draft' &&
             <RoadMileage key={[scope.id,row.routeProperty.customer,row.routeProperty.property].join(':')}
-              client={client} draft={scope.id} site={row.routeProperty} input={travel} change={updateTravel} saving={saving}/>}/>
+              client={client} draft={scope.id} site={row.routeProperty} defaultBase={defaults?.base??''} input={displayed} change={updateTravel} saving={saving}/>}
+          </>}/>
         <dl aria-live="polite" className="space-y-1 rounded-xl bg-blue-50 p-3 text-sm">
           <div className="flex justify-between gap-2"><dt>{facts.basis} before tax</dt><dd>{cash(facts.quote)}</dd></div>
           <div className="flex justify-between gap-2"><dt>Materials + labor</dt><dd>{cash(result.planned)}</dd></div>

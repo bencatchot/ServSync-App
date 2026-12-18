@@ -12,11 +12,12 @@ const fallback='Enter the miles manually below.';
 const units=(n:number)=>String(n/100);
 const field='mt-1 block w-full min-h-11 rounded-lg border border-slate-400 bg-white px-2 text-base font-normal';
 
-export function RoadMileage({client,draft,site,input,change,saving}:{
-  client:SupabaseClient; draft:string; site:RouteProperty; input:TravelInput; change:(next:TravelInput)=>void; saving:boolean;
+export function RoadMileage({client,draft,site,input,change,saving,defaultBase}:{
+  defaultBase:string; client:SupabaseClient; draft:string; site:RouteProperty; input:TravelInput; change:(next:TravelInput)=>void; saving:boolean;
 }) {
   const noticeId=useId();
-  const [base,setBase]=useState('');
+  const [override,setBase]=useState<string>();
+  const base=override??defaultBase;
   const [store,setStore]=useState('');
   const [address,setAddress]=useState<string>();
   const [busy,setBusy]=useState(false);
@@ -42,7 +43,7 @@ export function RoadMileage({client,draft,site,input,change,saving}:{
   async function reveal(open:boolean){
     const id=++generation.current;
     reset();setAddress(undefined);
-    if(!open){setBase('');setStore('');return;}
+    if(!open){setBase(undefined);setStore('');return;}
     const value=await site.resolve().catch(()=>null);
     if(generation.current===id)setAddress(value?.serviceAddress||'');
   }
@@ -99,7 +100,7 @@ export function RoadMileage({client,draft,site,input,change,saving}:{
         <p id={noticeId} className="rounded-lg bg-slate-50 p-2 text-sm text-slate-800">
           <strong>Sandbox · Use fictional addresses only.</strong>{' '}
           Calculate mileage sends {kind==='none'?'your base and service addresses':'your base, service and hardware store addresses'} to Geoapify for driving directions.
-          Your plan saves miles only when you apply and save them. Base and store addresses are temporary.
+          Your plan saves miles only when you apply and save them. A different base or store here applies only to this calculation.
         </p>
         {!validCounts && <p>Check the visit and store counts below before calculating.</p>}
         <button type="button" className="min-h-11 rounded-lg border border-blue-700 px-3 font-semibold text-blue-800 disabled:opacity-60"

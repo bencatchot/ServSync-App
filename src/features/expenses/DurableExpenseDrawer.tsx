@@ -177,7 +177,7 @@ export function PricingExpenseAction({closeout,closing,requireManaged,...props}:
       } : undefined}/>}
     </div>
     {ownerReview && ledger && inspectPlan && <div className="w-full min-w-0" hidden={!expanded}>
-      <JobCloseoutPreview row={ownerReview} recordedCosts={ledger.costs} client={client} scope={scope} setBusy={setPlanBusy}/>
+      <JobCloseoutPreview key={scope.kind+scope.id} row={ownerReview} recordedCosts={ledger.costs} client={client} scope={scope} setBusy={setPlanBusy}/>
     </div>}
     {saved && !open && <p role="status" className="text-sm font-semibold text-emerald-800">Expense saved to this job.</p>}
     <dialog aria-label="Private expenses" ref={dialog} onClose={event => {

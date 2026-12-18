@@ -35,6 +35,11 @@ export function isTravel(t:unknown):t is Travel {
     Number(v.miles)*Number(v.visits)+Number(v.storeMiles)*Number(v.stops)<=99999999;
 }
 
+export function mileageRate(rate:string) {
+  const match=/^(\d{1,3})(?:\.(\d{1,3}))?$/.exec(rate.trim().replace(/^\./,'0.'));
+  return match ? Number(match[1])*1000+Number((match[2]??'').padEnd(3,'0')) : null;
+}
+
 export function plannedTravel(input:TravelInput,base:number|null,price:number|null) {
   const {mode,rate,store}=input;
   const trips=mode==='trips';
@@ -42,8 +47,7 @@ export function plannedTravel(input:TravelInput,base:number|null,price:number|nu
   const visits=/^\d{1,3}$/.test(input.visits)?Number(input.visits):0;
   const storeMiles=store==='none'?0:hundredths(input.storeMiles.trim().replace(/^\./,'0.'));
   const stops=store==='none'||!/^\d{1,3}$/.test(input.stops)?0:Number(input.stops);
-  const match=/^(\d{1,3})(?:\.(\d{1,3}))?$/.exec(rate.trim().replace(/^\./,'0.'));
-  const rateMills=match ? Number(match[1])*1000+Number((match[2]??'').padEnd(3,'0')) : null;
+  const rateMills=mileageRate(rate);
   const entered=trips || Boolean(input.total.trim() || rate.trim());
   const candidate=trips ? {mode,miles,visits,store,storeMiles,stops,rateMills} : {mode,miles,rateMills};
   const travel=isTravel(candidate)?candidate:null;
