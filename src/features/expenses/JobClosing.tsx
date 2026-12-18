@@ -7,7 +7,7 @@ export type CloseAction = {
   warning?:string;
   confirm:()=>Promise<void>;
 };
-export function RecordedResults({result}: {result:ReturnType<typeof recordedJobResults>}) {
+export function RecordedResults({result,expense}: {expense?:(add:boolean)=>void;result:ReturnType<typeof recordedJobResults>}) {
   const {basis,quote,costs,issued,billed,collected,collectedWithoutTax} = result;
   function figure(label:string, value:number|null, highlight=false) {
     return <div className={`flex flex-wrap justify-between gap-x-2 ${highlight ? 'border-t border-blue-200 pt-2 font-bold text-blue-950' : ''}`}>
@@ -15,21 +15,27 @@ export function RecordedResults({result}: {result:ReturnType<typeof recordedJobR
     </div>;
   }
   const {showPrice} = result;
-  return <section className="space-y-3 text-sm text-slate-900">
-    <div className="space-y-2 rounded-xl bg-blue-50 p-3">
+  const Billing=expense?'details':'div';
+  const Heading=expense?'summary':'h4';
+  return <section className="space-y-2 text-sm text-slate-900">
+    <div className={expense?'space-y-2 rounded-xl border border-slate-200 p-3':'space-y-2 rounded-xl bg-blue-50 p-3'}>
+      {expense && <div className="flex flex-wrap items-center justify-between gap-x-2">
+        <button type="button" aria-label="Review recorded expenses" className="min-h-11 font-semibold text-blue-800 underline" onClick={()=>expense(false)}>View expenses</button>
+        <button type="button" aria-label="Record another job expense" className="min-h-11 rounded-lg border border-blue-700 px-3 font-semibold text-blue-800" onClick={()=>expense(true)}>+ Add expense</button>
+      </div>}
       <dl className="space-y-2">
-        {showPrice && figure(basis+' before tax',quote)}
+        {showPrice && !expense && figure(basis+' before tax',quote)}
         {figure('Recorded expenses',costs)}
         {showPrice && figure(basis+' less recorded costs',result.priceLessCosts,true)}
       </dl>
       <p className="text-xs text-slate-700">
         {costs===0 && 'No costs recorded yet. '}
         {showPrice && quote===null && 'Working price unavailable. A fully priced scope or estimate is needed. '}
-        Provisional only. Missing expenses, labor and overhead can reduce profit.
+        {expense?'Recorded costs are separate from the plan. This comparison excludes missing expenses and overhead.':'Provisional only. Missing expenses, labor and overhead can reduce profit.'}
       </p>
     </div>
-    <div className="space-y-1 rounded-xl border border-slate-200 bg-slate-50 p-3">
-      <h4 className="font-bold">Billing and collections to date</h4>
+    <Billing className="space-y-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
+      <Heading className={expense?'cursor-pointer py-1.5 font-semibold':'font-bold'}>Billing and collections to date</Heading>
       {!issued && <p>{result.billingUnavailable ? 'Invoice status unconfirmed.' : 'No invoice issued.'}</p>}
       <dl className="space-y-1">
         {issued && figure('Invoiced before tax',billed)}
@@ -41,7 +47,7 @@ export function RecordedResults({result}: {result:ReturnType<typeof recordedJobR
         {result.unsent && 'Unsent invoices are excluded. '}{result.unpaid && 'Payment outstanding. '}
         {collected===null ? 'Collections are unconfirmed.' : collectedWithoutTax===null && 'Tax cannot be separated from collections.'}
       </p>
-    </div>
+    </Billing>
   </section>;
 }
 

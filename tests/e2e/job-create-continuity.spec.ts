@@ -272,9 +272,10 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     await panel.getByLabel('Materials ($)').fill('15');
     await panel.getByLabel('Labor hours').fill('1.5');
     await panel.getByLabel('Business cost per hour ($)').fill('30');
-    await expect(panel).toContainText('Price less planned costsUnknown');
+    await expect(panel).toContainText('Projected profitUnknown');
     await button(page,'Save estimated costs').click();
     await expect(panel).toContainText('Estimated costs saved privately.');
+    await button(page,'Close job costs').click();
     await button(page,'Back to Work').click();
     await page.getByRole('button',{name:/Faucet replacement/}).click();
     await expect(page.getByTestId('job-contact')).toContainText('18 Sample Lane');
@@ -291,9 +292,9 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     await costButton.click();
     await panel.getByText(/Planned materials/).click();
     await expect(panel.getByLabel('Labor hours')).toHaveValue('1.50');
-    await expect(panel).toContainText('Price less planned costs$60.00');
+    await expect(panel).toContainText('Projected profit$60.00');
     await page.screenshot({path:info.outputPath('projected.png'),fullPage:true});
-    await costButton.click();
+    await button(page,'Close job costs').click();
     await expect(button(page,'Start field work')).toBeHidden();
     await jobActions.getByText('More job tools').click();
     await expect(jobActions).not.toContainText('Start field work');
@@ -325,7 +326,7 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     await expect(panel).toContainText('No costs recorded yet');
     await expect(panel).toContainText('Working price less recorded costs$300.00');
     await expect(panel.getByLabel('Materials ($)')).toBeHidden();
-    await button(page,'Add expense').click();
+    await panel.getByRole('button',{name:'Record another job expense'}).click();
     await page.getByRole('dialog').getByLabel('Amount ($)').fill('20');
     await button(page,'Record expense').click();
     await button(page,'Close expenses').click();
@@ -338,6 +339,7 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     const failLedger=(fail:string)=>page.evaluate(value=>{
       (window as unknown as {jobFixture:{fail:string}}).jobFixture.fail=value;
     },fail);
+    await button(page,'Close job costs').click();
     await failLedger('ledger');
     await button(page,'Close job').click();
     await expect(review).toContainText('Costs unavailable');
@@ -350,7 +352,9 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     await button(page,'Record expense').click();
     await expect(review).toContainText('Working price less recorded costs$275.00');
     await button(page,'Cancel').click();
+    await costs.click();
     await expect(panel).toContainText('Working price less recorded costs$275.00');
+    await button(page,'Close job costs').click();
     await button(page,'Back to Work').click();
     await page.getByRole('button',{name:/Synthetic valve/}).click();
     await costs.click();
@@ -361,9 +365,38 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     await panel.getByLabel('Business cost per hour ($)').fill('30');
     await button(page,'Save estimated costs').click();
     await expect(panel).toContainText('Estimated costs saved privately');
-    await expect(panel).toContainText('Price less planned costs$230.00');
+    await expect(panel).toContainText('Projected profit$230.00');
     await expect(panel).toContainText('Working price less recorded costs$275.00');
     expect((await calls(page)).filter(name=>name==='servsync_job_expense_submit')).toHaveLength(2);
+  });
+
+  test('Costs dialog preserves the working page and unsaved inputs through Escape',async({page})=>{
+    await open(page);
+    await select(page);
+    await page.getByLabel('Job title',{exact:true}).fill('Fictional fixture');
+    await expect(button(page,'Add expense')).toBeVisible();
+    const scope=page.getByLabel('Scope of work',{exact:true});
+    await scope.fill('Unfinished edit.');
+    const trigger=page.getByRole('button',{name:/^Job costs & profit/});
+    const size=()=>page.evaluate(()=>[location.href,scrollY,document.documentElement.scrollHeight]);
+    await trigger.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+    const initial=await size();
+    await trigger.click();
+    const dialog=page.getByRole('dialog',{name:'Job costs & profit'});
+    await expect(dialog).toBeVisible();
+    await dialog.getByText(/Planned materials/).click();
+    await dialog.getByLabel('Materials ($)').fill('45');
+    await expect(dialog.getByText(/Kept until/)).toBeVisible();
+    expect(await size()).toEqual(initial);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(trigger).toBeFocused();
+    await expect(scope).toHaveValue('Unfinished edit.');
+    expect(await size()).toEqual(initial);
+    await trigger.click();
+    await expect(dialog.getByLabel('Materials ($)')).toHaveValue('45');
+    await button(page,'Close job costs').click();
+    await expect(trigger).toBeFocused();
   });
 
   test('Private defaults suggest one visit, never overwrite saved travel or calculate on edit',async({page})=>{
@@ -405,16 +438,17 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     await button(page,'Save defaults').click();
     await expect(panel).toContainText('Private defaults saved');
     await expect(rate).toHaveValue('0.5');
-    await expect(panel).toContainText('Projected margin before tax$215.00');
+    await expect(panel).toContainText('Projected profit$215.00');
     await button(page,'Edit mileage defaults').click();
     await button(page,'Clear defaults').click();
     await expect(panel).toContainText('Defaults cleared');
+    await button(page,'Close job costs').click();
     await button(page,'Back to Work').click();
     await page.getByRole('button',{name:/Fictional fixture/}).click();
     await page.getByRole('button',{name:/Job costs & profit/}).click();
     await panel.getByText(/Planned materials/).click();
     await expect(rate).toHaveValue('0.5');
-    await expect(panel).toContainText('Projected margin before tax$215.00');
+    await expect(panel).toContainText('Projected profit$215.00');
     await panel.getByText('Estimate road mileage').click();
     await expect(panel.getByLabel('Private base address')).toHaveValue('');
     expect(await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage]))).not.toMatch(/Fictional Base|Other Base/);
@@ -528,6 +562,7 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     await expect(page.getByTestId('job-sheet')).not.toContainText(/Geoapify|OpenStreetMap|Calculate mileage/);
     await page.screenshot({path:info.outputPath('routing.png')});
     const checkPrivateRouteExcludedFromPdfs=async()=>{
+      await button(page,'Close job costs').click();
       for(const kind of ['estimate','invoice']){
         await button(page,'Preview').click();
         await button(page,'Preview '+kind).click();
@@ -540,21 +575,23 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
       }
     };
     await checkPrivateRouteExcludedFromPdfs();
+    await page.getByRole('button',{name:/Job costs & profit/}).click();
     await button(page,'Use these miles').click();
     await expect(panel.getByLabel('Miles per visit',{exact:true})).toHaveValue('12');
     await expect(panel.getByLabel('Extra miles per visit')).toHaveValue('3');
-    await expect(panel).toContainText('Projected margin before tax$215.00');
+    await expect(panel).toContainText('Projected profit$215.00');
     await expect(panel).toContainText('Recorded expenses$0.00');
     await expect(panel).toContainText('No invoice issued');
     await button(page,'Save estimated costs').click();
     await expect(panel).toContainText('Estimated costs saved privately');
     expect(Object.keys(sent[3]).sort()).toEqual(['base','customer','draft','fingerprint','kind','property','store']);
     expect(sent[3].kind).toBe('detour');
+    await button(page,'Close job costs').click();
     await button(page,'Back to Work').click();
     await page.getByRole('button',{name:/Fictional fixture/}).click();
     await page.getByRole('button',{name:/Job costs & profit/}).click();
     await panel.getByText(/Planned materials/).click();
-    await expect(panel).toContainText('Projected margin before tax$215.00');
+    await expect(panel).toContainText('Projected profit$215.00');
     await panel.getByText('Estimate road mileage').click();
     await expect(panel.getByLabel('Private base address')).toHaveValue('');
     await expect(panel.getByLabel('Hardware store address')).toHaveValue('');
@@ -590,18 +627,22 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     await panel.getByLabel('Cost per mile ($)').fill('0.50');
     await expect(panel).toContainText('Planned travel · 30 mi$15.00');
     await expect(panel).toContainText('Materials and labor not entered');
-    await expect(panel).toContainText('Projected margin before taxUnknown');
+    await expect(panel).toContainText('Projected profitUnknown');
     await panel.getByLabel('Materials ($)').fill('40');
     await panel.getByLabel('Labor hours').fill('1');
     await panel.getByLabel('Business cost per hour ($)').fill('30');
     await expect(panel).toContainText('Total planned costs$85.00');
-    await expect(panel).toContainText('Projected margin before tax$215.00');
+    await expect(panel).toContainText('Projected profit$215.00');
     await expect(panel).toContainText('Working price less recorded costs$280.00');
     await expect(panel).toContainText('No invoice issued');
+    await button(page,'Close job costs').click();
     await page.getByLabel(/line item 1 unit price/i).fill('320');
-    await expect(panel).toContainText('Projected margin before tax$235.00');
+    await page.getByRole('button',{name:/Job costs & profit/}).click();
+    await expect(panel).toContainText('Projected profit$235.00');
+    await button(page,'Close job costs').click();
     await page.getByLabel(/line item 1 unit price/i).fill('300');
     if(await button(page,'Save').isEnabled()) await button(page,'Save').click();
+    await page.getByRole('button',{name:/Job costs & profit/}).click();
     await panel.getByLabel('Enter miles').selectOption('trips');
     await panel.getByLabel('Miles per visit',{exact:true}).fill('12');
     await panel.getByLabel('Visits',{exact:true}).fill('2');
@@ -610,10 +651,15 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     await expect(panel).toContainText('Planned travel · 30 mi$15.00');
     await panel.getByLabel('Hardware store').selectOption('detour');
     await panel.getByLabel('Extra miles per visit').fill('6');
-    await expect(panel).toContainText('Projected margin before tax$215.00');
+    await expect(panel).toContainText('Projected profit$215.00');
     await expect(page.getByTestId('job-sheet')).not.toContainText(/Planned travel|Projected margin|Cost per mile/);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    await panel.getByText(/Planned materials/).click();
+    await page.getByRole('dialog',{name:'Job costs & profit'}).evaluate(el=>el.scrollTop=0);
+    await page.screenshot({path:info.outputPath('cost-summary.png')});
+    await panel.getByText(/Planned materials/).click();
     await panel.locator(':scope > details').screenshot({path:info.outputPath('planned.png')});
+    await button(page,'Close job costs').click();
     for (const kind of ['estimate','invoice']) {
       await button(page,'Preview').click();
       await button(page,'Preview '+kind).click();
@@ -624,19 +670,21 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
       expect(text).not.toMatch(/mileage|planned travel|margin|store run|detour|\$(15|85|215|280)\.00/i);
       await button(page,'Close PDF preview').click();
     }
+    await page.getByRole('button',{name:/Job costs & profit/}).click();
     await button(page,persistent?'Save estimated costs':'Save materials and labor only').click();
     await expect(panel).toContainText(persistent?'Estimated costs saved privately':'Materials and labor saved. Mileage is still a preview.');
-    await expect(panel).toContainText('Projected margin before tax$215.00');
+    await expect(panel).toContainText('Projected profit$215.00');
+    await button(page,'Close job costs').click();
     await button(page,'Back to Work').click();
     await page.getByRole('button',{name:/Fictional valve service/}).click();
     await expand();
     await expect(panel).toContainText('Working price less recorded costs$280.00');
-    await expect(panel).toContainText(persistent?'Projected margin before tax$215.00':'Price less planned costs$230.00');
+    await expect(panel).toContainText(persistent?'Projected profit$215.00':'Projected profit$230.00');
     if(persistent) {
       const assertTravel=async()=>{
         await expect(panel.getByLabel('Extra miles per visit')).toHaveValue('6');
         await expect(panel).toContainText('Total planned costs$85.00');
-        await expect(panel).toContainText('Projected margin before tax$215.00');
+        await expect(panel).toContainText('Projected profit$215.00');
         await expect(panel).toContainText('Working price less recorded costs$280.00');
         await expect(panel).toContainText('No invoice issued');
       };
@@ -647,11 +695,13 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
         await assertTravel();
       };
       await assertTravel();
+      await button(page,'Close job costs').click();
       await button(page,'Close job').click();
       await expect(page.getByRole('dialog')).toContainText('Working price less recorded costs$280.00');
       await button(page,'Confirm close').click();
       await expect(button(page,'Reopen job')).toBeVisible();
       await revisit();
+      await button(page,'Close job costs').click();
       page.once('dialog',dialog=>dialog.accept());
       await button(page,'Reopen job').click();
       await expect(button(page,'Close job')).toBeEnabled();

@@ -14,7 +14,9 @@ const hint = 'text-xs text-slate-600';
 type PlanState = PlanReply | { kind:'loading' };
 const fieldText = (n:number) => (n/100).toFixed(2).replace(/\.00$/, '');
 
-export function JobCloseoutPreview({ row, recordedCosts, client, scope, setBusy }: {
+export function JobCloseoutPreview({ row, recordedCosts, client, scope, setBusy, expense, onDirty }: {
+  onDirty:(changed:boolean)=>void;
+  expense:(add:boolean)=>void;
   setBusy:(busy:boolean)=>void;
   row: JobPlanContext; recordedCosts: number; client:SupabaseClient; scope:Scope;
 }) {
@@ -71,6 +73,8 @@ export function JobCloseoutPreview({ row, recordedCosts, client, scope, setBusy 
      laborRateCents !== plan.costs.laborRateCents ||
      (plan.travel!==undefined && (Boolean(preview.issue) || !sameTravel(plan.travel,preview.travel)))));
 
+  const changed=dirty && (plan.kind==='plan' || !!(materials||hours||rate||preview.entered));
+  useEffect(()=>onDirty(changed),[changed,onDirty]);
   const inputs = [
     ['Materials ($)', materials, setMaterials, materialsCents],
     ['Labor hours', hours, setHours, laborHoursHundredths !== null && laborHoursHundredths <= 1000000 ? laborHoursHundredths : null],
@@ -111,14 +115,29 @@ export function JobCloseoutPreview({ row, recordedCosts, client, scope, setBusy 
     setFeedback('');
     setAttempt(n=>n+1);
   }
-  return <section aria-label="Job costs and profit" className="col-span-full w-full min-w-0 space-y-3 rounded-xl border border-blue-200 bg-white p-3 text-slate-900 sm:p-4">
-    <RecordedResults result={facts}/>
-    <p className={hint}>Owner only · Use Add expense for actual costs, including labor. A receipt is optional.</p>
+  return <section aria-label="Job costs and profit" className="w-full min-w-0 space-y-3 bg-white p-3 text-slate-900 sm:p-4">
+    <div className="rounded-xl bg-blue-50 p-3 text-blue-950 sm:p-4">
+      <div className="mb-1 flex items-center justify-between gap-2 text-xs font-semibold">
+        <span>Owner only · Before tax</span>
+        <span>{saving?'Saving…':temporary?'Preview only':plan.kind==='plan'&&!dirty?'Saved plan':plan.kind==='plan'?'Unsaved changes':'Estimate'}</span>
+      </div>
+      <div aria-live="polite" className="flex flex-wrap items-baseline justify-between gap-x-2 font-bold">
+        <h4>Projected profit</h4><span className="text-2xl tabular-nums">{cash(preview.margin)}</span>
+      </div>
+      <dl className="mt-2 space-y-1 border-t border-blue-200 pt-2 text-sm tabular-nums">
+        <div className="flex justify-between gap-2"><dt>{facts.basis} before tax</dt><dd>{cash(facts.quote)}</dd></div>
+        <div className="flex justify-between gap-2"><dt>− Materials &amp; labor</dt><dd>{cash(result.planned)}</dd></div>
+        <div className="flex justify-between gap-2"><dt>− Travel</dt><dd>{preview.entered?cash(preview.trip):'Not entered'}</dd></div>
+      </dl>
+      <p className="mt-2 text-xs">{facts.quote===null?'Add a full price to calculate projected profit.':
+        preview.margin===null?'Complete planned costs below. Use 0 for known zero costs.':
+        preview.entered?'Based on planned costs only.':'Travel is excluded until entered.'}</p>
+    </div>
     <details className="rounded-xl border border-slate-200 px-3 open:pb-3">
       <summary className="cursor-pointer py-3 text-sm font-semibold">
         Planned materials, labor &amp; mileage{temporary ? ' · Preview only' : plan.kind==='plan' && !dirty ? ' · Saved' : ' · Optional'}
       </summary>
-      <p className="mb-2 text-sm">Estimate the full job here. Recorded expenses stay separate.</p>
+
       {plan.kind==='loading' && <p role="status">Loading estimated costs…</p>}
       {!ready && plan.kind!=='loading' && <p role="status">Estimated costs unavailable. <button type="button" className="font-semibold text-blue-800" onClick={reload}>Retry plan</button></p>}
       {ready && <fieldset ref={fields} className="min-w-0 space-y-3" disabled={saving}>
@@ -146,23 +165,15 @@ export function JobCloseoutPreview({ row, recordedCosts, client, scope, setBusy 
             <RoadMileage key={[scope.id,row.routeProperty.customer,row.routeProperty.property].join(':')}
               client={client} draft={scope.id} site={row.routeProperty} defaultBase={defaults?.base??''} input={displayed} change={updateTravel} saving={saving}/>}
           </>}/>
-        <dl aria-live="polite" className="space-y-1 rounded-xl bg-blue-50 p-3 text-sm">
-          <div className="flex justify-between gap-2"><dt>{facts.basis} before tax</dt><dd>{cash(facts.quote)}</dd></div>
-          <div className="flex justify-between gap-2"><dt>Materials + labor</dt><dd>{cash(result.planned)}</dd></div>
-          {preview.entered && <>
-            <div className="flex justify-between gap-2"><dt>Travel</dt><dd>{cash(preview.trip)}</dd></div>
-            <div className="flex justify-between gap-2 font-semibold"><dt>Total planned costs</dt><dd>{cash(preview.total)}</dd></div>
-          </>}
-          <div className="flex flex-wrap justify-between gap-x-2 font-bold text-blue-950">
-            <dt>{preview.entered?'Projected margin before tax':'Price less planned costs'}</dt><dd className="ml-auto">{cash(preview.margin)}</dd>
-          </div>
-        </dl>
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-100 p-3 text-sm font-semibold">
+          <span>Total planned costs</span><span>{cash(preview.total)}</span>
+        </div>
         {preview.entered && !valid && <p className={hint}>{!materials && !hours && !rate
           ? 'Materials and labor not entered.' : 'Complete the materials and labor fields.'} Enter 0 for known zero costs to see the full projection.</p>}
         {facts.quote===null && <p className={hint}>A fully priced scope or estimate is needed to project profit.</p>}
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" disabled={!dirty || saving || conflict || Boolean(persistent && preview.issue)} onClick={()=>void savePlan()}
-            className="min-h-11 rounded-lg bg-blue-700 px-3 text-sm font-semibold text-white disabled:opacity-60">
+            className="min-h-11 w-full rounded-lg bg-blue-700 sm:w-auto px-3 text-sm font-semibold text-white disabled:opacity-60">
             {saving?'Saving…':temporary ? (dirty?'Save materials and labor only':'Materials and labor saved')
             :!dirty?'Estimated costs saved':feedback && !conflict?'Retry save':'Save estimated costs'}</button>
           {conflict && <button type="button" className="min-h-11 font-semibold text-blue-800" onClick={reload}>Reload saved plan</button>}
@@ -171,5 +182,6 @@ export function JobCloseoutPreview({ row, recordedCosts, client, scope, setBusy 
         {feedback && <p className={hint} role="status">{feedback}</p>}
       </fieldset>}
     </details>
+    <RecordedResults result={facts} expense={expense}/>
   </section>;
 }

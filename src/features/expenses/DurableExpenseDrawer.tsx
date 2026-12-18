@@ -118,7 +118,14 @@ export function PricingExpenseAction({closeout,closing,requireManaged,...props}:
 }) {
   const [ledger,setLedger] = useState<{costs:number; count:string}>();
   const [inspectPlan,setInspectPlan] = useState(false);
-  const [expanded,setExpanded] = useState(false);
+  const costDialog=useRef<HTMLDialogElement>(null);
+  const costTrigger=useRef<HTMLButtonElement>(null);
+  const returnToCosts=useRef(false);
+  const [changed,setChanged]=useState(false);
+  function openCosts(){
+    setInspectPlan(true);
+    costDialog.current?.showModal();
+  }
   const [revision,refresh] = useState(0);
   const [planBusy,setPlanBusy] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -160,10 +167,10 @@ export function PricingExpenseAction({closeout,closing,requireManaged,...props}:
         className={outline} onClick={() => show(true)}>
         <ReceiptText size={16} aria-hidden/> Add expense
       </button>}
-      {closeout && ledger && <button type="button" aria-expanded={expanded}
-        onClick={()=>{setInspectPlan(true); setExpanded(!expanded);}}
-        className={outline}>
-        <BarChart3 size={16} aria-hidden/> Job costs &amp; profit
+      {closeout && ledger && <button type="button" ref={costTrigger} aria-haspopup="dialog"
+        onClick={openCosts}
+        className={outline+' relative'}>
+        <BarChart3 size={16} aria-hidden/> Job costs &amp; profit{changed && <span title="Unsaved changes" className="absolute right-1 top-1 size-2 rounded-full bg-amber-600"><span className="sr-only">Unsaved changes</span></span>}
         <span className="sr-only">{cash(ledger.costs)} expenses · Owner only</span>
       </button>}
       {closing && <JobClosing action={{...closing,busy:closing.busy || planBusy}} review={ownerReview ? {
@@ -176,14 +183,32 @@ export function PricingExpenseAction({closeout,closing,requireManaged,...props}:
         refresh:()=>refresh(n=>n+1),
       } : undefined}/>}
     </div>
-    {ownerReview && ledger && inspectPlan && <div className="w-full min-w-0" hidden={!expanded}>
-      <JobCloseoutPreview key={scope.kind+scope.id} row={ownerReview} recordedCosts={ledger.costs} client={client} scope={scope} setBusy={setPlanBusy}/>
-    </div>}
+    {ownerReview && ledger && <dialog ref={costDialog} aria-label="Job costs & profit"
+      className="job-cost-popup m-auto max-h-[94dvh] w-[min(100vw,38rem)] max-w-full overflow-y-auto overscroll-contain rounded-2xl bg-slate-50 p-0 text-slate-900 shadow-xl backdrop:bg-slate-950/40 max-sm:h-dvh max-sm:max-h-dvh max-sm:rounded-none"
+      onCancel={event=>{if(planBusy)event.preventDefault();}}
+      onClose={()=>{if(!returnToCosts.current)costTrigger.current?.focus({preventScroll:true});}}>
+      <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-2">
+        <div><h3 className="text-lg font-bold">Job costs &amp; profit</h3>
+          {changed && <p className="text-xs text-amber-900">Unsaved · Kept until you leave this job</p>}</div>
+        <button type="button" aria-label="Close job costs" disabled={planBusy} className="min-h-11 rounded-lg px-3 font-semibold text-blue-800" onClick={()=>costDialog.current?.close()}>Close</button>
+      </div>
+      {inspectPlan && <JobCloseoutPreview expense={add=>{
+        returnToCosts.current=true;
+        costDialog.current?.close();
+        show(add);
+      }} onDirty={setChanged} key={scope.kind+scope.id} row={ownerReview} recordedCosts={ledger.costs} client={client} scope={scope} setBusy={setPlanBusy}/>}
+    </dialog>}
     {saved && !open && <p role="status" className="text-sm font-semibold text-emerald-800">Expense saved to this job.</p>}
     <dialog aria-label="Private expenses" ref={dialog} onClose={event => {
       // React also forwards close events from the nested receipt preview.
       if (event.target !== event.currentTarget) return;
       setOpen(false);
+      if(returnToCosts.current){
+        returnToCosts.current=false;
+        openCosts();
+        costDialog.current?.querySelector<HTMLButtonElement>(adding?'[aria-label="Record another job expense"]':'[aria-label="Review recorded expenses"]')?.focus({preventScroll:true});
+        return;
+      }
       (adding ? trigger : history).current?.focus({preventScroll:true});
     }}
       className="ex-embedded m-auto max-h-[85dvh] w-[min(95vw,36rem)] overflow-y-auto overscroll-contain rounded-2xl bg-white p-3 backdrop:bg-slate-950/40">

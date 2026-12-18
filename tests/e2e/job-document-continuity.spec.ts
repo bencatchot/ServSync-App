@@ -128,7 +128,7 @@ for (const mobile of [false, true]) test.describe(mobile ? 'phone' : 'desktop', 
     await expect(page.getByLabel(/line item 1 description/i)).toHaveValue('Install faucet');
     await closeout.click();
     await expect(page.getByRole('region',{name:'Job costs and profit'}).getByText('Recorded expenses',{exact:true})).toBeVisible();
-    await closeout.click();
+    await button('Close job costs').click();
     await page.getByText('More job tools').click();
     await page.getByText('Field work · Optional').click();
     await button('Start field work').click();
@@ -162,7 +162,7 @@ for (const mobile of [false, true]) test.describe(mobile ? 'phone' : 'desktop', 
     await page.getByText(/Planned materials/).click();
     const materials = page.getByLabel('Materials ($)',{exact:true});
     await materials.fill('74');
-    await button('View job expenses').click();
+    await button('Review recorded expenses').click();
     await button('Close expenses').click();
     await expect(materials).toHaveValue('74');
     await capture('expanded');
