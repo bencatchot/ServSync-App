@@ -138,7 +138,7 @@ test('map rechecks owner, sharing and exact property before any provider read',a
 test('fixed XYZ tiles. Bounded fetches, no custom upstream or arbitrary paths',async()=>{
   const {rpc}=mock();let total=0;
   const handle=mileageHandler(env,rpc,async(path,params)=>{
-    assert.match(path,/^\/v1\/tile\/osm-bright\/13\/420[0-2]\/650[0-2]@2x\.png$/);
+    assert.match(path,/^\/v1\/tile\/osm-carto\/13\/420[0-2]\/650[0-2]@2x\.png$/);
     assert.deepEqual(params,{});total++;return 'iVBORw0KGgo';
   });
   const payload={...input,op:'tiles',z:14,tiles:[[4200,6500]],url:'https://example.invalid'};
@@ -177,12 +177,15 @@ test('initial viewport is one job-scoped read with bounded concurrent tiles and 
   const {rpc}=mock();
   let count=0,peak=0,pending=0;
   const center:Point=[-87.86,30.51];
-  const initial=tiles(jobView(center));
+  const opening=jobView(center);
+  assert.equal(opening.zoom,17);
+  assert.deepEqual(screen(center,opening),[210,150]);
+  const initial=tiles(opening);
   assert.ok(initial.length>1&&initial.length<=4);
   const handle=mileageHandler(env,rpc,async path=>{
     count++;
     if(path==='/v1/geocode/search')return {results:[{result_type:'building',rank:{confidence:1},lon:center[0],lat:center[1]}]};
-    assert.match(path,/^\/v1\/tile\/osm-bright\/13\/\d+\/\d+@2x\.png$/);
+    assert.match(path,/^\/v1\/tile\/osm-carto\/16\/\d+\/\d+@2x\.png$/);
     peak=Math.max(peak,++pending);
     await new Promise(done=>setTimeout(done,10));
     pending--;

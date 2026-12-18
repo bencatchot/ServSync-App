@@ -41,7 +41,7 @@ async function tileBatch(z:number,cells:Point[],read:GeoRead,signal:AbortSignal)
   const level=z===8?8:z-1;
   const suffix=z===8?'.png':'@2x.png';
   return Promise.all(cells.map(async([x,y])=>{
-    const png=await read('/v1/tile/osm-bright/'+level+'/'+x+'/'+y+suffix,{},signal);
+    const png=await read('/v1/tile/osm-carto/'+level+'/'+x+'/'+y+suffix,{},signal);
     if(typeof png!=='string'||!png.startsWith('iVBORw0KGgo')||png.length>(z===8?320000:640000))throw Error('tile');
     return png;
   }));

@@ -524,6 +524,12 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     await page.waitForTimeout(150);
     finishZoom();
     await expect(add).toBeEnabled();
+    // Jobsite restores the opening street view without another tile request.
+    const received=requests.length;
+    await button(page,'Jobsite').click();
+    await expect(add).toBeEnabled();
+    await expect(map.locator('circle').first().locator('..')).toHaveAttribute('transform','translate(210 150)');
+    expect(requests).toHaveLength(received);
     await map.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
     await add.click();
     const box=(await map.boundingBox())!;

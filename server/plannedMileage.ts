@@ -27,7 +27,7 @@ export function geoReader(key:string):GeoRead {
 function rawRead(path:string,params:Record<string,string>,signal:AbortSignal):Promise<unknown> {
   return new Promise((resolve,reject)=>{
     const fail=()=>reject(new Error('Route unavailable'));
-    const tile=/^\/v1\/tile\/osm-bright\/\d{1,2}\/\d{1,6}\/\d{1,6}(?:@2x)?\.png$/.test(path);
+    const tile=/^\/v1\/tile\/osm-carto\/\d{1,2}\/\d{1,6}\/\d{1,6}(?:@2x)?\.png$/.test(path);
     const side=path.endsWith('@2x.png')?512:256;
     if(!tile && path!=='/v1/geocode/search' && path!=='/v1/routing')return fail();
     const query=new URLSearchParams(params);

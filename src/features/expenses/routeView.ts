@@ -28,9 +28,12 @@ export function frame(points:Point[]):View{
   if(zoom<8)throw Error('Route too wide for local map');
   return {zoom,center};
 }
+// Open and recenter on neighborhood streets. @2x doubles resolution, not
+// label detail: logical zoom 17 uses Carto level 16. Route fit is independent.
+export const jobView=(center:Point):View=>({center,zoom:17});
+
 // Same world pixels at every zoom. A high-density parent tile covers four
 // regular cells. Keep the original lower bound on provider zoom.
-export const jobView=(center:Point):View=>({center,zoom:14});
 export function tiles(view:View){
   const size=view.zoom>8?512:256;
   const count=scale(view.zoom)/size;
