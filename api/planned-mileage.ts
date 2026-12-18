@@ -1,3 +1,4 @@
+import { mapRequest, mapResult } from '../server/mileageMap.js';
 import { createHash } from 'node:crypto';
 import { geoReader,roadEstimate,type GeoRead } from '../server/plannedMileage.js';
 
@@ -82,9 +83,11 @@ export function mileageHandler(env:NodeJS.ProcessEnv,transport:typeof fetch=fetc
       input=obj(JSON.parse(Buffer.concat(chunks).toString()));
     } catch {return invalid();}
     const {base,store,kind}=input;
-    if(!uuid(input.draft)||!uuid(input.customer)||!uuid(input.property)||!address(base)||
+    const map=mapRequest(input);
+    if(input.op!==undefined && !map)return invalid();
+    if(!uuid(input.draft)||!uuid(input.customer)||!uuid(input.property)||(!map && (!address(base)||
        !['none','round','detour'].includes(String(kind))||typeof kind!=='string'||
-       (kind==='none'?store!=='':!address(store)))return invalid();
+       (kind==='none'?store!=='':!address(store)))))return invalid();
     const timeout=AbortSignal.timeout(12000);
     const rpc:Rpc=async(name,body)=>{
       const response=await transport(sandbox+'/rest/v1/rpc/'+name,{method:'POST',redirect:'error',
@@ -96,6 +99,11 @@ export function mileageHandler(env:NodeJS.ProcessEnv,transport:typeof fetch=fetc
     try {
       const saved=await destination(input,rpc);
       if(!saved)return reply(403,{error:'property'});
+      if(map){
+        const result=await mapResult(map,saved,provider??geoReader(key),timeout);
+        return result ? reply(200,result) : reply(429,{error:'busy'});
+      }
+      if(typeof base!=='string')return invalid();
       if(!available(saved.company))return reply(429,{error:'busy'});
       const route=await roadEstimate(base.trim(),saved.site,kind==='round'||kind==='detour'?kind:'none',
         text(store),provider??geoReader(key),timeout);

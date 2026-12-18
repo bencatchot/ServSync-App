@@ -1,0 +1,190 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { frame,height,offset,screen,tiles,validPoint,width,type Point,type View } from './routeView';
+import { blankTravel,mileageRate,type TravelInput } from './plannedTravel';
+import {cash} from './jobCloseout';
+
+type Props={
+  client:SupabaseClient; draft:string; customer:string; property:string; address:string; base:string;
+  input:TravelInput; change:(next:TravelInput)=>void;
+};
+type Stop='job'|Point;
+type Route={start:Point;lines:Point[][];miles:number};
+const btn='min-h-11 min-w-11 rounded-lg border border-slate-300 bg-white px-2 font-semibold text-blue-800 disabled:opacity-50';
+const primary='min-h-11 rounded-lg bg-blue-700 px-3 font-semibold text-white disabled:opacity-50';
+const fallback='Close the map to use addresses or manual miles. Your current plan is unchanged.';
+
+export function RouteMap({open,toggle,...props}:Props&{open:boolean;toggle:(open:boolean)=>void}){
+  const box=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    const dialog=box.current?.closest('dialog');
+    const close=()=>{if(open)toggle(false);};
+    dialog?.addEventListener('close',close);
+    return ()=>dialog?.removeEventListener('close',close);
+  },[open,toggle]);
+  return <div className="space-y-2 rounded-lg border border-blue-200 bg-slate-50 p-2" ref={box}>
+    <p>Sandbox · Use public test locations only. Opening the map shares the service address and the area you view with Geoapify. Panning and zooming request new map images.</p>
+    <button className={btn} type="button" aria-expanded={open} onClick={()=>toggle(!open)}>{open?'Close map':'Plan on map'}</button>
+    {open && <Planner key={[props.draft,props.customer,props.property,props.address].join('|')} {...props}/>}
+  </div>;
+}
+
+function Planner({client,draft,customer,property,address,base,input,change}:Props){
+  const [job,setJob]=useState<Point>();
+  const [view,setView]=useState<View>();
+  const [images,setImages]=useState<Record<string,string>>({});
+  const [stops,setStops]=useState<Stop[]>(['job']);
+  const [armed,setArmed]=useState(false);
+  const [result,setResult]=useState<Route>();
+  const [warning,setWarning]=useState('');
+  const [mapError,setMapError]=useState('');
+  const [busy,setBusy]=useState(false);
+  const [applied,setApplied]=useState('');
+  const pending=useRef<AbortController>();
+  const allowance=useRef(48);
+  const drag=useRef<Point>();
+  const request=useCallback(async(extra:object,signal:AbortSignal)=>{
+    const {data,error}=await client.auth.getSession();
+    if(error||!data.session)throw Error();
+    const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(address));
+    const fingerprint=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
+    const response=await fetch('/api/planned-mileage',{method:'POST',cache:'no-store',referrerPolicy:'no-referrer',redirect:'error',
+      headers:{'Content-Type':'application/json',Authorization:'Bearer '+data.session.access_token},signal,
+      body:JSON.stringify({draft,customer,property,fingerprint,...extra})});
+    if(!response.ok)throw Error();
+    return response.json();
+  },[address,client,customer,draft,property]);
+  useEffect(()=>{
+    const controller=new AbortController();
+    void request({op:'map'},controller.signal).then(({job})=>{
+      if(controller.signal.aborted)return;
+      if(!validPoint(job))throw Error();
+      setJob(job);setView({center:job,zoom:14});
+    }).catch(()=>{if(!controller.signal.aborted)setMapError('Service address could not be placed. '+fallback);});
+    return ()=>controller.abort();
+  },[request]);
+  useEffect(()=>{
+    if(!view)return;
+    const missing=tiles(view).filter(t=>!images[t.id]);
+    setMapError('');
+    if(!missing.length)return;
+    const controller=new AbortController();
+    const timer=setTimeout(async()=>{
+      if(missing.length>allowance.current){setMapError('Map view limit reached. '+fallback);return;}
+      allowance.current-=missing.length;
+      try{
+        const batch=await request({op:'tiles',z:view.zoom,tiles:missing.map(t=>[t.i,t.j])},controller.signal);
+        if(controller.signal.aborted)return;
+        if(!Array.isArray(batch.images)||batch.images.length!==missing.length||
+          !batch.images.every((v:unknown)=>typeof v==='string'&&v.startsWith('iVBORw0KGgo')))throw Error();
+        setImages(old=>({...old,...Object.fromEntries(missing.map((t,i)=>[t.id,batch.images[i]]))}));
+      }catch{if(!controller.signal.aborted)setMapError('Map images unavailable. '+fallback);}
+    },320);
+    return ()=>{controller.abort();clearTimeout(timer);};
+  },[view,images,request]);
+  const reset=useCallback(()=>{
+    pending.current?.abort();setBusy(false);setResult(undefined);setWarning('');
+  },[]);
+  useLayoutEffect(()=>{reset();return ()=>pending.current?.abort();},[reset,request,base,input.mode,input.round,input.total,input.store,input.storeMiles,input.visits,input.stops]);
+  function update(next:Stop[]){
+    reset();setApplied('');setArmed(false);setStops(next);
+  }
+  function move(i:number,by:number){
+    const next=stops.slice();
+    [next[i],next[i+by]]=[next[i+by],next[i]];
+    update(next);
+  }
+  function pan(dx:number,dy:number){
+    if(!view)return;
+    const center=offset(view,dx,dy);
+    if(validPoint(center))setView({...view,center});
+  }
+  const ready=view && tiles(view).every(t=>images[t.id]);
+  function drop(p:Point){
+    if(ready && armed && stops.length<5 && validPoint(p))update([...stops,p]);
+  }
+  function finish(e:PointerEvent<SVGSVGElement>){
+    if(!view||!drag.current)return;
+    const [x,y]=drag.current;
+    drag.current=undefined;
+    const rect=e.currentTarget.getBoundingClientRect();
+    const dx=e.clientX-x,dy=e.clientY-y;
+    if(Math.hypot(dx,dy)>5){pan(-dx*width/rect.width,-dy*height/rect.height);return;}
+    drop(offset(view,(e.clientX-rect.left)*width/rect.width-width/2,(e.clientY-rect.top)*height/rect.height-height/2));
+  }
+  async function calculate(){
+    if(!job||busy)return;
+    reset();setApplied('');setArmed(false);setBusy(true);
+    const op=new AbortController();
+    pending.current=op;
+    try{
+      const route=await request({op:'route',stops,base:base.trim()},op.signal);
+      if(op.signal.aborted)return;
+      if(!validPoint(route.job)||String(route.job)!==String(job)||!validPoint(route.start)||!Number.isSafeInteger(route.miles)||
+        route.miles<=0||route.miles>99999999||!Array.isArray(route.lines)||route.lines.length!==stops.length+1||
+        !route.lines.every((l:unknown)=>Array.isArray(l)&&l.length>=2&&l.every(validPoint)))throw Error();
+      setView(frame([job,route.start,...stops.filter(validPoint),...route.lines.flat()]));
+      setResult(route);
+    }catch{if(!op.signal.aborted)setWarning('Driving route unavailable. '+fallback);}
+    finally{if(!op.signal.aborted)setBusy(false);}
+  }
+  const rate=mileageRate(input.rate);
+  const hasMiles=input.mode==='total'?!!input.total:!!input.round||input.store!=='none'||input.visits!=='1';
+  return <div className="space-y-2">
+    <p className="text-xs">One round trip from the base and back. Add up to four stops. Use By trip below for repeated visits or separate store runs.</p>
+    {view&&job&&<>
+      <div className="flex items-center justify-between gap-1">
+        <button type="button" className={btn} aria-pressed={armed} disabled={!ready||stops.length===5} onClick={()=>setArmed(!armed)}>{armed?'Cancel pin':'Add stop'}</button>
+        <button type="button" className={btn} onClick={()=>setView({center:job,zoom:14})}>Jobsite</button>
+        {[-1,1].map(n=><button type="button" key={n} aria-label={n===1?'Zoom in':'Zoom out'} className={btn}
+          disabled={view.zoom+n>18||view.zoom+n<8} onClick={()=>setView({...view,zoom:view.zoom+n})}>{n===1?'+':'−'}</button>)}
+      </div>
+      <p className="text-xs" role="status">{!ready&&!mapError?'Loading map…':armed?'Tap a spot or press Enter to pin the center.':'Drag or use arrow keys to pan. Choose Add stop to place a pin.'}</p>
+      <svg role="group" tabIndex={0} aria-label="Route map" viewBox={'0 0 '+width+' '+height}
+        className="block w-full touch-none select-none rounded-lg bg-slate-200 focus:ring-2 focus:ring-blue-700"
+        onPointerDown={e=>{if(!e.isPrimary||e.button!==0){drag.current=undefined;return;}
+          e.currentTarget.setPointerCapture(e.pointerId);drag.current=[e.clientX,e.clientY];}}
+        onPointerUp={finish} onPointerCancel={()=>{drag.current=undefined;}}
+        onKeyDown={e=>{
+          if(e.key==='Enter'&&armed){e.preventDefault();drop(view.center);return;}
+          const by:Record<string,Point>={ArrowUp:[0,-72],ArrowDown:[0,72],ArrowLeft:[-72,0],ArrowRight:[72,0]};
+          if(by[e.key]){e.preventDefault();pan(...by[e.key]);}
+        }}>
+        {tiles(view).map(t=>images[t.id]&&<image key={t.id} href={'data:image/png;base64,'+images[t.id]} x={t.x} y={t.y} width={256} height={256}/>)}
+        {result?.lines.map((line,i)=><polyline key={i} points={line.map(p=>screen(p,view).join(',')).join(' ')}
+          stroke="#1553ce" strokeWidth="5" strokeLinejoin="round" fill="none"/>)}
+        {[...stops,...(result?[result.start]:[])].map((stop,i)=>{
+          const [x,y]=screen(stop==='job'?job:stop,view);
+          return <g key={i} transform={'translate('+x+' '+y+')'}>
+            <circle r="15" fill={stop==='job'?'#06664e':'#132d5a'} stroke="white" strokeWidth="2"/>
+            <text fill="white" fontSize="17" fontWeight="bold" textAnchor="middle" y="6">{i===stops.length?'B':i+1}</text>
+          </g>;
+        })}
+        {armed&&<path d="M200 150h20M210 140v20" stroke="#d12817" strokeWidth={3}/>}
+      </svg>
+    </>}
+    <p className="text-xs">Powered by <a href="https://www.geoapify.com/" target="_blank" rel="noreferrer" className="underline">Geoapify</a> · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="underline">OpenStreetMap contributors</a></p>
+    {mapError && <p role="status">{mapError}</p>}
+    {job&&<>
+      <p className="font-semibold">Base → stops → base</p>
+      <ol>{stops.map((stop,i)=><li key={i} className="flex flex-wrap items-center gap-1 border-t border-slate-200 py-1">
+        <span className="mr-auto">{i+1}. {stop==='job'?'Jobsite':'Pin'}</span>
+        {stops.length>1&&[-1,1].map(by=><button type="button" key={by} className={btn}
+          aria-label={'Move stop '+(i+1)+(by===1?' down':' up')} disabled={!stops[i+by]} onClick={()=>move(i,by)}>{by===1?'↓':'↑'}</button>)}
+        {stop!=='job'&&<button type="button" className={btn} aria-label={'Remove stop '+(i+1)} onClick={()=>update(stops.filter((_,j)=>j!==i))}>Remove</button>}
+      </li>)}</ol>
+      <p className="text-xs">Calculate route sends the base, service address and ordered pins to Geoapify. Pins and route lines aren’t saved. To type a store address, close the map and use By trip.</p>
+      {base.trim().length<5 && <p>Enter your private base address above.</p>}
+      <button type="button" className={primary} disabled={!ready||busy||base.trim().length<5} onClick={()=>void calculate()}>{busy?'Calculating route…':'Calculate route'}</button>
+      <p role="status">{warning || (applied && applied===input.total && input.mode==='total'?'Miles applied. Save estimated costs to keep them.':'')}</p>
+      {result&&<div className="space-y-2 rounded-lg bg-blue-50 p-3">
+        <p className="font-semibold">Driving distance · {result.miles/100} mi</p>
+        <p>{rate===null?'Enter a cost per mile below.':'Planned travel · '+cash(Math.round(result.miles*rate/1000))}</p>
+        <p className="text-xs">Apply replaces all mileage and extra runs for this job with this route total. Your rate stays the same.</p>
+        <button type="button" disabled={!ready} className={btn} onClick={()=>{
+          change({...blankTravel,total:String(result.miles/100),rate:input.rate});setApplied(String(result.miles/100));setResult(undefined);
+        }}>{hasMiles?'Replace miles with route':'Apply route miles'}</button>
+      </div>}
+    </>}
+  </div>;
+}

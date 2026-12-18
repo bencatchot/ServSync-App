@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { RouteMap } from './RouteMap';
 import type { TravelInput } from './plannedTravel';
 
 export type RouteProperty = {
@@ -20,6 +21,7 @@ export function RoadMileage({client,draft,site,input,change,saving,defaultBase}:
   const base=override??defaultBase;
   const [store,setStore]=useState('');
   const [address,setAddress]=useState<string>();
+  const [mapOpen,setMapOpen]=useState(false);
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState('');
   const [result,setResult]=useState<Miles>();
@@ -42,7 +44,7 @@ export function RoadMileage({client,draft,site,input,change,saving,defaultBase}:
   useLayoutEffect(()=>()=>{generation.current++;},[]);
   async function reveal(open:boolean){
     const id=++generation.current;
-    reset();setAddress(undefined);
+    reset();setAddress(undefined);setMapOpen(false);
     if(!open){setBase(undefined);setStore('');return;}
     const value=await site.resolve().catch(()=>null);
     if(generation.current===id)setAddress(value?.serviceAddress||'');
@@ -90,6 +92,10 @@ export function RoadMileage({client,draft,site,input,change,saving,defaultBase}:
           <input autoComplete="off" maxLength={240} spellCheck={false} className={field} value={base}
             placeholder="Street, city, state and ZIP" onChange={e=>setBase(e.target.value)}/>
         </label>
+        <RouteMap client={client} draft={draft} customer={site.customer} property={site.property}
+          address={address} base={base} input={input} change={change}
+          open={mapOpen} toggle={open=>{reset();setMapOpen(open);}}/>
+        {!mapOpen && <>
         {kind!=='none' && <label className="block font-semibold">Hardware store address
           <input autoComplete="off" maxLength={240} spellCheck={false} className={field} value={store}
             placeholder="Street, city, state and ZIP" onChange={e=>setStore(e.target.value)}/>
@@ -106,8 +112,9 @@ export function RoadMileage({client,draft,site,input,change,saving,defaultBase}:
         <button type="button" className="min-h-11 rounded-lg border border-blue-700 px-3 font-semibold text-blue-800 disabled:opacity-60"
           aria-describedby={noticeId} disabled={!validCounts||busy||base.trim().length<5||(kind!=='none'&&store.trim().length<5)}
           onClick={()=>void calculate()}>{busy?'Calculating…':'Calculate mileage'}</button>
+        </>}
       </>}
-      <div className={result?'rounded-lg bg-blue-50 p-3 text-blue-950':''}>
+      {!mapOpen&&<div className={result?'rounded-lg bg-blue-50 p-3 text-blue-950':''}>
         <div role="status">{message}
           {result && total!==null && <>
             <p>{count} × {units(result.round)} mi round trip{kind!=='none'? ' + '+stops+' × '+units(result.storeMiles)+(kind==='round'?' mi store run':' mi extra'):''}</p>
@@ -121,7 +128,7 @@ export function RoadMileage({client,draft,site,input,change,saving,defaultBase}:
         {result && total!==null && <button type="button" className="mt-2 min-h-11 rounded-lg bg-blue-700 px-3 font-semibold text-white"
           onClick={()=>change(input.mode==='total'?{...input,total:units(total)}:{...input,round:units(result.round),
             storeMiles:kind==='none'?'':units(result.storeMiles)})}>Use these miles</button>}
-      </div>
+      </div>}
     </div>
   </details>;
 }

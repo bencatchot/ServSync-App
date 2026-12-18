@@ -117,3 +117,58 @@ test('ambiguous, incomplete or failed routes cannot be substituted with zero or 
   const res=await mileageHandler(env,rpc,async()=>{throw Error('raw private address')})(request());
   assert.equal(res.status,503);assert.deepEqual(await res.json(),{error:'route'});
 });
+
+import {frame,offset,screen,tiles,type Point} from '../../src/features/expenses/routeView';
+test('map rechecks owner, sharing and exact property before any provider read',async()=>{
+  for(const setup of [mock('office'),mock('homeowner'),mock('owner',true,false)]){
+    for(const data of [{op:'map'},{op:'tiles',z:10,tiles:[[3,1]]},{op:'route',stops:['job']}]){
+      const res=await setup.handle(request({...input,...data}));
+      assert.equal(res.status,403);
+      assert.equal(setup.routes.length,0);
+    }
+  }
+  const {handle}=mock();
+  for(const data of [{op:'tiles',z:25,tiles:[[3,1]]},{op:'tiles',z:11,tiles:[[0,0],[100,1]]},
+    {op:'tiles',z:10,tiles:[[-1,2]]},{op:'tiles',z:10,tiles:[['https://example.org',1]]},
+    {op:'route',stops:[[2,3]]},{op:'route',stops:['job',[2,91]]},{op:'route',stops:['job','job']},
+    {op:'route',stops:['job',...Array(5).fill([12,23])]}]){
+    assert.equal((await handle(request({...input,...data}))).status,400);
+  }
+});
+test('fixed XYZ tiles. Bounded fetches, no custom upstream or arbitrary paths',async()=>{
+  const {rpc}=mock();let total=0;
+  const handle=mileageHandler(env,rpc,async(path,params)=>{
+    assert.match(path,/^\/v1\/tile\/osm-bright\/14\/420[0-2]\/650[0-2]\.png$/);
+    assert.deepEqual(params,{});total++;return 'iVBORw0KGgo';
+  });
+  const payload={...input,op:'tiles',z:14,tiles:[[4200,6500]],url:'https://example.invalid'};
+  for(let i=0;i<48;i++)assert.equal((await handle(request(payload))).status,200);
+  assert.equal((await handle(request(payload))).status,429);
+  assert.equal(total,48);
+});
+test('Geoapify lat,lon request and longitude-first leg geometry, all bends and pins inside the displayed frame',async()=>{
+  const {rpc}=mock();const ways:string[]=[];
+  const points:Point[]=[[-87.1,30.15],[-87.14,30.16],[-87.09,30.18],[-87.1,30.15]];
+  const lines=points.slice(1).map((end,i)=>[points[i],[-87.13,30.11],end]);
+  const handle=mileageHandler(env,rpc,async(path,args)=>{
+    if(path==='/v1/geocode/search'){
+      const [lon,lat]=args.text===input.base?points[0]:points[2];
+      return {results:[{result_type:'building',rank:{confidence:1},lat,lon}]};
+    }
+    assert.equal(args.format,'geojson');
+    ways.push(args.waypoints);
+    return {features:[{properties:{distance:16093.44,distance_units:'meters',legs:[{},{},{}]},
+      geometry:{type:'MultiLineString',coordinates:lines}}]};
+  });
+  const res=await handle(request({...input,...{op:'route',stops:[points[1],'job']}}));
+  assert.equal(res.status,200);assert.match(res.headers.get('Cache-Control')!,/no-store/);
+  assert.deepEqual(ways,['30.15,-87.1|30.16,-87.14|30.18,-87.09|30.15,-87.1']);
+  assert.deepEqual(await res.json(),{job:points[2],start:points[0],lines,miles:1000});
+  const bounds=frame([...points,...lines.flat()]);
+  for(const p of [...points,...lines.flat()]){
+    const [x,y]=screen(p,bounds);assert.ok(x>=31&&x<=389&&y>=31&&y<=269);
+    const [lon,lat]=offset(bounds,x-210,y-150);
+    assert.ok(Math.abs(p[0]-lon)<1e-8&&Math.abs(p[1]-lat)<1e-8);
+  }
+  assert.ok(tiles(bounds).length<=9);
+});

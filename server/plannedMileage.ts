@@ -6,19 +6,27 @@ export type GeoRead = (path:string, params:Record<string,string>, signal:AbortSi
 export function geoReader(key:string):GeoRead {
   return (path,params,signal)=>new Promise((resolve,reject)=>{
     const fail=()=>reject(new Error('Route unavailable'));
+    const tile=/^\/v1\/tile\/osm-bright\/\d{1,2}\/\d{1,6}\/\d{1,6}\.png$/.test(path);
+    if(!tile && path!=='/v1/geocode/search' && path!=='/v1/routing')return fail();
     const query=new URLSearchParams({...params,apiKey:key});
-    const req=get({hostname:'api.geoapify.com',path:path+'?'+query,signal},res=>{
+    const req=get({hostname:tile?'maps.geoapify.com':'api.geoapify.com',path:path+'?'+query,signal},res=>{
       res.on('error',fail);
-      if (res.statusCode!==200) {res.destroy();fail();return;}
+      if (res.statusCode!==200 || (tile && res.headers['content-type']?.split(';')[0]!=='image/png')) {res.destroy();fail();return;}
       const chunks:Buffer[]=[];
       let size=0;
       res.on('data',(part:Buffer)=>{
         size+=part.length;
-        if (size>2_000_000) {res.destroy();fail();return;}
+        if (size>(tile?240_000:2_000_000)) {res.destroy();fail();return;}
         chunks.push(part);
       });
       res.on('end',()=>{
-        try {resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));}
+        const bytes=Buffer.concat(chunks);
+        if(tile){
+          if(bytes.length<24||bytes.subarray(0,8).toString('hex')!=='89504e470d0a1a0a'||
+            bytes.readUInt32BE(16)!==256||bytes.readUInt32BE(20)!==256)return fail();
+          resolve(bytes.toString('base64'));return;
+        }
+        try {resolve(JSON.parse(bytes.toString('utf8')));}
         catch {fail();}
       });
     });
@@ -30,7 +38,7 @@ export type StoreTrip='none'|'round'|'detour';
 const object=(v:unknown):Record<string,unknown>=>v && typeof v==='object'?v as Record<string,unknown>:{};
 const coordinate=(x:unknown,max:number)=>typeof x==='number' && Number.isFinite(x) && Math.abs(x)<=max;
 
-async function locate(address:string,read:GeoRead,signal:AbortSignal) {
+export async function locate(address:string,read:GeoRead,signal:AbortSignal) {
   const result=object(await read('/v1/geocode/search',{text:address,format:'json',limit:'2',bias:'countrycode:none'},signal));
   if (!Array.isArray(result.results)) throw Error('address');
   const matches=result.results.map(object).filter(place=>{
