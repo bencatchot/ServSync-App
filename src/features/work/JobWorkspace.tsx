@@ -327,7 +327,9 @@ export function JobWorkspace(p: Props) {
           Boolean(estimate?.payment_schedule_items?.length) && 'Review scheduled billing separately.'].filter(Boolean).join(' ')}
       : undefined;
   const managedTools = scope && p.renderExpenses(scope.kind, scope.id, p.contractor.id, row.aliases, true,
-    row.unavailable ? undefined : row,closing);
+    row.unavailable ? undefined : row,closing,
+    readDrafts && job && progress?.job===job.id && row.aliases.filter(a=>a.startsWith('draft:')).length===1
+      ? {draft:progress.draft, job:job.id, company:contractor.id, items:p.items[job.id]} : undefined);
   const stage = decision?.closed ? 'Closed' : step.stage;
   const docs = [...estimates, ...invoices];
   const priceSource = row.unavailable

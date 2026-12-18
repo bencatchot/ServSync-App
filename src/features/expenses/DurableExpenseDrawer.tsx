@@ -1,10 +1,10 @@
+import { useSavedScopePrice } from './savedScopePrice';
 import { outline } from '../work/JobDocument';
-import { cash } from './jobCloseout';
+import { cash, type JobPlanContext } from './jobCloseout';
 import { JobClosing, type CloseAction } from './JobClosing';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { BarChart3, LockKeyhole, ReceiptText } from 'lucide-react';
-import type { JobPlanContext } from './JobCloseoutPreview';
 import { JobCloseoutPreview } from './JobCloseoutPreview';
 import { ExpensePanel } from './ExpensePanel';
 import { expenseRpc, type ExpenseTech } from './durableGateway';
@@ -141,6 +141,9 @@ export function PricingExpenseAction({closeout,closing,requireManaged,...props}:
     }).catch(() => { if (live) setLedger(undefined); });
     return () => { live = false; };
   }, [client,scope.kind,scope.id,open,revision]);
+  const price = useSavedScopePrice(client, ledger && scope.kind==='job' && scope.id===closeout?.savedScope?.job
+    ? closeout.savedScope : undefined);
+  const ownerReview = closeout?.savedScope ? {...closeout,workingPrice:price} : closeout;
   function show(add:boolean) {
     setAdding(add);
     setSaved(false);
@@ -163,8 +166,8 @@ export function PricingExpenseAction({closeout,closing,requireManaged,...props}:
         <BarChart3 size={16} aria-hidden/> Job costs &amp; profit
         <span className="sr-only">{cash(ledger.costs)} expenses · Owner only</span>
       </button>}
-      {closing && <JobClosing action={{...closing,busy:closing.busy || planBusy}} review={closeout ? {
-        row:closeout,
+      {closing && <JobClosing action={{...closing,busy:closing.busy || planBusy}} review={ownerReview ? {
+        row:ownerReview,
         read:async()=>{
           const result = await expenseRpc(client,scope).read();
           return result.kind==='manage' ? result.costsCents : null;
@@ -173,8 +176,8 @@ export function PricingExpenseAction({closeout,closing,requireManaged,...props}:
         refresh:()=>refresh(n=>n+1),
       } : undefined}/>}
     </div>
-    {closeout && ledger && inspectPlan && <div className="w-full min-w-0" hidden={!expanded}>
-      <JobCloseoutPreview row={closeout} recordedCosts={ledger.costs} client={client} scope={scope} setBusy={setPlanBusy}/>
+    {ownerReview && ledger && inspectPlan && <div className="w-full min-w-0" hidden={!expanded}>
+      <JobCloseoutPreview row={ownerReview} recordedCosts={ledger.costs} client={client} scope={scope} setBusy={setPlanBusy}/>
     </div>}
     {saved && !open && <p role="status" className="text-sm font-semibold text-emerald-800">Expense saved to this job.</p>}
     <dialog aria-label="Private expenses" ref={dialog} onClose={event => {

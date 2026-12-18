@@ -30,7 +30,7 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
         canLaunchInvoice:true,canLaunchJob:true};
       const customers=[{key:'local:'+customer,subjectType:'local',customerId:customer,label:'Taylor Sample',
         statusLabel:'Local',properties:[{id:crypto.randomUUID(),label:'Main'},{id:crypto.randomUUID(),label:'Rental'}]}];
-      const fixture={fail:'', committed:0, release:()=>{}};
+      const fixture={expense:0,fail:'', committed:0, release:()=>{}};
       Object.assign(window,{jobFixture:fixture});
       let revision=crypto.randomUUID(), closed=false;
       let costs:Record<string,unknown>|undefined;
@@ -71,7 +71,12 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
             }
           }
           if (name==='servsync_job_expense_view' && args.p_id===plan && args.p_kind==='draft')
-            return {data:{kind:'manage',entries:[],costs_cents:0}};
+            return fixture.fail==='ledger' ? {error:{message:'unavailable'}} : {data:{kind:'manage',entries:[],costs_cents:fixture.expense}};
+          if (name==='servsync_job_expense_submit' && args.p_id===plan && args.p_kind==='draft' &&
+            args.p_photo_base64===null && typeof args.p_amount_cents==='number'){
+            fixture.expense+=args.p_amount_cents;
+            return {};
+          }
           if (name==='servsync_save_work_draft' && args.p_draft_id===(saved ? plan : null)) {
             if (fixture.fail==='deny') {
               fixture.fail='';
@@ -251,10 +256,11 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     await expect(button(page,'Start field work')).toHaveCount(0);
     await costButton.click();
     const panel=page.getByRole('region',{name:'Job costs and profit'});
+    await panel.getByText(/Planned materials/).click();
     await panel.getByLabel('Materials ($)').fill('15');
     await panel.getByLabel('Labor hours').fill('1.5');
     await panel.getByLabel('Business cost per hour ($)').fill('30');
-    await expect(panel).toContainText('Projected gross profitUnknown');
+    await expect(panel).toContainText('Price less planned costsUnknown');
     await button(page,'Save estimated costs').click();
     await expect(panel).toContainText('Estimated costs saved privately.');
     await button(page,'Back to Work').click();
@@ -271,8 +277,9 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     await page.getByLabel(/line item 1 description/i).fill('Install faucet');
     await page.getByLabel(/line item 1 unit price/i).fill('120');
     await costButton.click();
+    await panel.getByText(/Planned materials/).click();
     await expect(panel.getByLabel('Labor hours')).toHaveValue('1.50');
-    await expect(panel).toContainText('Projected gross profit$60.00');
+    await expect(panel).toContainText('Price less planned costs$60.00');
     await page.screenshot({path:info.outputPath('projected.png'),fullPage:true});
     await costButton.click();
     await expect(button(page,'Start field work')).toBeHidden();
@@ -291,6 +298,62 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     expect(await commits(page)).toBe(1);
     expect((await calls(page)).every(name=>['servsync_direct_job_states','servsync_list_local_customer_summaries','servsync_get_work_draft','servsync_save_work_draft','servsync_job_expense_view','servsync_owner_job_plan'].includes(name))).toBe(true);
   });
+  test('Working price less recorded expenses follows the saved job without a plan',async({page},info)=>{
+    await open(page);
+    await select(page);
+    await page.getByLabel('Job title',{exact:true}).fill('Synthetic valve');
+    await expect(button(page,'Add expense')).toBeVisible();
+    await page.getByLabel(/line item 1 description/i).fill('Valve replacement');
+    await page.getByLabel(/line item 1 unit price/i).fill('300');
+    await button(page,'Save').click();
+    const panel=page.getByRole('region',{name:'Job costs and profit'});
+    const costs=page.getByRole('button',{name:/Job costs & profit/});
+    const review=page.getByRole('dialog',{name:'Review job before closing'});
+    await costs.click();
+    await expect(panel).toContainText('No costs recorded yet');
+    await expect(panel).toContainText('Working price less recorded costs$300.00');
+    await expect(panel.getByLabel('Materials ($)')).toBeHidden();
+    await button(page,'Add expense').click();
+    await page.getByRole('dialog').getByLabel('Amount ($)').fill('20');
+    await button(page,'Record expense').click();
+    await button(page,'Close expenses').click();
+    await expect(panel).toContainText('Working price before tax$300.00');
+    await expect(panel).toContainText('Recorded expenses$20.00');
+    await expect(panel).toContainText('Working price less recorded costs$280.00');
+    await expect(panel).toContainText('No invoice issued');
+    await expect(panel).toContainText('Collections less recorded costs-$20.00');
+    await panel.screenshot({path:info.outputPath('recorded.png')});
+    const failLedger=(fail:string)=>page.evaluate(value=>{
+      (window as unknown as {jobFixture:{fail:string}}).jobFixture.fail=value;
+    },fail);
+    await failLedger('ledger');
+    await button(page,'Close job').click();
+    await expect(review).toContainText('Costs unavailable');
+    await expect(review).not.toContainText('$');
+    await failLedger('');
+    await review.getByRole('button',{name:'Retry',exact:true}).click();
+    await expect(review).toContainText('Working price less recorded costs$280.00');
+    await review.getByRole('button',{name:'Add expense'}).click();
+    await page.getByRole('dialog').getByLabel('Amount ($)').fill('5');
+    await button(page,'Record expense').click();
+    await expect(review).toContainText('Working price less recorded costs$275.00');
+    await button(page,'Cancel').click();
+    await expect(panel).toContainText('Working price less recorded costs$275.00');
+    await button(page,'Back to Work').click();
+    await page.getByRole('button',{name:/Synthetic valve/}).click();
+    await costs.click();
+    await expect(panel).toContainText('Working price less recorded costs$275.00');
+    await panel.getByText(/Planned materials/).click();
+    await panel.getByLabel('Materials ($)').fill('40');
+    await panel.getByLabel('Labor hours').fill('1');
+    await panel.getByLabel('Business cost per hour ($)').fill('30');
+    await button(page,'Save estimated costs').click();
+    await expect(panel).toContainText('Estimated costs saved privately');
+    await expect(panel).toContainText('Price less planned costs$230.00');
+    await expect(panel).toContainText('Working price less recorded costs$275.00');
+    expect((await calls(page)).filter(name=>name==='servsync_job_expense_submit')).toHaveLength(2);
+  });
+
   test('Saved job closes and reopens independently before billing or completing real items',async({page},info)=>{
     await open(page);
     await select(page);

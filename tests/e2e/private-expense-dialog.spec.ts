@@ -233,6 +233,7 @@ test('Work → job closeout saves and reopens a private owner plan without expos
   await expect(summary).toHaveCount(0);
   await closeout.click();
   await expect(summary).toBeVisible();
+  await summary.getByText(/Planned materials/).click();
   await summary.getByRole('button',{name:'Save estimated costs',exact:true}).click();
   await expect(summary.getByLabel('Materials ($)',{exact:true})).toBeFocused();
   await expect(summary.getByText('Required. Enter 0 for none.')).toHaveCount(3);
@@ -250,6 +251,7 @@ test('Work → job closeout saves and reopens a private owner plan without expos
   await expect(summary).toHaveCount(0);
   await page.getByRole('button', {name:/Fictional porch job/}).click();
   await closeout.click();
+  await summary.getByText(/Planned materials/).click();
   await expect(summary.getByLabel('Materials ($)',{exact:true})).toHaveValue('502.51');
   await expect(summary.getByLabel('Labor hours',{exact:true})).toHaveValue('21');
   await expect(summary.getByLabel('Business cost per hour ($)',{exact:true})).toHaveValue('75');

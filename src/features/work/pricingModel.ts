@@ -1,6 +1,6 @@
 import { customerLineText } from '../work-composer/equipmentDescription';
 import { draftJobLineProblem } from '../jobs/draftJobMappings';
-import { workComposerLineCanTrackLaborHours, workComposerDraftHasLaborHoursWithoutRate, workComposerPriceInputIsBlank } from '../work-composer/workComposerDrafts';
+import { workComposerDraftFinancialBreakdown, workComposerLineCanTrackLaborHours, workComposerDraftHasLaborHoursWithoutRate, workComposerPriceInputIsBlank } from '../work-composer/workComposerDrafts';
 import type { Estimate, Invoice } from '../../types';
 import type { SharedDraftComposerDraft as Draft } from '../drafts/draftComposerTypes';
 import { cleanHumanWrittenText, cleanHumanTextInputOnBlur, cleanHumanTextInputOnKeyUp } from '../../textCleanup';
@@ -45,6 +45,13 @@ export function adjustments(subtotal: number, o: PricingOptions) {
     ? subtotal * amount(o) / 100 : amount(o) * 100));
   const tax = Math.round((subtotal - discount) * percent(o.tax) / 100);
   return { discount, tax, total: subtotal - discount + tax };
+}
+
+export function workingPrice(form:Draft) {
+  if (pricingIssue(form,'invoice')) return null;
+  const {subtotalCents} = workComposerDraftFinancialBreakdown(form);
+  const price = subtotalCents - adjustments(subtotalCents,form.pricingOptions ?? defaults).discount;
+  return Number.isSafeInteger(price) && price>=0 ? price : null;
 }
 
 export type PricingIssue = {

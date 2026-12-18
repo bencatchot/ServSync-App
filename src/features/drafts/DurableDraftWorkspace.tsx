@@ -14,8 +14,7 @@ import { ArrowRight, FileText, Loader2, Plus } from 'lucide-react';
 import type { ContractorPriceBookItem, Estimate, EstimateTemplate, Inspection, Invoice } from '../../types';
 import { isComposerDraftJob } from '../jobs/jobRecordSelectors';
 import { Card } from '../presentation/CorePresentation';
-import { workComposerDraftFinancialBreakdown } from '../work-composer/workComposerDrafts';
-import { adjustments, defaults, needsDocument, pricingIssue } from '../work/pricingModel';
+import { workingPrice, needsDocument, pricingIssue } from '../work/pricingModel';
 import { ContractorDraftComposer } from './ContractorDraftComposer';
 import {
   getContractorWorkDraft,
@@ -214,13 +213,6 @@ function outputLoadWasNotFound(error: unknown) {
   return value.code === 'PGRST116'
     || value.status === 404
     || (typeof value.message === 'string' && /not found|no rows/i.test(value.message));
-}
-
-function workingPrice(form:SharedDraftComposerDraft) {
-  if (pricingIssue(form,'invoice')) return null;
-  const {subtotalCents} = workComposerDraftFinancialBreakdown(form);
-  const price = subtotalCents - adjustments(subtotalCents,form.pricingOptions ?? defaults).discount;
-  return Number.isSafeInteger(price) && price>=0 ? price : null;
 }
 
 function validateDraftForLaunch(form: SharedDraftComposerDraft, canonical: DurableDraftCanonicalState | null) {

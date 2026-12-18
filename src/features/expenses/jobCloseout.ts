@@ -1,3 +1,4 @@
+import type { SavedScope } from './savedScopePrice';
 import { formatMoney } from '../../utils/format';
 import type { Estimate, Invoice } from '../../types';
 import type { WorkRecord } from '../work/workRecords';
@@ -50,6 +51,28 @@ export function jobCloseoutFacts(row: Pick<WorkRecord, 'estimates' | 'invoices' 
     collected: uncertain ? null : collected,
     // No guessing which part of a partial payment represents sales tax.
     collectedWithoutTax: uncertain || taxableCollections ? null : collected,
+  };
+}
+
+export type JobPlanContext = Pick<WorkRecord, 'estimates' | 'invoices' | 'unavailable'> & { workingPrice?:number|null; savedScope?:SavedScope };
+
+// A missing working price is different from a job that only has an estimate.
+export function recordedJobResults(row: JobPlanContext, costs: number | null) {
+  const facts = jobCloseoutFacts(row);
+  const working = row.workingPrice !== undefined;
+  const price = working ? row.workingPrice : facts.quote;
+  const basis = row.savedScope ? 'Saved working price' : working ? 'Working price' : facts.quoteStatus === 'accepted' ? 'Accepted estimate'
+    : facts.quoteStatus === 'draft' ? 'Unsent estimate' : 'Estimate';
+  const billing = billingToDate(row);
+  const lessCosts = (value: unknown) => cents(value) && cents(costs) ? value - costs : null;
+  return {
+    ...facts, ...billing, basis, quote: cents(price) ? price : null,
+    showPrice: Boolean(row.savedScope) || working || facts.quote !== null || !billing.issued,
+    billingUnavailable: Boolean(row.unavailable),
+    costs: cents(costs) ? costs : null,
+    priceLessCosts: lessCosts(price),
+    billedLessCosts: lessCosts(billing.billed),
+    collectedLessCosts: lessCosts(facts.collectedWithoutTax),
   };
 }
 

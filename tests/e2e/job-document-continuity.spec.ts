@@ -159,6 +159,7 @@ for (const mobile of [false, true]) test.describe(mobile ? 'phone' : 'desktop', 
     await button('Review partial invoice').click();
     await expect(page.locator('main')).toHaveAttribute('data-reviewed','yes');
     await closeout.click();
+    await page.getByText(/Planned materials/).click();
     const materials = page.getByLabel('Materials ($)',{exact:true});
     await materials.fill('74');
     await button('View job expenses').click();
@@ -261,7 +262,8 @@ for (const width of [390,1280]) test('Review, add one expense, cancel and confir
   await expect(review).toContainText('Expense saved');
   await expect(review).toContainText('$512.34');
   await expect(review).toContainText('$487.66');
-  await expect(review).toContainText('$1,987.66');
+  await expect(review).toContainText('Invoiced less recorded costs$1,987.66');
+  await expect(review).toContainText('Collections less recorded costs$487.66');
   await expect(page.locator('dialog[open]')).toHaveCount(1);
   await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({path:info.outputPath('review.png')});

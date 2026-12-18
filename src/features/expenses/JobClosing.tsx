@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { billingToDate, cash, jobCloseoutFacts } from './jobCloseout';
-import type { JobPlanContext } from './JobCloseoutPreview';
+import { cash, recordedJobResults, type JobPlanContext } from './jobCloseout';
 
 export type CloseAction = {
   title:string;
@@ -8,27 +7,41 @@ export type CloseAction = {
   warning?:string;
   confirm:()=>Promise<void>;
 };
-export function RecordedResults({row, costs}: {row:JobPlanContext; costs:number}) {
-  const {collected,collectedWithoutTax} = jobCloseoutFacts(row);
-  const {billed,issued,unpaid,unsent} = billingToDate(row);
-  const figures = [
-    ['Invoiced before tax',issued ? cash(billed) : 'None issued'],
-    ['Recorded expenses', cash(costs)],
-    ['Billed margin to date', cash(billed===null ? null : billed-costs)],
-    ['Collected incl. tax', cash(collected)],
-    ['Collections less costs', cash(collectedWithoutTax===null ? null : collectedWithoutTax-costs)],
-  ];
-  return <section className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-900">
-    <h4 className="font-bold">Recorded to date</h4>
-    <dl className="space-y-1">{figures.map(([label,value])=>
-      <div className="flex flex-wrap justify-between gap-x-2" key={label}>
-        <dt>{label}</dt><dd className="font-semibold tabular-nums">{value}</dd>
-      </div>)}</dl>
-    <p className="text-xs text-slate-700">
-      {!issued && 'No invoice issued. '}{unsent && 'Unsent invoices are excluded. '}{unpaid && 'Payment outstanding. '}
-      {collected===null ? 'Collections are unconfirmed. ' : collectedWithoutTax===null && 'Tax cannot be separated from collections. '}
-      Check for missing labor and expenses. These figures exclude overhead and may change.
-    </p>
+export function RecordedResults({result}: {result:ReturnType<typeof recordedJobResults>}) {
+  const {basis,quote,costs,issued,billed,collected,collectedWithoutTax} = result;
+  function figure(label:string, value:number|null, highlight=false) {
+    return <div className={`flex flex-wrap justify-between gap-x-2 ${highlight ? 'border-t border-blue-200 pt-2 font-bold text-blue-950' : ''}`}>
+      <dt>{label}</dt><dd className="ml-auto font-semibold tabular-nums">{cash(value)}</dd>
+    </div>;
+  }
+  const {showPrice} = result;
+  return <section className="space-y-3 text-sm text-slate-900">
+    <div className="space-y-2 rounded-xl bg-blue-50 p-3">
+      <dl className="space-y-2">
+        {showPrice && figure(basis+' before tax',quote)}
+        {figure('Recorded expenses',costs)}
+        {showPrice && figure(basis+' less recorded costs',result.priceLessCosts,true)}
+      </dl>
+      <p className="text-xs text-slate-700">
+        {costs===0 && 'No costs recorded yet. '}
+        {showPrice && quote===null && 'Working price unavailable. A fully priced scope or estimate is needed. '}
+        Provisional only. Missing expenses, labor and overhead can reduce profit.
+      </p>
+    </div>
+    <div className="space-y-1 rounded-xl border border-slate-200 bg-slate-50 p-3">
+      <h4 className="font-bold">Billing and collections to date</h4>
+      {!issued && <p>{result.billingUnavailable ? 'Invoice status unconfirmed.' : 'No invoice issued.'}</p>}
+      <dl className="space-y-1">
+        {issued && figure('Invoiced before tax',billed)}
+        {issued && figure('Invoiced less recorded costs',result.billedLessCosts)}
+        {figure('Collected incl. tax',collected)}
+        {figure('Collections less recorded costs',result.collectedLessCosts)}
+      </dl>
+      <p className="text-xs text-slate-700">
+        {result.unsent && 'Unsent invoices are excluded. '}{result.unpaid && 'Payment outstanding. '}
+        {collected===null ? 'Collections are unconfirmed.' : collectedWithoutTax===null && 'Tax cannot be separated from collections.'}
+      </p>
+    </div>
   </section>;
 }
 
@@ -83,7 +96,7 @@ export function JobClosing({action,review}: {action:CloseAction; review?:Private
         {review && (costs===undefined ? <p role="status">Checking recorded costs…</p> : costs===null ?
           <p role="status">Costs unavailable. <button type="button" onClick={inspect} className="underline">Retry</button></p> :
           <>
-            <RecordedResults row={review.row} costs={costs}/>
+            <RecordedResults result={recordedJobResults(review.row,costs)}/>
             <button type="button" className="min-h-11 w-full rounded-xl border border-blue-600 font-bold text-blue-700" onClick={()=>setView('expense')}>Add expense</button>
           </>)}
         <div className="flex justify-between gap-2 border-t pt-3">

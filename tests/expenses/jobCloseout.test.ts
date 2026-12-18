@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Estimate, Invoice } from '../../src/types';
-import { billingToDate, compareJobCloseout, hundredths, jobCloseoutFacts } from '../../src/features/expenses/jobCloseout';
+import { billingToDate, compareJobCloseout, hundredths, jobCloseoutFacts, recordedJobResults } from '../../src/features/expenses/jobCloseout';
 
 const quote = { status: 'accepted', subtotal_cents: 250000, line_items: [{ unit_price_cents: 250000 }] } as Estimate;
 const invoice = (id: string, status: Invoice['status'], paid: number, tax = 0): Invoice => ({
@@ -64,4 +64,32 @@ test('issued pre-tax margin uses distinct invoices, excluding drafts and voids; 
   for(const invoices of [[],[invoice('d','draft',0)],[part,{...part,status:'void' as const}],[{...final,line_items:[]}],
     [final,{...final,total_cents:1}],[{...part,discount_cents:-1}],[{...part,subtotal_cents:0}]])
     assert.equal(billingToDate({invoices}).billed,null);
+});
+
+test('recorded expenses work before a plan, invoice or payment, and unknowns never become zero',()=>{
+  const row = {workingPrice:30000, estimates:[], invoices:[invoice('d','draft',0),invoice('v','void',0)]};
+  const result = recordedJobResults(row,2000);
+  assert.equal(result.priceLessCosts,28000);
+  assert.equal(result.issued,false);
+  assert.equal(result.billedLessCosts,null);
+  assert.equal(result.collectedLessCosts,-2000);
+  assert.equal(recordedJobResults(row,0).priceLessCosts,30000);
+  assert.equal(recordedJobResults(row,null).priceLessCosts,null);
+  assert.equal(recordedJobResults(row,null).collectedLessCosts,null);
+  assert.equal(recordedJobResults({...row,workingPrice:null,estimates:[quote]},2000).priceLessCosts,null);
+  assert.equal(recordedJobResults({...row,workingPrice:0},2000).priceLessCosts,-2000);
+});
+
+test('working price, issued amount after discount and actual collections remain separate',()=>{
+  const bill={...invoice('i','sent',0),subtotal_cents:12000,total_cents:10000,discount_cents:2000,line_items:quote.line_items};
+  const row={workingPrice:30000,estimates:[],invoices:[bill,bill,invoice('ignored','void',0)]};
+  const result=recordedJobResults(row,2000);
+  assert.equal(result.priceLessCosts,28000);
+  assert.equal(result.billedLessCosts,8000);
+  assert.equal(result.collectedLessCosts,-2000);
+  assert.equal(result.unpaid,true);
+  assert.equal(recordedJobResults(row,null).billedLessCosts,null);
+  const paid={...bill,status:'paid' as const,amount_paid_cents:10500,total_cents:10500,tax_cents:500};
+  assert.equal(recordedJobResults({...row,invoices:[paid]},2000).collectedLessCosts,null);
+  assert.equal(recordedJobResults({...row,invoices:[paid]},2000).billedLessCosts,8000);
 });
