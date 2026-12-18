@@ -4,7 +4,8 @@ import { savedJobContent } from './savedJobContent';
 import { documentBar, JobDocument, JobDocumentBanner, JobContact, SavedJobLines, outline } from './JobDocument';
 import { JobDocumentActions, type JobDocumentControls } from './JobDocumentActions';
 import { isSimpleServiceJob } from './contractorJobWorkflow';
-import { directInvoice, directState, useDirectJobs } from './directJobStatus';
+import { WorkProgress } from './WorkProgress';
+import { directInvoice, directState, savedState, useDirectJobs } from './directJobStatus';
 import type { ContractorWorkDashboardProps } from './ContractorWorkDashboard';
 import type { createPrivateExpenseRenderer } from '../expenses/mountPrivateExpenses';
 import { useEffect, useLayoutEffect, useState } from 'react';
@@ -283,13 +284,13 @@ export function JobWorkspace(p: Props) {
             onClick={() => enter(r)}
           >
             <span className="grid min-w-0 gap-1 break-words">
-              <span className={stageClass}>{directState(r,direct.data)?.closed && 'Closed · '}{step.stage}</span>
+              <span className={stageClass}>{savedState(r,direct.data)?.closed ? 'Closed' : (directState(r,direct.data)?.closed ? 'Closed · ' : '') + step.stage}</span>
               <strong>{r.title || 'Untitled work'}</strong>
               <span className="text-sm text-slate-600">
                 {describe(r)}
                 {r.unlinked && workAnchor(r)?.kind !== 'draft' ? (r.estimates.length ? ' · No linked job' : ' · Unlinked invoice') : ''}
               </span>
-              <span className="text-sm font-semibold text-blue-700">{step.label}</span>
+              <span className="text-sm font-semibold text-blue-700">{savedState(r,direct.data)?.closed ? "Review closed job" : step.label}</span>
             </span>
             <ChevronRight className="shrink-0 text-slate-400" size={18} />
           </button>
@@ -299,6 +300,7 @@ export function JobWorkspace(p: Props) {
   }
   const { job, estimates, invoices, draft, legacy } = row;
   const decision = directState(row,direct.data);
+  const progress = savedState(row,direct.data);
   const estimate = estimates[0];
   const step = workStep(row, p.items[job?.id ?? ''] ?? [], billing);
   const schedule = step.action === 'schedule' && nextScheduleRow(estimate, invoices);
@@ -341,6 +343,15 @@ export function JobWorkspace(p: Props) {
   const actions = (
     <>
       {managedTools || (scope && p.expenseHint)}
+      {progress?.job && job && openFieldJob && direct.data?.can_change && p.documents && (
+        <WorkProgress busy={direct.saving || p.busy} key={progress.revision}
+          items={(p.items[job.id]??[]).filter(i=>i.inspection_id===job.id && i.contractor_id===contractor.id &&
+            i.source_type==='work_draft_item' && i.completion_status==='open' && i.billing_status==='unbilled' &&
+            i.billable && !i.approval_required && !i.reserved_invoice_id && !i.invoiced_invoice_id)
+            .map(i=>({id:i.id,title:i.title,price:i.unit_price_cents}))}
+          complete={id=>direct.move(progress,'complete_work:'+id,async()=>{await p.documents?.reload();})}/>
+      )}
+      {job && direct.failed && row.key.startsWith('draft:') && <button type="button" className="job-link" onClick={direct.refresh}>Check work status</button>}
       {!managedTools && closing && <JobClosing key={row.key} action={closing} />}
       {openFieldJob && !closing && closeField && (
         <p className="text-sm font-medium text-slate-700">
@@ -361,7 +372,7 @@ export function JobWorkspace(p: Props) {
         job.job_status === 'completed' &&
         !job.report_storage_path &&
         isSimpleServiceJob(job) &&
-        invoices.some((i) => i.job_id === job.id && i.status === 'draft') && (
+        ((progress?.job===job.id && direct.data?.can_change) || invoices.some((i) => i.job_id === job.id && i.status === 'draft')) && (
           <button
             type="button"
             disabled={p.busy || reopening}

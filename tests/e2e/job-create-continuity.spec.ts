@@ -32,6 +32,7 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
         statusLabel:'Local',properties:[{id:crypto.randomUUID(),label:'Main'},{id:crypto.randomUUID(),label:'Rental'}]}];
       const fixture={fail:'', committed:0, release:()=>{}};
       Object.assign(window,{jobFixture:fixture});
+      let revision=crypto.randomUUID(), closed=false;
       let costs:Record<string,unknown>|undefined;
       let items:Record<string,unknown>[]=[];
       let saved:Record<string,unknown>|undefined;
@@ -45,6 +46,17 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
         },
         rpc:async(name:string,args:Record<string,unknown>)=>{
           calls.push(name);
+          if (name==='servsync_direct_job_states') {
+            if(args.p_action){
+              if(args.p_draft_id!==plan || args.p_revision!==revision || args.p_contractor_id!==company ||
+                args.p_action!==(closed?'reopen_plan':'close_plan')) throw Error('Unexpected transition');
+              revision=crypto.randomUUID();
+              closed=!closed;
+            }
+            return {data:{jobs:[],can_change:true,plans:saved?.status==='active'?[{
+              draft:plan,job:null,closed,revision,updated:saved.updated_at,
+            }]:[]}};
+          }
           if (name==='servsync_list_local_customer_summaries')
             return {data:[{id:customer,display_name:'Taylor Sample',homes:customers[0].properties.map(item=>({
               id:item.id,nickname:item.label,address_line1:item.label==='Rental'?'18 Sample Lane':'1 Other Place',
@@ -208,7 +220,7 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     const tools=page.getByTestId('durable-draft-work-items');
     await expect(page.getByLabel(/line item 1 description/i)).toHaveValue('');
     await expect(page.getByLabel(/line item 1 unit price/i)).toHaveValue('');
-    await expect(button(page,'Close job')).toHaveCount(0);
+    await expect(button(page,'Close job')).toBeEnabled();
     await page.screenshot({path:info.outputPath('saved-empty.png'),fullPage:true});
     for(const menu of ['Preview','Send as']) {
       await button(page,menu).click();
@@ -230,7 +242,7 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     expect(await commits(page)).toBe(1);
     const costButton=page.getByRole('button',{name:/Job costs & profit/});
     const jobActions=page.getByRole('region',{name:'Job actions'});
-    await expect(jobActions).toContainText('Close job is unavailable while planning.');
+    await expect(jobActions).not.toContainText('unavailable while planning');
     await expect(jobActions.getByRole('button',{name:/Job costs & profit/})).toBeVisible();
     await expect(jobActions.getByRole('button',{name:'Add expense'})).toBeVisible();
     await expect(tools.getByRole('button',{name:'Add expense'})).toHaveCount(0);
@@ -265,11 +277,8 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     await costButton.click();
     await expect(button(page,'Start field work')).toBeHidden();
     await jobActions.getByText('More job tools').click();
-    await jobActions.getByText('Field work · Optional').click();
-    await button(page,'Start field work').click();
-    const start = page.getByRole('dialog',{name:'Start field work?'});
-    await expect(start).toContainText('No invoice is created or sent.');
-    await start.getByRole('button',{name:'Cancel'}).click();
+    await expect(jobActions).not.toContainText('Start field work');
+    await expect(button(page,'Close job')).toBeDisabled();
     for(const kind of ['estimate','invoice']) {
       await button(page,'Send as').click();
       await button(page,'Send as '+kind).click();
@@ -280,8 +289,44 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     }
     expect((await calls(page)).filter(name=>name==='servsync_save_work_draft')).toHaveLength(1);
     expect(await commits(page)).toBe(1);
-    expect((await calls(page)).every(name=>['servsync_list_local_customer_summaries','servsync_get_work_draft','servsync_save_work_draft','servsync_job_expense_view','servsync_owner_job_plan'].includes(name))).toBe(true);
+    expect((await calls(page)).every(name=>['servsync_direct_job_states','servsync_list_local_customer_summaries','servsync_get_work_draft','servsync_save_work_draft','servsync_job_expense_view','servsync_owner_job_plan'].includes(name))).toBe(true);
   });
+  test('Saved job closes and reopens independently before billing or completing real items',async({page},info)=>{
+    await open(page);
+    await select(page);
+    await page.getByLabel('Job title',{exact:true}).fill('Synthetic drain');
+    const before=await anchors(page);
+    await button(page,'Close job').click();
+    await expect(page.getByRole('dialog')).toContainText('No invoice');
+    await button(page,'Cancel').click();
+    await expect(button(page,'Close job')).toBeEnabled();
+    await button(page,'Close job').click();
+    await button(page,'Confirm close').click();
+    await expect(button(page,'Reopen job')).toBeVisible();
+    await expect(button(page,'Save')).toBeDisabled();
+    await expect(button(page,'Send as')).toBeDisabled();
+    await expect(page.getByLabel(/line item 1 description/i)).toBeDisabled();
+    await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
+    expect((await anchors(page)).lines).toEqual(before.lines);
+    await page.screenshot({path:info.outputPath('closed-plan.png'),fullPage:true});
+    await button(page,'Back to Work').click();
+    const row=page.getByRole('button',{name:/Synthetic drain/});
+    await expect(row).toContainText('Closed');
+    await row.click();
+    page.once('dialog',dialog=>dialog.accept());
+    await button(page,'Reopen job').click();
+    await expect(button(page,'Close job')).toBeEnabled();
+    await page.getByLabel(/line item 1 description/i).fill('Fictional fitting');
+    await page.getByLabel(/line item 1 unit price/i).fill('120');
+    await button(page,'Save').click();
+    await page.getByText('Work items · 1 open').click();
+    await button(page,'Mark complete: Fictional fitting').click();
+    await expect(page.getByRole('dialog')).toContainText('Other items stay open');
+    await button(page,'Cancel').click();
+    expect(await commits(page)).toBe(2);
+    expect((await calls(page)).some(n=>/launch|invoice|send|payment/.test(n))).toBe(false);
+  });
+
   test('Equipment details and line hours survive New Job, mode changes, Save and PDF previews', async({page},info)=>{
     const errors:string[]=[];
     page.on('pageerror', error=>errors.push(error.message));

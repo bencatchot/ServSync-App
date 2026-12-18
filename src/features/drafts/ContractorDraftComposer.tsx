@@ -618,10 +618,10 @@ export function ContractorDraftComposer({
           customer={selectedCustomer?.savedFallback ? undefined : selectedCustomer?.label} />}
         actions={pricing && <>
           {pricing.pendingJob ? <p className="text-slate-600">Choose a customer and enter a title to save this job.</p> : actionBarExtra}
-          <details>
+          {!pricing.closed && <details>
             <summary className="job-link cursor-pointer text-slate-600">More job tools<ChevronDown size={15}/></summary>
             {extraDetails}
-        {!pricing.pendingJob && pricing.job && draft.line_items.length>0 && <details className="rounded-lg border border-slate-200 px-3 text-sm">
+        {!pricing.progress && !pricing.pendingJob && pricing.job && draft.line_items.length>0 && <details className="rounded-lg border border-slate-200 px-3 text-sm">
           <summary className="min-h-11 cursor-pointer py-3 font-semibold text-slate-700">Field work · Optional</summary>
           <p className="pb-2">Create a linked service job for these work items. The plan becomes read-only.</p>
           {needsDocument(draft) ? <p className="pb-3">Save document settings as an unsent document before moving on to field work.</p> :
@@ -629,9 +629,9 @@ export function ContractorDraftComposer({
               className="mb-2 min-h-11 rounded-xl border border-blue-300 bg-white px-3 font-semibold text-blue-800 disabled:opacity-50"
               onClick={()=>validation.validate('plan') && pricing.prepare('job')}>Start field work</button>}
         </details>}
-          </details>
-          {!pricing.pendingJob && <p className="text-xs text-slate-600">Close job is unavailable while planning.</p>}
+          </details>}
         </>}>
+      <fieldset className="contents" disabled={pricing?.closed}>
       <div className={pricing ? 'pricing-canvas' : 'contents'}>
       {pricing ? (
         <JobDocumentFields business={previewBusinessName} logo={previewBusinessLogoUrl} draft={draft}
@@ -937,6 +937,7 @@ export function ContractorDraftComposer({
       </section>
       </div>
       {isEstimateIntent && previewBusinessName !== undefined && <DraftEstimatePreview draft={draft} businessName={previewBusinessName} businessLogoUrl={previewBusinessLogoUrl} customerName={selectedCustomer?.label || 'Customer not selected'} customerAddress={selectedCustomer?.properties.find(property => property.id === selectedPropertyId)?.label} sample={practiceMode} disabled={interactionDisabled} onPreview={onEstimatePreview} />}
+      </fieldset>
       </JobDocument>
       {!pricing && !practiceMode && !estimatePracticeOnly && <section aria-label="Next step"  className="space-y-4 border-t border-slate-200 pt-5">
         <div><h3 className="text-base font-bold text-slate-950">3. Next step</h3><p className="mt-1 text-sm text-slate-500">Save your progress, or choose what to create when you’re ready.</p></div>

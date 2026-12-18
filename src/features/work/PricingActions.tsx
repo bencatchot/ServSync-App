@@ -10,6 +10,8 @@ import { PricingSheet } from './PricingSheet';
 
 export type PricingActionsProps = {
   pendingJob?: boolean;
+  progress?: boolean;
+  closed?: boolean;
   estimate: boolean;
   invoice: boolean;
   job: boolean;
@@ -78,7 +80,7 @@ export function PricingActions({ actions, draft, business, logo, customer, saveC
         <button type="button" aria-haspopup="dialog" disabled={busy} className={outline} onClick={()=>setMenu('Preview')}>
           <Eye size={16}/>Preview<ChevronDown size={14}/>
         </button>
-        <button type="button" aria-haspopup="dialog" disabled={busy || actions.pendingJob}
+        <button type="button" aria-haspopup="dialog" disabled={busy || actions.pendingJob || actions.closed}
           className="inline-flex min-h-11 items-center justify-center gap-2 rounded-[10px] bg-[#005fd6] px-3 font-semibold text-white disabled:opacity-50"
           onClick={()=>setMenu('Send as')}><Send size={15}/>Send as<ChevronDown size={14}/></button>
       </>}
@@ -86,7 +88,7 @@ export function PricingActions({ actions, draft, business, logo, customer, saveC
     {!saveChoice && (validation.summary || problem)}
     {menu && <PricingSheet title={menu} close={()=>setMenu(undefined)}>
       <p className="mb-4 text-sm text-slate-600">{menu==='Preview' ? 'Review the PDF without sending.' : 'Review the document and recipient before sending.'}</p>
-      {kinds.map(kind=><button type="button" key={kind} disabled={busy || (menu==='Send as' && actions.pendingJob)}
+      {kinds.map(kind=><button type="button" key={kind} disabled={busy || (menu==='Send as' && (actions.pendingJob || actions.closed))}
         className={outline+' mb-2 w-full'} onClick={()=>{setMenu(undefined);void choose(kind, menu==='Preview');}}>{menu} {kind}</button>)}
     </PricingSheet>}
     {saveChoice && <PricingSheet title="Save document" close={closeSave}>

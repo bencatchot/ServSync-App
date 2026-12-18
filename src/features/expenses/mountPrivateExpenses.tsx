@@ -1,4 +1,4 @@
-import type { CloseAction } from './JobClosing';
+import { JobClosing, type CloseAction } from './JobClosing';
 import { useEffect, useState } from 'react';
 import type { WorkRecord } from '../work/workRecords';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -90,10 +90,10 @@ export function createPlanningExpenseRenderer(
   company: string, user: string, role: TradeSectionContractorRole, backendUrl?:string,
 ) {
   if (!client || !canManagePrivateExpenses(role)) return undefined;
-  return (id:string, pricing = false, workingPrice?:number|null) => access.enabled
-    ? <PricingExpenseAction key={[user,company,role,id].join(':')} client={client}
+  return (id:string, pricing = false, workingPrice?:number|null, closing?:CloseAction) => access.enabled
+    ? <PricingExpenseAction closing={closing} key={[user,company,role,id].join(':')} client={client}
       closeout={pricing && role === 'owner' && jobCloseoutPreviewEnabled(backendUrl) ? {estimates:[],invoices:[],workingPrice} : undefined} scope={{kind:'draft',id}} recoveryKey={user+':'+company} />
-    : expenseAccessHint(access);
+    : <>{expenseAccessHint(access)}{closing && <JobClosing action={closing}/>}</>;
 }
 
 export function expenseAccessHint(access:ReturnType<typeof useExpenseEnrollment>) {

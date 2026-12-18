@@ -1,4 +1,4 @@
-import { directInvoice, directState, type Snapshot } from '../work/directJobStatus';
+import { directInvoice, directState, savedState, savedJobPreview, type Snapshot } from '../work/directJobStatus';
 import { inspectionIsClosedJob } from '../jobs/status';
 import type { WorkRecord } from '../work/workRecords';
 import type { Estimate, Invoice } from '../../types';
@@ -16,6 +16,8 @@ export function margin(revenue:number|null,costs:number|null) {
 }
 
 export function jobClosed(row:WorkRecord, snapshot?:Snapshot) {
+  if (savedJobPreview && row.draft?.status==='active' && !row.draft.intendedOutput && !row.draft.legacyInspectionId)
+    return savedState(row,snapshot)?.closed ?? null;
   if (directInvoice(row)) return directState(row,snapshot)?.closed ?? null;
   return Boolean(row.job && inspectionIsClosedJob(row.job));
 }

@@ -1,3 +1,6 @@
+import { savedJobPreview, useDirectJobs } from '../work/directJobStatus';
+import { WorkProgress } from '../work/WorkProgress';
+import { JobClosing, type CloseAction } from '../expenses/JobClosing';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { OneTimeEstimateLinkDialog } from '../estimates/LocalEstimateDeliveryPanel';
 import { OneTimeLinkDialog as OneTimeInvoiceLinkDialog } from '../invoices/LocalInvoiceDeliveryPanel';
@@ -93,7 +96,7 @@ import {
 
 type DurableDraftWorkspaceProps = {
   documentTools?: DocumentTools & { loadJobItems: (id: string) => Promise<unknown> };
-  renderPlanningExpenses?: (draftId: string, pricing: boolean, workingPrice?:number|null) => ReactNode;
+  renderPlanningExpenses?: (draftId: string, pricing: boolean, workingPrice?:number|null, closing?:CloseAction) => ReactNode;
   onJobCreated?: (created: { draft: DurableDraftListPresentation; subject: DurableDraftCanonicalState['draft']['subject'] }) => void;
   previewBusinessName?: string;
   previewBusinessLogoUrl?: string;
@@ -358,6 +361,11 @@ export function DurableDraftWorkspace({
     editorGeneration: number;
   } | null>(null);
   const [removedItemIds, setRemovedItemIds] = useState<string[]>([]);
+  const plan = canonical?.draft;
+  const supportsProgress = savedJobPreview && !!onJobCreated && documentTools?.billing && !!plan?.draftId &&
+    plan.status==='active' && plan.workFormat==='standard' && !plan.intendedOutput && !plan.legacyInspectionId &&
+    plan.contractorId===capabilities.contractorId && !(plan.subject.type==='connected_homeowner' && plan.subject.serviceRequestId);
+  const progress = useDirectJobs(client,capabilities.contractorId ?? '',[],supportsProgress ? plan.draftId+':'+plan.updatedAt : undefined);
   const [dirty, setDirty] = useState(false);
   const [saveState, setSaveState] = useState<'clean' | 'dirty' | 'saving' | 'saved' | 'failed'>('clean');
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'error' | 'info'; title: string; body?: string; testId?: string } | null>(null);
@@ -1959,7 +1967,37 @@ export function DurableDraftWorkspace({
       setCustomerCreationOpen(false);
     },
   });
-  const jobStage = saveState === 'saving' ? 'Saving…' : startingJob
+  const state = supportsProgress ? progress.data?.plans?.find(p=>p.draft===plan.draftId && !p.job) : undefined;
+  const stale = supportsProgress && progress.data && (!state || state.updated!==plan.updatedAt);
+  const canChange = state && progress.data?.can_change && !stale && !launchFrozen && !customerCreationOpen;
+  const blocked = dirty || saveState==='saving' || progress.saving || needsDocument(form);
+  const close:CloseAction|undefined = canChange && !state.closed ? {
+    title:plan?.title ?? form.title, busy:blocked, confirm:()=>progress.move(state,'close_plan'),
+  } : undefined;
+  const expenses = plan?.draftId && renderPlanningExpenses?.(plan.draftId,pricing,pricing ? workingPrice(form) : undefined,close);
+  const progressUI = supportsProgress && <>
+    {progress.failed ? <p role="alert">Job status unconfirmed. <button type="button" className="job-link" onClick={progress.refresh}>Check status</button></p>
+      : stale ? <p role="alert">This job changed. Return to Work and open it again before continuing.</p>
+      : !state ? <p role="status">Checking job status…</p>
+      : state.closed ? <>
+        <p role="status">Job closed · Billing is separate</p>
+        {canChange && <button type="button" disabled={progress.saving} className="job-link"
+          onClick={()=>{if (window.confirm('Reopen this job? Invoices and payments stay unchanged.')) void progress.move(state,'reopen_plan');}}>Reopen job</button>}
+      </> : canChange && <>
+        {!expenses && close && <JobClosing action={close}/>}
+        {dirty && <p className="text-sm text-slate-600">Save your changes before completing work or closing the job.</p>}
+        {!dirty && capabilities.canLaunchJob && canonical && <WorkProgress first busy={blocked}
+          hourly={Boolean(plan?.laborMode==='job_total' ? plan.jobLaborHours : canonical.items.some(i=>i.lineType!=='labor' && i.laborHours))} key={state.revision}
+          items={canonical.items.flatMap(i=>i.durableItemId ? [{id:i.durableItemId,title:i.title,price:i.unitPriceCents}] : [])}
+          complete={id=>progress.move(state,'complete_plan:'+id,async(job,current)=>{
+            const output=await onLoadOutput('job',job);
+            if (output.type!=='job' || output.id!==job || output.record.id!==job || output.record.contractor_id!==plan?.contractorId) throw Error();
+            await documentTools?.loadJobItems(job);
+            if (current()) onAdoptOutput(output,Symbol('saved-work'));
+          })}/>}
+      </>}
+  </>;
+  const jobStage = state?.closed ? 'Closed' : saveState === 'saving' ? 'Saving…' : startingJob
     ? startError ? 'Check save' : 'New job'
     : dirty ? 'Unsaved changes' : saveState === 'saved' || canonical?.draft.draftId ? 'Saved' : 'Unsent';
 
@@ -1969,13 +2007,13 @@ export function DurableDraftWorkspace({
       {target?.kind === 'new' && target.practiceHandoff && !canonical?.draft.draftId && <p className="rounded-xl bg-amber-50 p-3 text-sm">New unsaved Draft copied from Practice. Choose a real customer and Save Draft. Until then, leaving or reloading this editor discards changes made here; Practice can reopen the original transferred copy. After a save starts, check Work for the result before retrying. Nothing is sent by saving.</p>}
       <div aria-live="polite" className="sr-only">{saveState === 'saving' ? onJobCreated ? 'Saving job' : 'Saving Draft' : launchState.phase === 'preparing' ? 'Preparing launch protection' : launchState.phase === 'launching' ? `Creating ${outputFamilyLabel(outputType)}` : launchState.phase === 'reconciling_consumed' || launchState.phase === 'reconciling_lifecycle' ? 'Refreshing canonical Draft status' : saveState === 'saved' ? onJobCreated ? 'Job saved' : 'Draft saved' : saveState === 'failed' ? onJobCreated ? 'Job save failed' : 'Draft save failed' : ''}</div>
       <ContractorDraftComposer
-        actionBarExtra={canonical?.draft.draftId && renderPlanningExpenses?.(canonical.draft.draftId, pricing, pricing ? workingPrice(form) : undefined)}
+        actionBarExtra={<>{expenses}{progressUI}</>}
         jobLabels={Boolean(onJobCreated)}
         jobStage={jobStage}
         propertyIssue={propertyIssue}
         inlineFeedback={startingJob && startError ? <p role="alert" className="text-sm font-semibold text-red-700">{startError.message}</p> : undefined}
         pricing={pricing && documentTools ? {
-          pendingJob: startingJob,
+          pendingJob: startingJob, progress:Boolean(supportsProgress && progress.data?.can_change!==false), closed:Boolean(state?.closed || stale),
           tools: documentTools,
           estimate: launchEnabled && capabilities.canLaunchEstimate,
           invoice: launchEnabled && capabilities.canLaunchInvoice,
@@ -1998,9 +2036,9 @@ export function DurableDraftWorkspace({
         priceBookLoadError={priceBookLoadError}
         canViewPriceBook={canViewPriceBook && (form.intended_output !== 'invoice' || capabilities.canLaunchInvoice)}
         currentDraftId={canonical?.draft.draftId ?? null}
-        canSave={capabilities.canPersistDraft && saveState !== 'saving' && !(startingJob && startError?.uncertain)}
+        canSave={!state?.closed && !stale && capabilities.canPersistDraft && saveState !== 'saving' && !(startingJob && startError?.uncertain)}
         saving={saveState === 'saving'}
-        interactionDisabled={launchFrozen || (pricing && !startingJob && saveState === 'saving')}
+        interactionDisabled={launchFrozen || progress.saving || (pricing && !startingJob && saveState === 'saving')}
         invoiceOutputAvailable={capabilities.canLaunchInvoice}
         invoiceOutputUnavailableReason="Draft Invoice planning requires billing access."
         launchLabel={launchLabel}
