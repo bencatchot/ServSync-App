@@ -4,6 +4,10 @@
 
 Work → New Job → choose the customer and property and enter a title. After the first save, **Job actions** below Customer documents holds **Add expense**, expense history and **Job costs & profit**, even with zero expenses. The pricing table keeps Price Book and Use template. Use Edit in the header for the selected customer, property and title. The service address is resolved against current sharing for the exact property. A service address never supplies a missing billing address.
 
+**Details** on each editable line opens its type, equipment and optional fields. Choose Material or Service / Other for shared-rate labor hours. The default Labor type uses its own price. Switching to Whole job retains the per-line values but only the job hours contribute to shared-rate labor. Existing priced Labor lines remain additional charges.
+
+Model and serial number are visibly labeled lines at the end of the customer description. They appear on both customer documents. Planning items have no dedicated equipment columns. Existing catalog specifications remain separate document-only data. Private notes and costs stay out of the customer description.
+
 **Labor pricing** beside Add line uses the existing shared customer rate. Whole job takes hours directly. By line item uses hours on Material and Other lines. Priced Labor lines remain additive. Empty and zero prices have different meanings. **Document settings** contains terms, scheduling and invoice adjustments. Preview and Send as offer separate document choices. On saved documents, Details contains activity and billing. The existing editors open over the job. Issued work stays read-only.
 
 All three cost inputs are required for a private plan. Enter zero for none. Business cost per hour is the internal labor cost. Saving estimated costs does not record an expense. The projection subtracts estimated materials and labor from priced work before tax or from the identified estimate. Unpriced work has no projected profit.

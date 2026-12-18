@@ -60,7 +60,7 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
           }
           if (name==='servsync_job_expense_view' && args.p_id===plan && args.p_kind==='draft')
             return {data:{kind:'manage',entries:[],costs_cents:0}};
-          if (name==='servsync_save_work_draft' && !saved && args.p_draft_id===null) {
+          if (name==='servsync_save_work_draft' && args.p_draft_id===(saved ? plan : null)) {
             if (fixture.fail==='deny') {
               fixture.fail='';
               return {error:{message:'DRAFT_INVALID'}};
@@ -76,7 +76,7 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
               launched_invoice_id_snapshot:null,launched_at:null,launched_by_user_id:null,
               created_at:'2026-12-17T00:00:00Z',updated_at:'2026-12-17T00:00:00Z'};
             items=(args.p_items as Record<string,unknown>[]).map((item,sort_order)=>({
-              ...item,sort_order,id:crypto.randomUUID(),draft_id:plan,contractor_id:company,room_id:null,room_label:null,location_label:null,
+              ...item,sort_order,id:item.id ?? crypto.randomUUID(),draft_id:plan,contractor_id:company,room_id:null,room_label:null,location_label:null,
               created_at:'2026-12-17T00:00:00Z',updated_at:'2026-12-17T00:00:00Z',
             }));
             fixture.committed++;
@@ -282,6 +282,100 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     expect(await commits(page)).toBe(1);
     expect((await calls(page)).every(name=>['servsync_list_local_customer_summaries','servsync_get_work_draft','servsync_save_work_draft','servsync_job_expense_view','servsync_owner_job_plan'].includes(name))).toBe(true);
   });
+  test('Equipment details and line hours survive New Job, mode changes, Save and PDF previews', async({page},info)=>{
+    const errors:string[]=[];
+    page.on('pageerror', error=>errors.push(error.message));
+    await open(page);
+    await select(page);
+    const row=page.getByTestId('draft-compact-line').first();
+    const input=(label:string)=>row.getByLabel('Job line item 1 '+label,{exact:true});
+    const toggle=row.getByRole('button',{name:/job line item 1 more details/});
+    const expand=async()=>{
+      await expect(toggle).toHaveAttribute('aria-expanded','false');
+      await expect(toggle).toContainText('Details');
+      if(mobile) await toggle.tap(); else await toggle.press('Enter');
+      await expect(toggle).toHaveAttribute('aria-expanded','true');
+    };
+    const sums=page.locator('.job-sums');
+    const reopen=async()=>{
+      await expect(page.getByTestId('job-document-banner')).toContainText('Saved');
+      await button(page,'Back to Work').click();
+      await page.getByRole('button',{name:/Pump service/}).click();
+      await expect(input('model')).toHaveCount(0);
+      await expand();
+      await expect(input('model')).toHaveValue('PX-24');
+      await expect(input('serial number')).toHaveValue('0009-xY');
+      await expect(input('labor hours')).toHaveValue('1.5');
+      await expect(input('internal notes')).toHaveValue('NEVER-IN-DOCUMENT');
+    };
+    await page.getByLabel('Scope of work',{exact:true}).fill('Install the pump and check water flow.');
+    await input('description').fill('Circulator pump');
+    await input('unit price').fill('80');
+    await expand();
+    await expect(row).toContainText('Choose Material or Service / Other');
+    await input('type').selectOption('material');
+    await input('model').fill('PX-24');
+    await input('serial number').fill('0009-xY');
+    await input('labor hours').fill('1.5');
+    await input('internal notes').fill('NEVER-IN-DOCUMENT');
+    await expect(row).toContainText('customer documents');
+    await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    await page.screenshot({path:info.outputPath('expanded.png'),fullPage:true});
+    await toggle.press('Space');
+    await expect(toggle).toContainText('1.5 hr');
+    await button(page,'Labor pricing').click();
+    await page.getByLabel('Job labor rate').fill('80');
+    await button(page,'Apply pricing').click();
+    await expect(sums).toContainText('Total$200.00');
+    await page.getByLabel('Job title',{exact:true}).fill('Pump service');
+    await reopen();
+    await input('type').selectOption('labor');
+    await toggle.click();
+    await button(page,'Save').click();
+    await expect(input('labor hours')).toBeFocused();
+    await expect(input('labor hours')).toHaveValue('1.5');
+    await input('type').selectOption('other');
+    await expect(input('labor hours')).toHaveValue('1.5');
+    await button(page,'Labor pricing').click();
+    await button(page,'Whole job').click();
+    await page.getByLabel('Job total labor hours').fill('2');
+    await button(page,'Apply pricing').click();
+    await expect(sums).toContainText('Total$240.00');
+    await button(page,'Save').click();
+    await reopen();
+    await expect(input('type')).toHaveValue('other');
+    await expect(row).toContainText('Whole job hours apply instead');
+    await expect(sums).toContainText('Total$240.00');
+    await button(page,'Labor pricing').click();
+    await button(page,'By line item').click();
+    await button(page,'Apply pricing').click();
+    await expect(sums).toContainText('Total$200.00');
+    await button(page,'Save').click();
+    await reopen();
+    await toggle.click();
+    await expect(sums).toContainText('Total$200.00');
+    await page.screenshot({path:info.outputPath('collapsed.png'),fullPage:true});
+    const prior=await calls(page);
+    expect(prior.filter(name=>name==='servsync_save_work_draft')).toHaveLength(3);
+    for(const kind of ['estimate','invoice']) {
+      await button(page,'Preview').click();
+      await button(page,'Preview '+kind).click();
+      const frame=page.getByRole('dialog',{name:'PDF preview'}).locator('iframe');
+      await expect(frame).toBeVisible();
+      const pdf=await frame.evaluate(async (el:HTMLIFrameElement)=>{
+        const data=await (await fetch(el.src)).arrayBuffer();
+        return new TextDecoder('latin1').decode(data);
+      });
+      expect(pdf).toMatch(/^%PDF-/);
+      const text=[...pdf.matchAll(/\((.*?)\)\s*Tj/g)].map(m=>m[1]).join(' ');
+      for(const value of ['PX-24','0009-xY','Labor hours: 1.5','$200.00','18 Sample Lane']) expect(text).toContain(value);
+      expect(text).not.toMatch(/NEVER-IN-DOCUMENT|Job costs|Add expense|1 Other Place/);
+      await button(page,'Close PDF preview').click();
+    }
+    expect((await calls(page)).slice(prior.length).every(name=>name==='servsync_list_local_customer_summaries')).toBe(true);
+    expect(errors).toEqual([]);
+  });
+
   test('Customer labor pricing stays separate from private costs across a save and reopen', async({page},info)=>{
     await open(page);
     await select(page);

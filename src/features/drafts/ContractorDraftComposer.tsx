@@ -207,6 +207,7 @@ export function ContractorDraftComposer({
   const templateSelectionDisabled = interactionDisabled || isChecklistDraft;
 
   useEffect(() => {
+    if (inPricing) return;
     setExpandedLineIds(prev => {
       const next = new Set(prev);
       let changed = false;
@@ -218,7 +219,7 @@ export function ContractorDraftComposer({
       });
       return changed ? next : prev;
     });
-  }, [draft.line_items]);
+  }, [draft.line_items, inPricing]);
 
   useEffect(() => {
     return () => {

@@ -82,7 +82,7 @@ export function LaborPricing({
             <span className="absolute right-3 top-10 font-normal text-slate-500">/hr</span>
           </label>
         </div>
-        {!whole && <p>Enter hours in the details of Material or Other lines. All use this rate.</p>}
+        {!whole && <p>Open Details on a Material or Service / Other line to enter hours. All use this rate.</p>}
         {validation.problem?.field === 'rate' && rate === draft.labor_rate && validation.note('rate')}
         {validation.problem?.field === 'jobHours' &&
           hours === draft.job_labor_hours &&

@@ -1,5 +1,6 @@
+import { customerLineText } from '../work-composer/equipmentDescription';
 import { draftJobLineProblem } from '../jobs/draftJobMappings';
-import { workComposerDraftHasLaborHoursWithoutRate, workComposerPriceInputIsBlank } from '../work-composer/workComposerDrafts';
+import { workComposerLineCanTrackLaborHours, workComposerDraftHasLaborHoursWithoutRate, workComposerPriceInputIsBlank } from '../work-composer/workComposerDrafts';
 import type { Estimate, Invoice } from '../../types';
 import type { SharedDraftComposerDraft as Draft } from '../drafts/draftComposerTypes';
 import { cleanHumanWrittenText, cleanHumanTextInputOnBlur, cleanHumanTextInputOnKeyUp } from '../../textCleanup';
@@ -77,6 +78,9 @@ export function pricingIssue(draft: Draft, kind: DocumentKind | 'plan'): Pricing
     if (kind === 'invoice' && workComposerPriceInputIsBlank(line.unit_price)) {
       return {field:'price', index, message:label + ' — enter a unit price. Price every line on an invoice, using 0 for included work.'};
     }
+    if (draft.labor_mode === 'line_specific' && Number(line.labor_hours) > 0 && !workComposerLineCanTrackLaborHours(line)) {
+      return {field:'hours', index, message:label + ' — choose Material or Service / Other, or clear the line hours.'};
+    }
     if (field === 'hours' || (line.labor_hours.trim() && !Number.isFinite(Number(line.labor_hours)))) {
       return {field:'hours', index, message:label + ' — enter labor hours of 0 or more, or clear the field.'};
     }
@@ -125,7 +129,7 @@ export function customerEstimate(draft: Draft): Estimate {
     notes: cleanHumanWrittenText(o.customerNotes), terms: cleanHumanWrittenText(o.terms),
     payment_schedule_items: rows.map((row, i) => ({ ...row, id: 'preview-' + i, estimate_id: doc.id, created_at: '', updated_at: '' })),
     line_items: doc.line_items?.map(l => ({ ...l, line_title: l.line_title?.trim(), description: l.description.trim(),
-      customer_description: cleanHumanWrittenText(l.customer_description ?? ''), unit: l.unit.trim() || 'each' })),
+      customer_description: customerLineText(l.customer_description ?? ''), unit: l.unit.trim() || 'each' })),
   };
 }
 

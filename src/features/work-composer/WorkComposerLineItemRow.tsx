@@ -1,3 +1,5 @@
+import { useId } from 'react';
+import { equipmentDescription, equipmentText } from './equipmentDescription';
 import type { PricingValidation } from '../work/usePricingValidation';
 import type { FocusEventHandler, KeyboardEventHandler } from 'react';
 import { ChevronDown, ChevronUp, Copy, Trash2 } from 'lucide-react';
@@ -85,6 +87,7 @@ export function WorkComposerLineItemRow({
   onDuplicate,
   writingAssistProps,
 }: WorkComposerLineItemRowProps) {
+  const detailsId = useId();
   const isDraftScope = itemLabel === 'draft job' || itemLabel === 'draft estimate' || itemLabel === 'draft';
   const { showModelSpec, showSupplyStatus } = workComposerLineItemRowAdvancedVisibility(pricing ? 'estimate' : itemLabel, line);
   const sourceNote = line.editor_source_note?.trim();
@@ -205,36 +208,37 @@ export function WorkComposerLineItemRow({
         onChange={event => onChange({ line_type: event.target.value as WorkComposerLineDraft['line_type'] })}
       >
         {WORK_COMPOSER_LINE_TYPE_OPTIONS.map(type => (
-          <option key={type} value={type}>{WORK_COMPOSER_LINE_TYPE_LABELS[type]}</option>
+          <option key={type} value={type}>{pricing && type === 'other' ? 'Service / Other' : WORK_COMPOSER_LINE_TYPE_LABELS[type]}</option>
         ))}
       </select>
     </WorkComposerField>
   );
   const laborHoursField = showLaborHours ? (
-    <WorkComposerField label="Labor hrs">
+    <WorkComposerField label={pricing ? 'Labor hours' : 'Labor hrs'}>
       <input
         aria-label={`${inputPrefix} line item ${index + 1} labor hours`}
         {...validation?.bind('hours', index)}
         className={INPUT_CLASS}
         type="number"
         min="0"
-        step="0.25"
+        step={pricing ? "0.01" : "0.25"}
+        inputMode={pricing ? "decimal" : undefined}
         value={line.labor_hours}
         onChange={event => onChange({ labor_hours: event.target.value })}
         placeholder="0"
       />
-      {!tracksHours && pricing && <span className="block text-xs text-slate-700">Not counted in this labor model.</span>}
+      {!tracksHours && pricing && <span className="block text-xs text-slate-700">{laborMode === 'job_total' ? 'Kept for By line item. Whole job hours apply instead.' : 'Only Material and Service / Other can use these hours.'}</span>}
       {validation?.note('hours', index)}
     </WorkComposerField>
   ) : null;
   const modelSpecField = (
-    <WorkComposerField label="Model/spec">
+    <WorkComposerField label={pricing ? 'Catalog spec (document only)' : 'Model/spec'}>
       <input
         aria-label={`${inputPrefix} line item ${index + 1} model or specification`}
         className={INPUT_CLASS}
         value={line.model_spec}
         onChange={event => onChange({ model_spec: event.target.value })}
-        placeholder="Optional model, size, brand, or spec"
+        placeholder={pricing ? 'Optional size, brand or spec' : 'Optional model, size, brand, or spec'}
       />
     </WorkComposerField>
   );
@@ -288,36 +292,74 @@ export function WorkComposerLineItemRow({
     </div>
   ) : null;
 
-  if (pricing && draftLayout) return (
-    <div data-testid="draft-compact-line">
-      <div className="job-columns">
-        {descriptionField}
-        {quantityField}
-        <div className="job-unit">{unitField}</div>
-        {unitPriceField}
-        <strong>{isPlaceholder || needsCorrection ? '—' : workComposerLineIsUnpriced(line) ? 'Pending' : workComposerLineTotalLabel(line)}</strong>
-        <button type="button" className="grid min-h-11 place-items-center text-[#506789]"
-          aria-expanded={advancedDetailsOpen}
-          aria-label={`${advancedDetailsOpen ? 'Hide' : 'Show'} job line item ${index + 1} more details`}
-          onClick={() => setAdvancedDetailsOpen(!advancedDetailsOpen)}>
-          {advancedDetailsOpen ? <ChevronUp size={16}/> : <ChevronDown size={16}/>}
-        </button>
+  if (pricing && draftLayout) {
+    const equipment = equipmentDescription(line.customer_description);
+    const equipmentField = (key: 'model' | 'serial', label: string) => (
+      <WorkComposerField label={label}>
+        <input
+          aria-label={`${inputPrefix} line item ${index + 1} ${label.toLowerCase()}`}
+          className={INPUT_CLASS}
+          value={equipment[key]}
+          spellCheck={false}
+          autoCapitalize="none"
+          autoCorrect="off"
+          onChange={event => onChange({
+            customer_description: equipmentText({ ...equipment, [key]: event.target.value }),
+          })}
+        />
+      </WorkComposerField>
+    );
+    return (
+      <div data-testid="draft-compact-line">
+        <div className="job-columns">
+          {descriptionField}
+          {quantityField}
+          <div className="job-unit">{unitField}</div>
+          {unitPriceField}
+          <strong>{isPlaceholder || needsCorrection ? '—' : workComposerLineIsUnpriced(line) ? 'Pending' : workComposerLineTotalLabel(line)}</strong>
+          <button type="button" className="job-line-toggle"
+            aria-controls={detailsId}
+            aria-description={laborMode === 'line_specific' ? 'Type, labor hours, model and serial number' : 'Type, model and serial number'}
+            aria-expanded={advancedDetailsOpen}
+            aria-label={`${advancedDetailsOpen ? 'Hide' : 'Show'} job line item ${index + 1} more details`}
+            onClick={() => setAdvancedDetailsOpen(!advancedDetailsOpen)}>
+            <span>Details {advancedDetailsOpen ? <ChevronUp size={13}/> : <ChevronDown size={13}/>}</span>
+            {laborMode === 'line_specific' && <span className="font-normal">
+              {tracksHours && line.labor_hours.trim() ? line.labor_hours + ' hr' : 'Labor hrs'}
+            </span>}
+          </button>
+        </div>
+        {validation?.note('description', index)}
+        {validation?.note('quantity', index)}
+        {validation?.note('price', index)}
+        <div id={detailsId} hidden={!advancedDetailsOpen}>
+          {advancedDetailsOpen && <div className="grid gap-3 rounded-b-lg border bg-slate-50 p-3 sm:grid-cols-2">
+            {lineTypeField}
+            {laborHoursField || <p className="self-center text-sm text-slate-700">
+              {laborMode === 'job_total'
+                ? 'Whole job hours apply. Choose By line item in Labor pricing to enter hours here.'
+                : 'Choose Material or Service / Other for hours at the shared rate. Labor lines use their own price.'}
+            </p>}
+            <div className="job-unit-detail">{unitField}</div>
+            <fieldset className="col-span-full min-w-0">
+              <legend className="mb-2 text-sm font-medium">Equipment · Shown on customer documents</legend>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {equipmentField('model', 'Model')}
+                {equipmentField('serial', 'Serial number')}
+              </div>
+              {equipment.prose && <p className="mt-2 whitespace-pre-wrap text-sm text-slate-600">{equipment.prose}</p>}
+            </fieldset>
+            {showModelSpec && modelSpecField}
+            {showSupplyStatus && supplyStatusField}
+            {roomField}{locationField}{internalNotesField}
+            {sourceNote && <p className="text-xs text-blue-800">{sourceNote}</p>}
+            <div className="col-span-full flex justify-end">{actionButtons}</div>
+          </div>}
+        </div>
       </div>
-      {validation?.note('description', index)}
-      {validation?.note('quantity', index)}
-      {validation?.note('price', index)}
-      {advancedDetailsOpen && <div className="grid gap-3 rounded-b-lg border bg-slate-50 p-3 sm:grid-cols-2">
-        {lineTypeField}
-        <div className="job-unit-detail">{unitField}</div>
-        {laborHoursField}
-        {showModelSpec && modelSpecField}
-        {showSupplyStatus && supplyStatusField}
-        {roomField}{locationField}{internalNotesField}
-        {sourceNote && <p className="text-xs text-blue-800">{sourceNote}</p>}
-        <div className="col-span-full flex justify-end">{actionButtons}</div>
-      </div>}
-    </div>
-  );
+    );
+  }
+
   if (compactAdvanced) {
     return (
       <div key={line.id} className={pricing ? 'rounded-xl border border-slate-300 bg-white p-3 shadow-sm' : 'rounded-xl border border-slate-200 bg-white p-3'}>
