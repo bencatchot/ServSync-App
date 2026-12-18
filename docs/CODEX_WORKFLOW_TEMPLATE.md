@@ -274,6 +274,20 @@ The pull-request quality workflow validates that the declaration and required ev
 - A manual production deploy or promotion remains separately protected.
 - Do not apply SQL merely because related code was merged.
 
+### Choosing a protected Refresh-only Preview
+
+Use `codex/refresh-only/<topic>` for a new branch intended solely for the protected `serv-sync-app-refresh` web Preview. For example, `codex/refresh-only/line-entry` opts in. Keep an existing PR on its own branch. The protected job closeout branch `codex/servsync-job-closeout-save-20261216` has its own exact exception.
+
+The Demo and Stripe Sandbox projects each use this Vercel Ignored Build Step for Git deployments.
+
+```sh
+if [ "$VERCEL_ENV" = preview ] && [ "${VERCEL_TARGET_ENV:-preview}" = preview ]; then case "$VERCEL_GIT_COMMIT_REF" in codex/servsync-job-closeout-save-20261216|codex/refresh-only/?*) exit 0;; esac; fi; exit 1
+```
+
+Exit 0 skips the build. Exit 1 continues normal processing. Other branch names, custom environments and Production keep normal routing. Use the usual project-specific branches for work that needs a Demo or Stripe Sandbox Preview. The prefix does not grant feature access, select a backend or change any application's branch allowlist. Verify the backend and deployment protection before testing.
+
+Check the same Git SHA on all three projects. Expect Refresh to be ready and the two unrelated builds to be canceled. If an unexpected build runs, inspect the saved ignore rule and Preview target before another push. Preserve backend guards. To withdraw only this convention, remove the `|codex/refresh-only/?*` alternative on both auxiliary projects after verifying their current values.
+
 ## Backend Environment Parity And Rollout Visibility
 
 Production defines the supported ServSync backend schema. Demo should normally remain on that schema generation, with only exact fingerprinted Demo-only additions recorded in `config/backend-environment-parity.json`. Sandbox may carry exact fingerprinted experimental additions, but unapproved additions and any missing or logically changed Production-supported objects fail parity. Intentional additions never excuse drift in an object that exists in Production.
