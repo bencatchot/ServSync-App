@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import {jobView,tiles,type Point} from '../../src/features/expenses/routeView';
 import { mileageHandler } from '../../api/planned-mileage';
 
 test.use({ browserName:'webkit' });
@@ -467,14 +468,18 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     });
     let unlock=()=>{};const slow=new Promise<void>(resolve=>{unlock=resolve;});
     const requests:string[]=[];const routes:Array<Array<string|number[]>>=[];
-    const job=[-87.91,30.51],start=[-87.916,30.516];
+    const job:Point=[-87.91,30.51],start=[-87.916,30.516];
     let tileFailure=false;
+    let finishZoom=()=>{};
+    const zoomGate=new Promise<void>(done=>{finishZoom=done;});
     await page.route('**/api/planned-mileage',async r=>{
       const req=r.request();
       expect(new URL(req.url()).search).toBe('');
       const args=req.postDataJSON();
       requests.push(args.op);
-      if(args.op==='map')return r.fulfill({json:{job}});
+      if(args.op==='map')return tileFailure?r.fulfill({status:503,json:{error:'route'}}):
+        r.fulfill({json:{job,images:tiles(jobView(job)).map(()=>tile)}});
+      if(args.op==='tiles')await zoomGate;
       if(args.op==='tiles')return tileFailure?r.fulfill({status:503,json:{error:'route'}}):
         r.fulfill({json:{images:args.tiles.map(()=>tile)}});
       expect(args.op).toBe('route');
@@ -509,10 +514,30 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     const map=panel.getByRole('group',{name:'Route map'});
     const add=button(page,'Add stop');
     await expect(add).toBeEnabled();
-    expect(requests.slice(0,2)).toEqual(['map','tiles']);
+    expect(requests).toEqual(['map']);
     await map.click({position:{x:86,y:74}});
     await button(page,'Zoom in').click();
+    await expect.poll(()=>requests.length).toBe(2);
+    await expect(map.locator('image').first()).toBeVisible();
+    await expect(add).toBeDisabled();
     await map.press('ArrowRight');
+    await page.waitForTimeout(150);
+    finishZoom();
+    await expect(add).toBeEnabled();
+    await map.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+    await add.click();
+    const box=(await map.boundingBox())!;
+    const x=box.x+box.width/2,y=box.y+box.height/2;
+    await page.mouse.move(x,y);
+    const pinX=()=>map.evaluate(e=>e.querySelector('circle')!.getBoundingClientRect().x);
+    const from=await pinX();
+    const pendingCount=requests.length;
+    await page.mouse.down();
+    await page.mouse.move(x+42,y,{steps:5});
+    expect(Math.round((await pinX())-from)).toBe(42);
+    expect(requests.length).toBe(pendingCount);
+    await page.mouse.up();
+    await button(page,'Cancel pin').click();
     await expect(panel.getByRole('button',{name:/Remove stop/})).toHaveCount(0);
     await expect(add).toBeEnabled();
     await add.click();

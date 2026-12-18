@@ -1,3 +1,4 @@
+import { jobView,tiles } from '../src/features/expenses/routeView.js';
 import { locate,type GeoRead } from './plannedMileage.js';
 
 // Browser and GeoJSON use longitude first. Geoapify's default waypoint format is latitude first.
@@ -10,8 +11,8 @@ const point=(p:unknown):p is Point=>Array.isArray(p)&&p.length===2&&
 export function mapRequest({op,z,tiles,base,stops}:Record<string,unknown>):MapRequest|null{
   if(op==='map')return {op};
   if(op==='tiles'&&typeof z==='number'&&Number.isInteger(z)&&z>=8&&z<=18&&
-    Array.isArray(tiles)&&tiles.length>0&&tiles.length<=9&&tiles.every(p=>Array.isArray(p)&&p.length===2&&
-      p.every((n,i)=>Number.isInteger(n)&&n>=0&&n<2**z&&Math.abs(n-tiles[0][i])<=2))&&
+    Array.isArray(tiles)&&tiles.length>0&&tiles.length<=(z===8?9:4)&&tiles.every(p=>Array.isArray(p)&&p.length===2&&
+      p.every((n,i)=>Number.isInteger(n)&&n>=0&&n<2**Math.max(8,z-1)&&Math.abs(n-tiles[0][i])<=(z===8?2:1)))&&
     new Set(tiles.map(String)).size===tiles.length)return {op,z,tiles};
   if(op==='route'&&typeof base==='string'&&base.trim().length>=5&&base.length<=240&&!/\p{Cc}/u.test(base)
     &&Array.isArray(stops)&&stops.length<=5&&stops.filter(s=>s==='job').length===1&&stops.every(s=>s==='job'||point(s)))
@@ -36,22 +37,27 @@ async function resolve(value:string,read:GeoRead,signal:AbortSignal){
   if(!point(coords))throw Error('location');
   return coords;
 }
+async function tileBatch(z:number,cells:Point[],read:GeoRead,signal:AbortSignal){
+  const level=z===8?8:z-1;
+  const suffix=z===8?'.png':'@2x.png';
+  return Promise.all(cells.map(async([x,y])=>{
+    const png=await read('/v1/tile/osm-bright/'+level+'/'+x+'/'+y+suffix,{},signal);
+    if(typeof png!=='string'||!png.startsWith('iVBORw0KGgo')||png.length>(z===8?320000:640000))throw Error('tile');
+    return png;
+  }));
+}
 export async function mapResult(input:MapRequest,saved:{site:string;company:string},read:GeoRead,signal:AbortSignal){
   if(!reserve(saved.company,input.op==='tiles'?input.tiles.length:0))return null;
-  if(input.op==='tiles'){
-    const images:string[]=[];
-    for(const [x,y] of input.tiles){
-      if(images.length)await new Promise(done=>setTimeout(done,220));
-      signal.throwIfAborted();
-      const png=await read('/v1/tile/osm-bright/'+input.z+'/'+x+'/'+y+'.png',{},signal);
-      if(typeof png!=='string'||!png.startsWith('iVBORw0KGgo')||png.length>320000)throw Error('tile');
-      images.push(png);
-    }
-    return {images};
+  if(input.op==='tiles')return {images:await tileBatch(input.z,input.tiles,read,signal)};
+  if(input.op==='map'){
+    const job=await resolve(saved.site,read,signal);
+    // One authorized request for the service pin and its exact opening viewport.
+    const view=jobView(job);
+    const cells=tiles(view).map<Point>(t=>[t.i,t.j]);
+    if(!reserve(saved.company,cells.length))return null;
+    return {job,images:await tileBatch(view.zoom,cells,read,signal)};
   }
-  const job=await resolve(saved.site,read,signal);
-  if(input.op==='map')return {job};
-  const start=await resolve(input.base,read,signal);
+  const [job,start]=await Promise.all([resolve(saved.site,read,signal),resolve(input.base,read,signal)]);
   const order=[start,...input.stops.map(s=>s==='job'?job:s),start];
   const waypoints=order.map(([lon,lat])=>lat+','+lon).join('|');
   const data=obj(await read('/v1/routing',{waypoints,mode:'drive',units:'metric',format:'geojson'},signal));

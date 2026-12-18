@@ -28,13 +28,18 @@ export function frame(points:Point[]):View{
   if(zoom<8)throw Error('Route too wide for local map');
   return {zoom,center};
 }
+// Same world pixels at every zoom. A high-density parent tile covers four
+// regular cells. Keep the original lower bound on provider zoom.
+export const jobView=(center:Point):View=>({center,zoom:14});
 export function tiles(view:View){
+  const size=view.zoom>8?512:256;
+  const count=scale(view.zoom)/size;
   const [x,y]=world(view.center,view.zoom),left=x-width/2,top=y-height/2;
   const list=[];
-  for(let i=Math.floor(left/256);i*256<left+width;i++){
-    for(let j=Math.floor(top/256);j*256<top+height;j++){
-      if(i>=0&&j>=0&&i<2**view.zoom&&j<2**view.zoom)list.push({
-        id:[view.zoom,i,j].join('/'),i,j,x:i*256-left,y:j*256-top,
+  for(let i=Math.floor(left/size);i*size<left+width;i++){
+    for(let j=Math.floor(top/size);j*size<top+height;j++){
+      if(i>=0&&j>=0&&i<count&&j<count)list.push({
+        id:[view.zoom,i,j].join('/'),i,j,size,x:i*size-left,y:j*size-top,
       });
     }
   }

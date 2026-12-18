@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { frame,height,offset,screen,tiles,validPoint,width,type Point,type View } from './routeView';
+import { frame,height,jobView,offset,screen,tiles,validPoint,width,type Point,type View } from './routeView';
 import { blankTravel,mileageRate,type TravelInput } from './plannedTravel';
 import {cash} from './jobCloseout';
 
@@ -32,6 +32,7 @@ export function RouteMap({open,toggle,...props}:Props&{open:boolean;toggle:(open
 function Planner({client,draft,customer,property,address,base,input,change}:Props){
   const [job,setJob]=useState<Point>();
   const [view,setView]=useState<View>();
+  const [backdrop,setBackdrop]=useState<View>();
   const [images,setImages]=useState<Record<string,string>>({});
   const [stops,setStops]=useState<Stop[]>(['job']);
   const [armed,setArmed]=useState(false);
@@ -42,7 +43,10 @@ function Planner({client,draft,customer,property,address,base,input,change}:Prop
   const [applied,setApplied]=useState('');
   const pending=useRef<AbortController>();
   const allowance=useRef(48);
-  const drag=useRef<Point>();
+  const drag=useRef<{x:number;y:number;scale:number;moved:boolean}>();
+  const layer=useRef<SVGGElement>(null);
+  const inFlight=useRef(new Map<string,AbortController>());
+  const latest=useRef<View>();
   const request=useCallback(async(extra:object,signal:AbortSignal)=>{
     const {data,error}=await client.auth.getSession();
     if(error||!data.session)throw Error();
@@ -54,33 +58,53 @@ function Planner({client,draft,customer,property,address,base,input,change}:Prop
     if(!response.ok)throw Error();
     return response.json();
   },[address,client,customer,draft,property]);
+  function receive(cells:ReturnType<typeof tiles>,values:unknown){
+    if(!Array.isArray(values)||values.length!==cells.length||
+      !values.every(v=>typeof v==='string'&&v.startsWith('iVBORw0KGgo')))throw Error();
+    setImages(old=>({...old,...Object.fromEntries(cells.map((t,i)=>[t.id,values[i]]))}));
+  }
   useEffect(()=>{
     const controller=new AbortController();
-    void request({op:'map'},controller.signal).then(({job})=>{
+    const batches=inFlight.current;
+    void request({op:'map'},controller.signal).then(({job,images})=>{
       if(controller.signal.aborted)return;
       if(!validPoint(job))throw Error();
-      setJob(job);setView({center:job,zoom:14});
-    }).catch(()=>{if(!controller.signal.aborted)setMapError('Service address could not be placed. '+fallback);});
-    return ()=>controller.abort();
+      const initial=jobView(job);
+      const cells=tiles(initial);
+      receive(cells,images);
+      allowance.current-=cells.length;
+      setJob(job);setView(initial);
+    }).catch(()=>{if(!controller.signal.aborted)setMapError('Map images unavailable. Check the service address. '+fallback);});
+    return ()=>{
+      controller.abort();
+      for(const active of batches.values())active.abort();
+      batches.clear();
+    };
   },[request]);
+  useLayoutEffect(()=>{latest.current=view;setMapError('');},[view]);
   useEffect(()=>{
     if(!view)return;
-    const missing=tiles(view).filter(t=>!images[t.id]);
-    setMapError('');
-    if(!missing.length)return;
-    const controller=new AbortController();
+    // Coalesce quick gestures, but let an already requested cell finish once.
+    // Completed cells are usable only at their own exact XYZ in this open map.
     const timer=setTimeout(async()=>{
+      const batches=inFlight.current;
+      const missing=tiles(view).filter(t=>!images[t.id]&&!batches.has(t.id));
+      if(!missing.length)return;
       if(missing.length>allowance.current){setMapError('Map view limit reached. '+fallback);return;}
       allowance.current-=missing.length;
+      const controller=new AbortController();
+      for(const t of missing)batches.set(t.id,controller);
       try{
         const batch=await request({op:'tiles',z:view.zoom,tiles:missing.map(t=>[t.i,t.j])},controller.signal);
-        if(controller.signal.aborted)return;
-        if(!Array.isArray(batch.images)||batch.images.length!==missing.length||
-          !batch.images.every((v:unknown)=>typeof v==='string'&&v.startsWith('iVBORw0KGgo')))throw Error();
-        setImages(old=>({...old,...Object.fromEntries(missing.map((t,i)=>[t.id,batch.images[i]]))}));
-      }catch{if(!controller.signal.aborted)setMapError('Map images unavailable. '+fallback);}
-    },320);
-    return ()=>{controller.abort();clearTimeout(timer);};
+        if(!controller.signal.aborted)receive(missing,batch.images);
+      }catch{
+        if(!controller.signal.aborted&&latest.current&&tiles(latest.current).some(t=>batches.get(t.id)===controller))
+          setMapError('Map images unavailable. '+fallback);
+      }finally{
+        for(const t of missing)if(batches.get(t.id)===controller)batches.delete(t.id);
+      }
+    },90);
+    return ()=>clearTimeout(timer);
   },[view,images,request]);
   const reset=useCallback(()=>{
     pending.current?.abort();setBusy(false);setResult(undefined);setWarning('');
@@ -94,22 +118,40 @@ function Planner({client,draft,customer,property,address,base,input,change}:Prop
     [next[i],next[i+by]]=[next[i+by],next[i]];
     update(next);
   }
+  const ready=view && tiles(view).every(t=>images[t.id]);
+  function navigate(next:View){
+    if(ready)setBackdrop(view);
+    setView(next);
+  }
   function pan(dx:number,dy:number){
     if(!view)return;
     const center=offset(view,dx,dy);
-    if(validPoint(center))setView({...view,center});
+    if(validPoint(center))navigate({...view,center});
   }
-  const ready=view && tiles(view).every(t=>images[t.id]);
   function drop(p:Point){
     if(ready && armed && stops.length<5 && validPoint(p))update([...stops,p]);
   }
+  function cancelDrag(){
+    drag.current=undefined;
+    layer.current?.removeAttribute('transform');
+  }
+  function moveMap(e:PointerEvent<SVGSVGElement>){
+    const gesture=drag.current;
+    if(!gesture||!e.isPrimary)return;
+    const dx=e.clientX-gesture.x,dy=e.clientY-gesture.y;
+    if(!gesture.moved&&Math.hypot(dx,dy)<=5)return;
+    gesture.moved=true;
+    // Translate the existing raster, road and pins together. No React render
+    // or map request on pointermove, including while waiting on another zoom.
+    layer.current?.setAttribute('transform','translate('+dx*gesture.scale+' '+dy*gesture.scale+')');
+  }
   function finish(e:PointerEvent<SVGSVGElement>){
     if(!view||!drag.current)return;
-    const [x,y]=drag.current;
-    drag.current=undefined;
+    const {x,y,moved}=drag.current;
+    cancelDrag();
     const rect=e.currentTarget.getBoundingClientRect();
     const dx=e.clientX-x,dy=e.clientY-y;
-    if(Math.hypot(dx,dy)>5){pan(-dx*width/rect.width,-dy*height/rect.height);return;}
+    if(moved||Math.hypot(dx,dy)>5){pan(-dx*width/rect.width,-dy*height/rect.height);return;}
     drop(offset(view,(e.clientX-rect.left)*width/rect.width-width/2,(e.clientY-rect.top)*height/rect.height-height/2));
   }
   async function calculate(){
@@ -123,34 +165,44 @@ function Planner({client,draft,customer,property,address,base,input,change}:Prop
       if(!validPoint(route.job)||String(route.job)!==String(job)||!validPoint(route.start)||!Number.isSafeInteger(route.miles)||
         route.miles<=0||route.miles>99999999||!Array.isArray(route.lines)||route.lines.length!==stops.length+1||
         !route.lines.every((l:unknown)=>Array.isArray(l)&&l.length>=2&&l.every(validPoint)))throw Error();
-      setView(frame([job,route.start,...stops.filter(validPoint),...route.lines.flat()]));
+      navigate(frame([job,route.start,...stops.filter(validPoint),...route.lines.flat()]));
       setResult(route);
     }catch{if(!op.signal.aborted)setWarning('Driving route unavailable. '+fallback);}
     finally{if(!op.signal.aborted)setBusy(false);}
+  }
+  const old=view&&!ready&&backdrop&&backdrop.zoom!==view.zoom?backdrop:undefined;
+  const [cx,cy]=old&&view?screen(old.center,view):[0,0];
+  const factor=old&&view?2**(view.zoom-old.zoom):1;
+  function raster(at:View){
+    return tiles(at).map(t=>images[t.id]&&<image key={t.id} href={'data:image/png;base64,'+images[t.id]}
+      x={t.x} y={t.y} width={t.size} height={t.size}/>);
   }
   const rate=mileageRate(input.rate);
   const hasMiles=input.mode==='total'?!!input.total:!!input.round||input.store!=='none'||input.visits!=='1';
   return <div className="space-y-2">
     <p className="text-xs">One round trip from the base and back. Add up to four stops. Use By trip below for repeated visits or separate store runs.</p>
+    {!view&&!mapError&&<p role="status">Opening map…</p>}
     {view&&job&&<>
       <div className="flex items-center justify-between gap-1">
         <button type="button" className={btn} aria-pressed={armed} disabled={!ready||stops.length===5} onClick={()=>setArmed(!armed)}>{armed?'Cancel pin':'Add stop'}</button>
-        <button type="button" className={btn} onClick={()=>setView({center:job,zoom:14})}>Jobsite</button>
+        <button type="button" className={btn} onClick={()=>navigate(jobView(job))}>Jobsite</button>
         {[-1,1].map(n=><button type="button" key={n} aria-label={n===1?'Zoom in':'Zoom out'} className={btn}
-          disabled={view.zoom+n>18||view.zoom+n<8} onClick={()=>setView({...view,zoom:view.zoom+n})}>{n===1?'+':'−'}</button>)}
+          disabled={view.zoom+n>18||view.zoom+n<8} onClick={()=>navigate({...view,zoom:view.zoom+n})}>{n===1?'+':'−'}</button>)}
       </div>
       <p className="text-xs" role="status">{!ready&&!mapError?'Loading map…':armed?'Tap a spot or press Enter to pin the center.':'Drag or use arrow keys to pan. Choose Add stop to place a pin.'}</p>
       <svg role="group" tabIndex={0} aria-label="Route map" viewBox={'0 0 '+width+' '+height}
         className="block w-full touch-none select-none rounded-lg bg-slate-200 focus:ring-2 focus:ring-blue-700"
-        onPointerDown={e=>{if(!e.isPrimary||e.button!==0){drag.current=undefined;return;}
-          e.currentTarget.setPointerCapture(e.pointerId);drag.current=[e.clientX,e.clientY];}}
-        onPointerUp={finish} onPointerCancel={()=>{drag.current=undefined;}}
+        onPointerDown={e=>{if(!e.isPrimary||e.button!==0){cancelDrag();return;}
+          e.currentTarget.setPointerCapture(e.pointerId);drag.current={x:e.clientX,y:e.clientY,moved:false,scale:width/e.currentTarget.getBoundingClientRect().width};}}
+        onPointerMove={moveMap} onPointerUp={finish} onPointerCancel={cancelDrag} onLostPointerCapture={cancelDrag}
         onKeyDown={e=>{
           if(e.key==='Enter'&&armed){e.preventDefault();drop(view.center);return;}
           const by:Record<string,Point>={ArrowUp:[0,-72],ArrowDown:[0,72],ArrowLeft:[-72,0],ArrowRight:[72,0]};
           if(by[e.key]){e.preventDefault();pan(...by[e.key]);}
         }}>
-        {tiles(view).map(t=>images[t.id]&&<image key={t.id} href={'data:image/png;base64,'+images[t.id]} x={t.x} y={t.y} width={256} height={256}/>)}
+        <g ref={layer}>
+        {old&&<g aria-hidden="true" transform={'translate('+cx+' '+cy+') scale('+factor+') translate('+(-width/2)+' '+(-height/2)+')'}>{raster(old)}</g>}
+        {raster(view)}
         {result?.lines.map((line,i)=><polyline key={i} points={line.map(p=>screen(p,view).join(',')).join(' ')}
           stroke="#1553ce" strokeWidth="5" strokeLinejoin="round" fill="none"/>)}
         {[...stops,...(result?[result.start]:[])].map((stop,i)=>{
@@ -160,6 +212,7 @@ function Planner({client,draft,customer,property,address,base,input,change}:Prop
             <text fill="white" fontSize="17" fontWeight="bold" textAnchor="middle" y="6">{i===stops.length?'B':i+1}</text>
           </g>;
         })}
+        </g>
         {armed&&<path d="M200 150h20M210 140v20" stroke="#d12817" strokeWidth={3}/>}
       </svg>
     </>}

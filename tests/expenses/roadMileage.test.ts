@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { mileageHandler } from '../../api/planned-mileage';
-import { roadEstimate,type GeoRead } from '../../server/plannedMileage';
+import { paceProvider,roadEstimate,type GeoRead } from '../../server/plannedMileage';
 import { plannedTravel,blankTravel } from '../../src/features/expenses/plannedTravel';
 
 const here='https://fictional.invalid';
@@ -118,7 +118,7 @@ test('ambiguous, incomplete or failed routes cannot be substituted with zero or 
   assert.equal(res.status,503);assert.deepEqual(await res.json(),{error:'route'});
 });
 
-import {frame,offset,screen,tiles,type Point} from '../../src/features/expenses/routeView';
+import {jobView,frame,offset,screen,tiles,type Point} from '../../src/features/expenses/routeView';
 test('map rechecks owner, sharing and exact property before any provider read',async()=>{
   for(const setup of [mock('office'),mock('homeowner'),mock('owner',true,false)]){
     for(const data of [{op:'map'},{op:'tiles',z:10,tiles:[[3,1]]},{op:'route',stops:['job']}]){
@@ -138,7 +138,7 @@ test('map rechecks owner, sharing and exact property before any provider read',a
 test('fixed XYZ tiles. Bounded fetches, no custom upstream or arbitrary paths',async()=>{
   const {rpc}=mock();let total=0;
   const handle=mileageHandler(env,rpc,async(path,params)=>{
-    assert.match(path,/^\/v1\/tile\/osm-bright\/14\/420[0-2]\/650[0-2]\.png$/);
+    assert.match(path,/^\/v1\/tile\/osm-bright\/13\/420[0-2]\/650[0-2]@2x\.png$/);
     assert.deepEqual(params,{});total++;return 'iVBORw0KGgo';
   });
   const payload={...input,op:'tiles',z:14,tiles:[[4200,6500]],url:'https://example.invalid'};
@@ -171,4 +171,45 @@ test('Geoapify lat,lon request and longitude-first leg geometry, all bends and p
     assert.ok(Math.abs(p[0]-lon)<1e-8&&Math.abs(p[1]-lat)<1e-8);
   }
   assert.ok(tiles(bounds).length<=9);
+});
+
+test('initial viewport is one job-scoped read with bounded concurrent tiles and no location URL',async()=>{
+  const {rpc}=mock();
+  let count=0,peak=0,pending=0;
+  const center:Point=[-87.86,30.51];
+  const initial=tiles(jobView(center));
+  assert.ok(initial.length>1&&initial.length<=4);
+  const handle=mileageHandler(env,rpc,async path=>{
+    count++;
+    if(path==='/v1/geocode/search')return {results:[{result_type:'building',rank:{confidence:1},lon:center[0],lat:center[1]}]};
+    assert.match(path,/^\/v1\/tile\/osm-bright\/13\/\d+\/\d+@2x\.png$/);
+    peak=Math.max(peak,++pending);
+    await new Promise(done=>setTimeout(done,10));
+    pending--;
+    return 'iVBORw0KGgo';
+  });
+  const res=await handle(request({...input,...{op:'map'}}));
+  assert.equal(res.status,200);
+  assert.match(res.headers.get('Cache-Control')!,/no-store/);
+  assert.deepEqual(await res.json(),{job:center,images:initial.map(()=>'iVBORw0KGgo')});
+  assert.equal(peak,initial.length);
+  assert.equal(count,initial.length+1);
+  for(let zoom=8;zoom<=18;zoom++){
+    const cells=tiles({center,zoom});
+    assert.ok(cells.length<=(zoom===8?9:4));
+    assert.ok(cells.some(t=>t.x<=0&&t.y<=0&&t.x+t.size>0&&t.y+t.size>0));
+    assert.ok(cells.some(t=>t.x<=420&&t.y<=300&&t.x+t.size>=420&&t.y+t.size>=300));
+  }
+});
+test('map and routing reads share a five-start rolling budget and discard cancelled queue entries',async()=>{
+  const starts:number[]=[];
+  const read=paceProvider(async()=>{starts.push(performance.now());return {};});
+  const stop=new AbortController(),open=new AbortController();
+  const values=Array.from({length:7},(_,i)=>read('tile',{},i===5?stop.signal:open.signal));
+  stop.abort();
+  assert.equal(starts.length,5);
+  const results=await Promise.allSettled(values);
+  assert.equal(results[5].status,'rejected');
+  assert.equal(starts.length,6);
+  assert.ok(starts[5]-starts[0]>=1000);
 });

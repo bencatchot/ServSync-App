@@ -3,12 +3,34 @@ import { get } from 'node:https';
 // No shared geocoder, request tracing or URL logging. The provider's GET
 // parameters contain both private locations and the server credential.
 export type GeoRead = (path:string, params:Record<string,string>, signal:AbortSignal)=>Promise<unknown>;
+// Shared by map tiles, geocoding and directions in this warm instance.
+// Count starts in a rolling second, without retaining request details.
+export function paceProvider(read:GeoRead):GeoRead {
+  const times:number[]=[];
+  return async(path,params,signal)=>{
+    for(;;){
+      signal.throwIfAborted();
+      const now=performance.now();
+      while(times.length && now-times[0]>=1050)times.shift();
+      if(times.length<5){
+        times.push(now);
+        return read(path,params,signal);
+      }
+      await new Promise(done=>setTimeout(done,Math.ceil(1050-(now-times[0]))));
+    }
+  };
+}
+const paced=paceProvider(rawRead);
 export function geoReader(key:string):GeoRead {
-  return (path,params,signal)=>new Promise((resolve,reject)=>{
+  return (path,params,signal)=>paced(path,{...params,apiKey:key},signal);
+}
+function rawRead(path:string,params:Record<string,string>,signal:AbortSignal):Promise<unknown> {
+  return new Promise((resolve,reject)=>{
     const fail=()=>reject(new Error('Route unavailable'));
-    const tile=/^\/v1\/tile\/osm-bright\/\d{1,2}\/\d{1,6}\/\d{1,6}\.png$/.test(path);
+    const tile=/^\/v1\/tile\/osm-bright\/\d{1,2}\/\d{1,6}\/\d{1,6}(?:@2x)?\.png$/.test(path);
+    const side=path.endsWith('@2x.png')?512:256;
     if(!tile && path!=='/v1/geocode/search' && path!=='/v1/routing')return fail();
-    const query=new URLSearchParams({...params,apiKey:key});
+    const query=new URLSearchParams(params);
     const req=get({hostname:tile?'maps.geoapify.com':'api.geoapify.com',path:path+'?'+query,signal},res=>{
       res.on('error',fail);
       if (res.statusCode!==200 || (tile && res.headers['content-type']?.split(';')[0]!=='image/png')) {res.destroy();fail();return;}
@@ -16,14 +38,14 @@ export function geoReader(key:string):GeoRead {
       let size=0;
       res.on('data',(part:Buffer)=>{
         size+=part.length;
-        if (size>(tile?240_000:2_000_000)) {res.destroy();fail();return;}
+        if (size>(tile?(side===512?480_000:240_000):2_000_000)) {res.destroy();fail();return;}
         chunks.push(part);
       });
       res.on('end',()=>{
         const bytes=Buffer.concat(chunks);
         if(tile){
           if(bytes.length<24||bytes.subarray(0,8).toString('hex')!=='89504e470d0a1a0a'||
-            bytes.readUInt32BE(16)!==256||bytes.readUInt32BE(20)!==256)return fail();
+            bytes.readUInt32BE(16)!==side||bytes.readUInt32BE(20)!==side)return fail();
           resolve(bytes.toString('base64'));return;
         }
         try {resolve(JSON.parse(bytes.toString('utf8')));}
