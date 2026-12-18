@@ -424,7 +424,31 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     await expand();
     await expect(panel).toContainText('Working price less recorded costs$280.00');
     await expect(panel).toContainText(persistent?'Projected margin before tax$215.00':'Price less planned costs$230.00');
-    if(persistent) await expect(panel.getByLabel('Extra miles per visit')).toHaveValue('6');
+    if(persistent) {
+      const assertTravel=async()=>{
+        await expect(panel.getByLabel('Extra miles per visit')).toHaveValue('6');
+        await expect(panel).toContainText('Total planned costs$85.00');
+        await expect(panel).toContainText('Projected margin before tax$215.00');
+        await expect(panel).toContainText('Working price less recorded costs$280.00');
+        await expect(panel).toContainText('No invoice issued');
+      };
+      const revisit=async()=>{
+        await button(page,'Back to Work').click();
+        await page.getByRole('button',{name:/Fictional valve service/}).click();
+        await expand();
+        await assertTravel();
+      };
+      await assertTravel();
+      await button(page,'Close job').click();
+      await expect(page.getByRole('dialog')).toContainText('Working price less recorded costs$280.00');
+      await button(page,'Confirm close').click();
+      await expect(button(page,'Reopen job')).toBeVisible();
+      await revisit();
+      page.once('dialog',dialog=>dialog.accept());
+      await button(page,'Reopen job').click();
+      await expect(button(page,'Close job')).toBeEnabled();
+      await revisit();
+    }
     else await expect(panel.getByLabel('Total miles for this job')).toHaveValue('');
     expect((await calls(page)).some(name=>/invoice|send|payment/.test(name))).toBe(false);
   });
