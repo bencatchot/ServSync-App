@@ -23,7 +23,17 @@ test('missing, invalid and zero inputs stay distinct',()=>{
   assert.equal(plannedTravel(blankTravel,7000,30000).trip,null);
   assert.equal(plannedTravel(blankTravel,7000,30000).margin,23000);
   assert.equal(plannedTravel(total,null,30000).trip,1500);
-  assert.equal(plannedTravel(total,null,30000).margin,null);
+  assert.equal(plannedTravel(total,null,30000).margin,28500);
+  assert.equal(plannedTravel(total,null,30000).mileageOnly,true);
+  assert.equal(plannedTravel(total,null,30000).total,1500);
+  assert.equal(plannedTravel(total,0,30000).mileageOnly,false);
+  assert.equal(plannedTravel(total,'incomplete',30000).margin,null);
+  assert.equal(plannedTravel(blankTravel,null,30000).margin,null);
+  assert.equal(plannedTravel(total,null,null).margin,null);
+  assert.equal(plannedTravel({...total,rate:''},null,30000).margin,null);
+  assert.equal(plannedTravel({...total,rate:'0'},null,30000).margin,30000);
+  assert.equal(plannedTravel({...total,total:'26.86'},null,30000).margin,28657);
+  assert.equal(plannedTravel(trips,null,1000).margin,-500);
   assert.equal(plannedTravel(total,7000,null).margin,null);
   assert.equal(plannedTravel({...total,total:'0'},0,0).trip,0);
   assert.equal(plannedTravel({...total,rate:'0'},0,0).trip,0);

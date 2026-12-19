@@ -105,10 +105,12 @@ export function JobCloseoutPreview({ row, recordedCosts, client, scope, setBusy,
   const routeInput:typeof travel={...blankTravel,total:distance===null?'':String(distance/100),
     rate:routeRate??displayed.rate};
   const candidate=routing?routeInput:travel;
-  const preview=plannedTravel(candidate,result.planned,facts.quote);
-  const temporary = !persistent && preview.entered;
   const costs=plan.kind==='plan'?plan.costs:null;
   const blank=!materials && !hours && !rate;
+  const plannedBase=ready && (valid || (blank && !costs)) ? result.planned : 'incomplete';
+  const preview=plannedTravel(ready ? candidate : blankTravel,plannedBase,facts.quote);
+  const temporary = !persistent && preview.entered;
+  const mileageNote='Mileage only. Materials and labor not entered.';
   const onlyMiles=persistent && plan.travelOnly && blank && !costs && !!(preview.travel || plan.travel);
   const routeReady=!routing || (distance!==null && !!preview.travel && !!row.routeProperty);
   const needsCosts=routing && routeReady && !valid && !onlyMiles;
@@ -191,6 +193,7 @@ export function JobCloseoutPreview({ row, recordedCosts, client, scope, setBusy,
       <div aria-live="polite" className="flex flex-wrap items-baseline justify-between gap-x-2 font-bold">
         <h4>Projected profit</h4><span className="text-2xl tabular-nums">{cash(preview.margin)}</span>
       </div>
+      {!home && preview.mileageOnly && <p className="mt-1 text-xs">{mileageNote}</p>}
       {home && <>
         <dl className="mt-2 space-y-1 border-t border-blue-200 pt-2 text-sm tabular-nums">
           <div className="flex justify-between gap-2"><dt>{facts.basis} before tax</dt><dd>{cash(facts.quote)}</dd></div>
@@ -199,7 +202,8 @@ export function JobCloseoutPreview({ row, recordedCosts, client, scope, setBusy,
         </dl>
         <p className="mt-2 text-xs">{facts.quote===null?'Add a full price to calculate projected profit.':
           preview.issue?'Check the mileage entries to finish the projection.':
-          preview.margin===null?'Enter labor and materials to see projected profit.':
+          preview.mileageOnly?mileageNote:
+          preview.margin===null?'Enter mileage or complete labor and materials to see projected profit.':
           preview.entered?'Based on planned costs only.':'Travel is excluded until entered.'}</p>
       </>}
     </div>
@@ -289,14 +293,15 @@ export function JobCloseoutPreview({ row, recordedCosts, client, scope, setBusy,
       </div>
       {!suppliers && (!home || changed || feedback || conflict) && <>
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-100 p-3 text-sm font-semibold">
-          <span>Total planned costs</span><span>{cash(preview.total)}</span>
+          <span>{preview.mileageOnly?'Planned mileage cost':'Total planned costs'}</span><span>{cash(preview.total)}</span>
         </div>
         {routing && <>
-          <p className="flex justify-between gap-2 font-semibold text-blue-950"><span>Projected profit before tax</span>{cash(preview.margin)}</p>
+          <p aria-live="polite" className="flex justify-between gap-2 font-semibold text-blue-950"><span>Projected profit before tax</span>{cash(preview.margin)}</p>
+          {preview.mileageOnly && <p className={hint}>{mileageNote}</p>}
           <p className={hint}>Save replaces this job’s mileage, including extra visits. Back keeps your previous miles. Pins and addresses stay out of the job plan.</p>
           {needsCosts && <p className="rounded-lg bg-amber-50 p-2 text-sm text-amber-950">Your route is ready. This plan also needs materials, labor hours and hourly cost to save. Your miles will carry over.</p>}
         </>}
-        {!needsCosts && (onlyMiles ? <p className={hint}>Mileage can be saved separately. Profit stays unknown until you enter labor and materials.</p> : preview.entered && !valid && <p className={hint}>{!materials && !hours && !rate
+        {!needsCosts && (onlyMiles ? <p className={hint}>Mileage can be saved separately.</p> : preview.entered && !valid && <p className={hint}>{!materials && !hours && !rate
           ? 'Materials and labor not entered.' : 'Complete the materials and labor fields.'} All three cost fields are required to save this plan. Enter 0 only for known zero costs.</p>)}
         {facts.quote===null && <p className={hint}>A fully priced scope or estimate is needed to project profit.</p>}
         {!mileage && preview.issue && <p role="status" className="text-sm text-amber-900">Check mileage before saving. {preview.issue}</p>}

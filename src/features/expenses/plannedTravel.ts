@@ -40,7 +40,7 @@ export function mileageRate(rate:string) {
   return match ? Number(match[1])*1000+Number((match[2]??'').padEnd(3,'0')) : null;
 }
 
-export function plannedTravel(input:TravelInput,base:number|null,price:number|null) {
+export function plannedTravel(input:TravelInput,base:number|null|'incomplete',price:number|null) {
   const {mode,rate,store}=input;
   const trips=mode==='trips';
   const miles=hundredths((trips?input.round:input.total).trim().replace(/^\./,'0.'));
@@ -55,7 +55,10 @@ export function plannedTravel(input:TravelInput,base:number|null,price:number|nu
     (store==='detour' && stops>visits) ? null : miles*visits+storeMiles*stops) : miles;
   // Round once after all visits. Distances are hundredths of a mile, rates thousandths of a dollar.
   const trip=travel && distance!==null ? Math.round(distance*travel.rateMills/1000) : null;
-  const total=base===null || (entered && trip===null) ? null : base+(trip??0);
+  // null means no labor/material estimates. Never ignore a partially edited plan.
+  const mileageOnly=base===null && trip!==null;
+  const total=base==='incomplete' || (entered && trip===null) ? null :
+    base===null ? trip : base+(trip??0);
   const issue=!entered||travel ? '' :
     miles===null ? 'Enter miles with up to two decimal places.' :
     trips && !visits ? 'Enter 1–999 visits.' :
@@ -63,5 +66,5 @@ export function plannedTravel(input:TravelInput,base:number|null,price:number|nu
     trips && store==='detour' && stops>visits ? 'Detours cannot exceed visits. Combine extra stops on the same visit.' :
     distance!==null && distance>99999999 ? 'Total miles cannot exceed 999,999.99.' :
     'Enter your cost per mile from $0 to $999.999.';
-  return {entered,travel,distance,trip,total,issue,margin:total===null || price===null ? null : price-total};
+  return {entered,travel,distance,trip,total,mileageOnly,issue,margin:total===null || price===null ? null : price-total};
 }
