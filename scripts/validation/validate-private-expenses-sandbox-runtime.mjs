@@ -1,0 +1,72 @@
+import {createClient} from '@supabase/supabase-js';
+import {readFileSync,writeFileSync} from 'node:fs';
+import {randomUUID} from 'node:crypto';
+import assert from 'node:assert/strict';
+// Explicit opt-in; only fresh, fictional Phase 1 fixtures in the named Sandbox.
+assert.ok(process.argv.includes('--execute-sandbox'), 'Use --execute-sandbox only for authorized fictional tests.');
+const root=process.env.EXPENSE_SANDBOX_FIXTURE_DIR;
+assert.ok(root?.endsWith('/'), 'EXPENSE_SANDBOX_FIXTURE_DIR must name the restricted fixture directory with trailing slash.');
+const keys=JSON.parse(readFileSync(root+'sandbox-keys.json'));
+const f=JSON.parse(readFileSync(root+'fixtures.json'));
+assert.match(f.marker,/^expense-phase1-[0-9a-f-]{36}$/);
+for(const a of Object.values(f.actors)) assert.ok(a.email.startsWith(f.marker+'-') && a.email.endsWith('@example.invalid'));
+const make=k=>createClient('https://zpzdkoaubyjtsomccxya.supabase.co',k,{auth:{persistSession:false,autoRefreshToken:false}});
+const anon=keys.find(k=>k.name==='anon').api_key;
+const service=make(keys.find(k=>k.name==='service_role').api_key);
+const clients={};const results=[];
+for(const [name,a] of Object.entries(f.actors)){const c=make(anon);const s=await c.auth.signInWithPassword({email:a.email,password:a.password});assert.equal(s.error,null,`${name} sign-in`);clients[name]=c;}
+const check=(v,label)=>{assert.ok(v,label);results.push(label);};
+async function ok(who,rpc,args){const r=await clients[who].rpc(rpc,args);assert.equal(r.error,null,`${who} ${rpc}: ${r.error?.message}`);return r.data;}
+const scope={p_kind:'job',p_id:f.job};const estimate={p_kind:'estimate',p_id:f.estimate};
+const view=(who,args=scope)=>ok(who,'servsync_job_expense_view',args);
+const photo='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/xp8AAAAASUVORK5CYII=';
+const input={...estimate,p_request_id:randomUUID(),p_amount_cents:2495,p_purchase_date:'2026-12-11',p_category:'Materials',p_vendor:'Fictional runtime '+randomUUID(),p_media_type:'image/png',p_photo_base64:photo};
+for(const who of ['owner','admin','office'])check((await view(who)).kind==='manage',who+' manager view');
+for(const who of ['unassigned','other','homeowner','platform']){
+ check(JSON.stringify(await view(who))==='{"kind":"unavailable"}',who+' denied private view');
+ check(Boolean((await clients[who].rpc('servsync_job_expense_submit',{...input,...scope})).error),who+' denied submit');
+}
+const before=(await view('owner')).costs_cents;
+await ok('owner','servsync_job_expense_submit',input);
+await Promise.all([ok('owner','servsync_job_expense_submit',{...input,...scope}),ok('owner','servsync_job_expense_submit',{...input,...scope})]);
+let v=await view('office');check(v.costs_cents===before+2495,'concurrent retry across estimate/job contributes exactly once');
+check(JSON.stringify(v)===JSON.stringify(await view('office',estimate)),'linked views share one ledger');
+const entry=v.entries.find(e=>e.vendor===input.p_vendor);assert.ok(entry);
+check(!JSON.stringify(v).includes('base64'),'list omits receipt bytes');
+check((await ok('office','servsync_job_expense_receipt',{...scope,p_expense_id:entry.id})).base64.replace(/\s/g,'')===photo,'office private receipt returns exact fictional bytes');
+await ok('owner','servsync_set_job_expense_tech',{p_job_id:f.job,p_member_id:f.actors.tech.memberId,p_assigned:true});
+check(JSON.stringify(await view('tech'))==='{"kind":"capture"}','assigned tech payload capture only');
+const techInput={...input,...scope,p_request_id:randomUUID(),p_amount_cents:1001,p_vendor:'Fictional tech runtime '+randomUUID()};
+await ok('tech','servsync_job_expense_submit',techInput);await ok('tech','servsync_job_expense_submit',techInput);
+check((await view('owner')).costs_cents===before+3496,'tech repeated submit persists one expense');
+for(const who of ['tech','unassigned','other','homeowner','platform'])for(const rpc of ['servsync_job_expense_receipt','servsync_job_expense_void'])check(Boolean((await clients[who].rpc(rpc,{...scope,p_expense_id:entry.id})).error),who+' denied '+rpc);
+check(Boolean((await clients.tech.rpc('servsync_job_expense_techs',{p_job_id:f.job})).error),'tech roster denied');
+check(Boolean((await clients.tech.rpc('servsync_set_job_expense_tech',{p_job_id:f.job,p_member_id:f.actors.unassigned.memberId,p_assigned:true})).error),'tech cannot assign');
+check(Boolean((await clients.tech.rpc('servsync_job_expense_submit',{...techInput,p_amount_cents:1002})).error),'changed retry payload rejected');
+for(const [label,patch] of [['HEIC',{p_media_type:'image/heic'}],['oversized',{p_photo_base64:'A'.repeat(4194305)}],['signature',{p_photo_base64:'AA=='}]])check(Boolean((await clients.tech.rpc('servsync_job_expense_submit',{...techInput,p_request_id:randomUUID(),...patch})).error),label+' server rejected');
+await ok('owner','servsync_set_job_expense_tech',{p_job_id:f.job,p_member_id:f.actors.tech.memberId,p_assigned:false});
+check((await view('tech')).kind==='unavailable','revoked tech read denied');check(Boolean((await clients.tech.rpc('servsync_job_expense_submit',{...techInput,p_request_id:randomUUID()})).error),'revoked tech save denied');
+await ok('owner','servsync_set_job_expense_tech',{p_job_id:f.job,p_member_id:f.actors.tech.memberId,p_assigned:true});
+assert.equal((await service.from('contractor_team_members').update({status:'disabled'}).eq('id',f.actors.tech.memberId).eq('contractor_id',f.actors.owner.contractorId)).error,null);
+check((await view('tech')).kind==='unavailable','disabled assigned tech denied');
+assert.equal((await service.from('contractor_team_members').update({status:'active'}).eq('id',f.actors.tech.memberId).eq('contractor_id',f.actors.owner.contractorId)).error,null);
+check(Boolean((await make(anon).rpc('servsync_job_expense_view',scope)).error),'anonymous RPC denied');
+const fresh=make(anon);await fresh.auth.signInWithPassword({email:f.actors.office.email,password:f.actors.office.password});
+check((await fresh.rpc('servsync_job_expense_view',scope)).data.entries.some(e=>e.id===entry.id),'new session sees persisted expense');
+const customer=await clients.homeowner.from('estimates').select('*').eq('id',f.estimate);
+check(!customer.error && customer.data?.length===1,'fictional homeowner can read their actual estimate');
+check(!JSON.stringify(customer.data).includes(input.p_vendor)&&!JSON.stringify(customer.data).includes(photo),'customer estimate projection excludes cost and receipt');
+// Record on the estimate BEFORE the real conversion RPC, then prove identity survives.
+const convertedEstimate=await service.from('estimates').insert({contractor_id:f.actors.owner.contractorId,homeowner_user_id:f.actors.homeowner.id,home_id:f.home,title:'Fictional conversion '+randomUUID(),status:'accepted',subtotal_cents:50000,total_cents:50000}).select('id').single();
+assert.equal(convertedEstimate.error,null);
+f.conversions??=[];f.conversions.push({estimate:convertedEstimate.data.id});
+writeFileSync(root+'fixtures.json',JSON.stringify(f),{mode:0o600});
+const beforeConversion={p_kind:'estimate',p_id:convertedEstimate.data.id};
+await ok('owner','servsync_job_expense_submit',{...input,...beforeConversion,p_request_id:randomUUID(),p_vendor:'Fictional before conversion'});
+const originalEntry=(await view('owner',beforeConversion)).entries[0].id;
+const converted=await ok('owner','servsync_create_job_from_estimate',{p_estimate_id:convertedEstimate.data.id});
+f.conversions.at(-1).job=converted.job_id;writeFileSync(root+'fixtures.json',JSON.stringify(f),{mode:0o600});
+const convertedView=await view('owner',{p_kind:'job',p_id:converted.job_id});
+check(convertedView.entries.length===1 && convertedView.entries[0].id===originalEntry && convertedView.costs_cents===2495,'real conversion preserves the original expense ID and one cost');
+writeFileSync(root+'runtime-results.json',JSON.stringify(results,null,2));
+console.log(JSON.stringify({passed:results.length,checks:results},null,2));

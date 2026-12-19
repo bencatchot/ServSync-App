@@ -315,13 +315,12 @@ import { ContractorScheduleSnapshot, ContractorTodayWork, type ContractorSchedul
 import { DraftJobList } from './features/jobs/DraftJobList';
 import { activateDraftJob, createDraftJob, updateDraftJob, upsertDraftJobScope } from './features/jobs/draftJobApi';
 import { DRAFT_JOB_UI_ENABLED } from './features/jobs/draftJobAvailability';
-import { TradeSectionJobPanel } from './features/trade-sections/TradeSectionJobPanel';
-import {
-  DURABLE_TRADE_SECTIONS_UI_ENABLED,
-  shouldMountTradeSectionJobPanel,
-} from './features/trade-sections/tradeSectionAvailability';
+import { ContractorJobSupplement } from './features/jobs/ContractorJobSupplement';
+import { createPrivateExpenseRenderer, privateExpensesEnabled, canManagePrivateExpenses } from './features/expenses/mountPrivateExpenses';
 import { CONTRACTOR_WORK_UI_ENABLED } from './features/work/contractorWorkAvailability';
 import { ContractorNeedsAttention, ContractorWorkDashboard } from './features/work/ContractorWorkDashboard';
+import { ExpenseWorkspace } from './features/expenses/ExpenseWorkspace';
+import { WorkspaceSectionTabs } from './features/navigation/WorkspaceSectionTabs';
 import { ContractorFinancialsDashboard, ContractorFinancialsNeedsAttention } from './features/financials/ContractorFinancialsDashboard';
 import {
   estimateWorkViewForStatus, financialsHeaderTabForView, invoiceFinancialsViewForStatus, workHeaderTabForView,
@@ -28004,7 +28003,7 @@ function ContractorDashboard({
     setEditingInvoiceId(null);
     setInspectionView('list');
     setContractorInvoiceRecordStatusFilter('all');
-    setContractorFinancialsViewAndScroll(tab === 'overview' ? 'overview' : 'open_invoices');
+    setContractorFinancialsViewAndScroll(tab === 'expenses' ? 'expenses' : tab === 'overview' ? 'overview' : 'open_invoices');
   };
   const canManageContractorCustomers = canManageContractorCustomersUi(contractorDraft, teamAccess, profile.id);
   const canCreateContractorLocalCustomers = canCreateContractorLocalCustomersUi(contractorDraft, teamAccess, profile.id);
@@ -30513,6 +30512,8 @@ function ContractorDashboard({
   const canUseInvoiceDraftPriceBook = priceBookAccess.canView && effectiveDurableDraftCapabilities.canLaunchInvoice;
   const currentContractorTeamMember = teamAccess?.members.find(member => member.user_id === profile.id && member.status === 'active') ?? null;
   const currentContractorTeamRole = contractorDraft.owner_user_id === profile.id ? 'owner' : currentContractorTeamMember?.role ?? null;
+  const canViewPrivateExpenses = privateExpensesEnabled(configuredSupabaseUrl) && canManagePrivateExpenses(currentContractorTeamRole);
+  const renderPrivateExpenses = createPrivateExpenseRenderer(supabase, contractor?.id, profile.id, currentContractorTeamRole, configuredSupabaseUrl);
   const canManageMarketing = CONTRACTOR_MARKETING_UI_ENABLED && (
     currentContractorTeamRole === 'owner'
     || currentContractorTeamRole === 'admin'
@@ -37008,6 +37009,7 @@ function ContractorDashboard({
                                             <p className="text-xl font-bold text-slate-950">${(estimate.total_cents / 100).toFixed(2)}</p>
                                           </div>
                                           {!isInvoiceWorkspaceTab && <LifecycleNextStep step={estimateNextStep} state={`${estimate.status}-estimate`} />}
+                                          {!isInvoiceWorkspaceTab && renderPrivateExpenses('estimate',estimate.id,estimate.contractor_id)}
                                           {hasPaymentScheduleRows && renderContractorEstimatePaymentScheduleSection(estimate, scheduleRows)}
                                           {!SERVSYNC_DEMO_PRESENTATION_MODE
                                             && supabase
@@ -37419,6 +37421,7 @@ function ContractorDashboard({
                   ? [
                       { id: 'overview', label: 'Overview', helper: 'Billing summary', mobileClassName: 'col-span-3' },
                       { id: 'invoices', label: 'Invoices', helper: `${openInvoiceRecords.length} open`, mobileClassName: 'col-span-3' },
+                      ...(canViewPrivateExpenses ? [{ id: 'expenses', label: 'Expenses', helper: 'Private costs and receipts', mobileClassName: 'col-span-6' }] : []),
                     ]
                   : [
                       { id: 'overview', label: 'Overview', helper: 'Summary and next actions', mobileClassName: 'col-span-2' },
@@ -37434,35 +37437,8 @@ function ContractorDashboard({
                         {financialsWorkspace && <h2 className="mt-1 text-xl font-bold text-slate-950">Financials</h2>}
                         <p className="mt-1 max-w-2xl text-sm leading-5 text-slate-600">{financialsWorkspace ? 'Manage Invoice drafts, billing status, and manual payment records. Payment collection happens outside ServSync during beta.' : 'Plan, estimate, perform, and document customer work.'}</p>{financialsWorkspace && supabase ? <div className="mt-3"><ContextualHelp client={supabase} contextKey="contractor.financials" contractorId={contractor?.id} label="How to deliver an invoice and record an outside payment" /></div> : null}
                       </div>
-                      {(financialsWorkspace ? contractorFinancialsView !== 'overview' : contractorWorkView !== 'overview') && (canManageFinancialActions || !financialsWorkspace) ? <div
-                        role="tablist"
-                        aria-label={financialsWorkspace ? 'Contractor Financials section tabs' : 'Contractor Work section tabs'}
-                        className="grid w-full grid-cols-6 gap-1.5 lg:w-auto lg:grid-cols-5 lg:gap-2"
-                      >
-                        {headerTabs.map(tab => {
-                          const active = activeHeaderTab === tab.id;
-                          return (
-                            <button
-                              key={tab.id}
-                              type="button"
-                              role="tab"
-                              aria-selected={active}
-                              data-testid={`contractor-${financialsWorkspace ? 'financials' : 'work'}-header-tab-${tab.id}`}
-                              onClick={() => financialsWorkspace
-                                ? openContractorFinancialsHeaderTab(tab.id as ContractorFinancialsHeaderTab)
-                                : openContractorWorkHeaderTab(tab.id as ContractorWorkHeaderTab)}
-                              className={`${tab.mobileClassName} min-h-[3.25rem] rounded-xl border px-2 py-1.5 text-left transition sm:px-2.5 lg:col-span-1 lg:min-w-[8.5rem] lg:px-3 lg:py-2 ${
-                                active
-                                  ? 'border-blue-600 bg-blue-600 text-white shadow-sm'
-                                  : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-blue-300 hover:bg-blue-50 hover:text-blue-950'
-                              }`}
-                            >
-                              <span className={`block text-xs font-bold sm:text-sm ${active ? 'text-white' : 'text-slate-950'}`}>{tab.label}</span>
-                              <span className={`mt-0.5 block text-[0.68rem] leading-3 sm:text-xs sm:leading-4 ${active ? 'text-blue-50' : 'text-slate-500'}`}>{tab.helper}</span>
-                            </button>
-                          );
-                        })}
-                      </div> : null}
+                      {(financialsWorkspace ? contractorFinancialsView !== 'overview' : contractorWorkView !== 'overview') && (canManageFinancialActions || !financialsWorkspace) ? <WorkspaceSectionTabs financials={financialsWorkspace} tabs={headerTabs} activeTab={activeHeaderTab}
+                        onSelect={id => financialsWorkspace ? openContractorFinancialsHeaderTab(id as ContractorFinancialsHeaderTab) : openContractorWorkHeaderTab(id as ContractorWorkHeaderTab)} /> : null}
                     </div>
                   </section>
                 );
@@ -37510,6 +37486,7 @@ function ContractorDashboard({
 
               {contractorTab === 'financials' && contractorFinancialsView === 'overview' && (
                 <ContractorFinancialsDashboard
+                  onViewExpenses={canViewPrivateExpenses ? () => openContractorFinancialsHeaderTab('expenses') : undefined}
                   invoices={invoices}
                   attentionCount={contractorFinancialsNeedsAttentionCount}
                   canCreateInvoice={durableDraftInvoiceLaunchAvailable}
@@ -37520,6 +37497,8 @@ function ContractorDashboard({
                   onViewClosed={() => openFinancialSummary('closed')}
                 />
               )}
+
+              {contractorTab === 'financials' && contractorFinancialsView === 'expenses' && canViewPrivateExpenses && contractor && <ExpenseWorkspace contractorId={contractor.id} estimates={estimates} jobs={inspections} renderExpenses={renderPrivateExpenses} />}
 
               {contractorTab === 'work' && contractorWorkView === 'drafts' && sharedDraftComposerEnabled && supabase ? (
                 <section data-testid="contractor-jobs-drafts-destination" className="space-y-4 rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
@@ -39068,6 +39047,7 @@ function ContractorDashboard({
                                 <p className="text-xl font-bold text-slate-950">${(estimate.total_cents / 100).toFixed(2)}</p>
                               </div>
                               {!isInvoice && <LifecycleNextStep step={estimateNextStep} state={`${estimate.status}-estimate`} />}
+                              {!isInvoice && renderPrivateExpenses('estimate',estimate.id,estimate.contractor_id)}
                               {hasPaymentScheduleRows && renderContractorEstimatePaymentScheduleSection(estimate, scheduleRows, { mobile: true })}
                               {!SERVSYNC_DEMO_PRESENTATION_MODE
                                 && supabase
@@ -41229,29 +41209,7 @@ function ContractorDashboard({
               : null;
             const linkedCalendarOccurrenceForJob = linkedCalendarEventJobLinkForJob?.occurrence_starts_at ?? linkedStandaloneCalendarEventForJob?.starts_at ?? null;
             const scheduledAtForJob = linkedVisitEventForJob?.scheduled_at ?? linkedCalendarOccurrenceForJob ?? null;
-            const activeTradeSectionJobStatus = inspectionJobStatus(activeInspection);
-            const renderTradeSectionJobPanel = () => (
-              supabase
-              && contractor?.id
-              && shouldMountTradeSectionJobPanel({
-                enabled: DURABLE_TRADE_SECTIONS_UI_ENABLED,
-                role: currentContractorTeamRole,
-                jobStatus: activeTradeSectionJobStatus,
-                recordStatus: activeInspection.status,
-              })
-                ? (
-                    <TradeSectionJobPanel
-                      client={supabase}
-                      contractorId={contractor.id}
-                      jobId={activeInspection.id}
-                      jobStatus={activeTradeSectionJobStatus}
-                      recordStatus={activeInspection.status}
-                      role={currentContractorTeamRole}
-                      enabled={DURABLE_TRADE_SECTIONS_UI_ENABLED}
-                    />
-                  )
-                : null
-            );
+            const renderJobSupplement = () => <ContractorJobSupplement job={activeInspection} client={supabase} contractorId={contractor?.id} role={currentContractorTeamRole} renderExpenses={renderPrivateExpenses} />;
             const renderJobCardHeader = () => (
               <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
                 <div className="border-b border-slate-100 bg-slate-50 px-4 py-3 sm:px-5">
@@ -41525,8 +41483,7 @@ function ContractorDashboard({
                   </button>
 
                   {renderJobCardHeader()}
-
-                  {renderTradeSectionJobPanel()}
+                  {renderJobSupplement()}
 
                   <div className="space-y-4">
                     {renderContractorJobWorkflowThread(activeInspection)}
@@ -41815,8 +41772,7 @@ function ContractorDashboard({
                 </button>
 
                 {renderJobCardHeader()}
-
-                {renderTradeSectionJobPanel()}
+                  {renderJobSupplement()}
 
                 {renderContractorJobWorkflowThread(activeInspection)}
 
