@@ -3,8 +3,8 @@ import type { SharedDraftComposerDraft } from '../drafts/draftComposerTypes';
 import { pricingIssue, type DocumentKind, type PricingIssue } from './pricingModel';
 
 function focusControl(control: HTMLElement) {
-  const details = control.closest('details');
-  if (details) details.open = true;
+  let details = control.closest('details');
+  while (details) { details.open = true; details = details.parentElement?.closest('details') ?? null; }
   control.focus({preventScroll:true});
   control.scrollIntoView({block:'center', behavior:'instant'});
 }

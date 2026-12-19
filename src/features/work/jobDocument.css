@@ -1,0 +1,452 @@
+.job-frame {
+  max-width: 944px;
+  margin-inline: auto;
+  min-width: 0;
+  color: #0d1c38;
+}
+.job-frame .job-bar {
+  min-height: 60px;
+  margin: 0;
+}
+.job-sheet,
+.job-operations {
+  --edge: clamp(12px, 2.1vw, 28px);
+  --rule: #d9e4f1;
+  --muted: #506789;
+  container-type: inline-size;
+  min-width: 0;
+  background: white;
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  padding: 0 var(--edge);
+  box-shadow: 0 2px 5px #223d6708;
+  overflow-wrap: anywhere;
+}
+.job-sheet .job-mast {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-inline: calc(-1 * var(--edge));
+  padding: 16px var(--edge);
+  color: white;
+  background: #0078ff;
+  border-radius: 13px 13px 0 0;
+}
+.job-contact {
+  display: grid;
+  grid-template-columns: 1fr 1.15fr 50px;
+  align-items: start;
+  gap: 10px;
+  font-size: 15px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--rule);
+}
+.job-contact > div {
+  min-height: 44px;
+}
+.job-contact strong {
+  font-weight: 600;
+}
+.job-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.job-scope {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--rule);
+}
+.job-scope > p,
+.job-sheet .job-scope textarea:not(dialog *) {
+  color: #344e72;
+  line-height: 1.45;
+  min-height: 32px;
+  margin: 4px 0 0;
+  padding: 5px 0;
+  border: none;
+  border-radius: 4px;
+  display: block;
+  width: 100%;
+  white-space: pre-wrap;
+  field-sizing: content;
+}
+.job-scope > p {
+  font-size: 15px;
+  padding-right: 26px;
+}
+.job-sheet .job-scope textarea[aria-invalid='true'] {
+  outline: 1px solid #b91c1c;
+}
+.job-heading,
+.job-after-lines,
+.job-doc-heading {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.job-heading {
+  padding: 6px 0;
+}
+.job-heading h3,
+.job-doc-heading > div:first-child {
+  margin-right: auto;
+}
+.job-scope > label,
+.job-heading h3,
+.job-doc-heading h3,
+.job-operations > h3 {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+}
+.job-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  justify-content: center;
+  min-height: 44px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #005fd6;
+}
+.job-link:disabled {
+  color: #7284a0;
+}
+.job-link:enabled:hover {
+  text-decoration: underline;
+}
+.job-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 9% 10% 16% 15% 84px;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 6px 6px 12px;
+  border: 1px solid var(--rule);
+  border-top: 0;
+  font-size: 14px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.job-columns > :first-child {
+  text-align: left;
+}
+.job-columns > :is(:nth-child(2), :nth-child(3)) {
+  text-align: center;
+}
+.job-columns.job-label {
+  background: #f6f9fc;
+  border-top: 1px solid var(--rule);
+  border-radius: 10px 10px 0 0;
+  font-size: 11px;
+  min-height: 34px;
+}
+.job-columns.job-label > :first-child {
+  padding-left: 6px;
+}
+.job-columns label > span:first-child {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.job-sheet .job-columns input:not([type='checkbox']) {
+  border: 1px solid #b8cce5;
+  border-radius: 7px;
+  font-size: 15px;
+  padding: 5px 7px;
+  width: 100%;
+  min-width: 0;
+  text-align: inherit;
+  appearance: textfield;
+}
+.job-sheet .job-columns input[aria-invalid='true'] {
+  border-color: #b91c1c;
+}
+.job-columns input::-webkit-inner-spin-button {
+  appearance: none;
+}
+.job-unit-detail {
+  display: none;
+}
+.job-columns strong {
+  font-size: 14px;
+}
+.job-line-toggle {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  min-height: 44px;
+  min-width: 44px;
+  color: #0054b9;
+  border-radius: 7px;
+  background: #eff6ff;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+}
+.job-line-toggle span {
+  display: flex;
+  align-items: center;
+}
+.job-line-toggle[aria-expanded='true'] {
+  background: #dbeafe;
+}
+.job-line-toggle:focus-visible {
+  outline: 2px solid #005fd6;
+}
+.job-saved-row > summary {
+  cursor: pointer;
+  list-style: none;
+  min-height: 57px;
+}
+.job-saved-row > summary::-webkit-details-marker {
+  display: none;
+}
+.job-saved-row[open] svg {
+  transform: rotate(180deg);
+}
+.job-after-lines {
+  justify-content: space-between;
+  border-bottom: 1px solid var(--rule);
+  padding: 3px 0;
+}
+.job-details {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 0 18px;
+}
+.job-details > details[open] {
+  width: 100%;
+}
+.job-sums {
+  font-size: 14px;
+  width: min(100%, 306px);
+  margin-left: auto;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.job-sums > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 3px 0;
+}
+.job-sums .job-total {
+  border-top: 1px solid var(--rule);
+  margin-top: 6px;
+  padding-top: 7px;
+  color: #0d1c38;
+  font-size: 19px;
+  font-weight: 700;
+}
+.job-documents {
+  margin-inline: calc(-1 * var(--edge));
+  padding: 15px var(--edge);
+  border-top: 1px solid var(--rule);
+  border-radius: 0 0 13px 13px;
+  background: #f3f8ff;
+  font-size: 14px;
+}
+.job-operations {
+  margin-top: 14px;
+  padding-block: 14px;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  font-size: 14px;
+}
+.job-operations > h3 {
+  margin-right: auto;
+}
+.job-operations > :is(details, p, section) {
+  width: 100%;
+}
+.job-operations > details {
+  border-top: 1px solid var(--rule);
+}
+.job-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.job-tools > button {
+  font-size: 14px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  min-height: 44px;
+}
+@container (max-width:560px) {
+  .job-contact {
+    grid-template-columns: 1fr 1.15fr 43px;
+    font-size: 14px;
+    gap: 7px;
+    padding: 12px 0;
+  }
+  .job-label {
+    font-size: 10px;
+    letter-spacing: 0.04em;
+  }
+  .job-heading {
+    gap: 8px;
+    padding: 4px 0;
+  }
+  .job-heading .job-link,
+  .job-contact .job-link {
+    font-size: 13px;
+    gap: 3px;
+  }
+  .job-columns {
+    grid-template-columns: minmax(0, 1fr) 12% 22% 19% 58px;
+    padding: 5px 0 5px 4px;
+    gap: 3px;
+    font-size: 13px;
+  }
+  .job-columns.job-label {
+    font-size: 9px;
+    letter-spacing: 0;
+    min-height: 30px;
+  }
+  .job-columns strong {
+    font-size: 12px;
+  }
+  .job-sheet .job-columns input:not([type='checkbox']) {
+    font-size: 16px;
+    padding-inline: 3px;
+  }
+  .job-unit {
+    display: none;
+  }
+  .job-unit-detail {
+    display: block;
+  }
+  .job-details {
+    display: block;
+    padding-top: 0;
+  }
+  .job-sums {
+    width: 100%;
+  }
+  .job-scope > p {
+    font-size: 16px;
+  }
+  .job-doc-heading {
+    display: grid;
+    gap: 8px;
+    grid-template-columns: 1fr 1fr;
+  }
+  .job-doc-heading > div:first-child {
+    grid-column: 1/-1;
+    display: flex;
+    width: 100%;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+  }
+  .job-tools {
+    display: grid;
+    grid-template-columns: 1fr 1.4fr;
+    width: 100%;
+  }
+  .job-tools > button {
+    padding-inline: 4px;
+    font-size: 13px;
+  }
+  .job-tools > button:last-of-type:nth-of-type(odd) {
+    grid-column: 1/-1;
+  }
+}
+@container (max-width:295px) {
+  .job-heading svg,
+  .job-tools > button svg {
+    display: none;
+  }
+  .job-heading .job-link {
+    font-size: 12px;
+  }
+  .job-heading h3 {
+    font-size: 14px;
+  }
+  .job-columns.job-label {
+    font-size: 8px;
+  }
+}
+.job-sheet .job-scope textarea:not(dialog *) {
+  padding-right: 26px;
+}
+@supports not (field-sizing: content) {
+  .job-sheet .job-scope textarea:not(dialog *) {
+    min-height: 60px;
+  }
+}
+
+.job-read-label {
+  display: flex;
+  color: #506789;
+  min-height: 44px;
+  align-items: center;
+  font-weight: 600;
+  font-size: 14px;
+}
+.job-sums {
+  min-height: 64px;
+}
+/* Show long names in full between edits without changing keyboard/focus behavior. */
+.job-edit-text {
+  position: relative;
+  display: grid;
+  align-items: center;
+}
+.job-edit-text > span {
+  pointer-events: none;
+  padding: 6px 8px;
+  font-size: 15px;
+  line-height: 1.4;
+  grid-area: 1/1;
+  z-index: 1;
+  white-space: pre-wrap;
+}
+.job-edit-text > input {
+  grid-area: 1/1;
+  height: 100%;
+}
+.job-edit-text:focus-within > span {
+  visibility: hidden;
+}
+.job-edit-text > input:not(:focus) {
+  color: transparent;
+}
+@container (max-width:560px) {
+  .job-edit-text > span {
+    font-size: 13px;
+    padding: 5px 4px;
+  }
+  .job-sheet .job-columns input:not(:focus):not([type='checkbox']) {
+    font-size: 14px;
+  }
+}
+
+.job-doc-heading > div:first-child > button {
+  position: relative;
+}
+.job-doc-heading > div:first-child > button:before {
+  content: '';
+  position: absolute;
+  inset: -11px 0;
+}
+
+.job-operations button.job-reopen {
+  background: #223d67;
+}
+@container (max-width:560px) {
+  .job-operations button.job-reopen {
+    width: 100%;
+  }
+}

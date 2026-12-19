@@ -3,3 +3,6 @@
 .ex-embedded{margin-top:.7rem;background:transparent}
 
 .ex-photo-attached{width:100%;display:flex;align-items:center;flex-wrap:wrap;gap:.45rem;min-width:0}.ex-photo-attached small{overflow-wrap:anywhere}.ex-photo-attached button{font-size:.82rem}
+
+html:has(.job-cost-popup[open]) { overflow: hidden; }
+.job-cost-popup :is(input,select,button,summary) { scroll-margin-block: 6rem 1rem; }

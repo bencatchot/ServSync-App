@@ -1,7 +1,10 @@
+import { useSavedScopePrice } from './savedScopePrice';
+import { outline } from '../work/JobDocument';
+import { cash, type JobPlanContext } from './jobCloseout';
+import { JobClosing, type CloseAction } from './JobClosing';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { LockKeyhole, Plus } from 'lucide-react';
-import type { WorkRecord } from '../work/workRecords';
+import { BarChart3, LockKeyhole, ReceiptText } from 'lucide-react';
 import { JobCloseoutPreview } from './JobCloseoutPreview';
 import { ExpensePanel } from './ExpensePanel';
 import { expenseRpc, type ExpenseTech } from './durableGateway';
@@ -11,7 +14,7 @@ import './review.css';
 
 type OpenState = LedgerView | {kind:'loading'} | {kind:'error'};
 type DrawerProps = {client:SupabaseClient;scope:Scope;recoveryKey:string;recoveryAliases?:readonly string[];startAdding?:boolean;onRecorded?:()=>void};
-function OpenExpenseDrawer({client,scope,close,recoveryKey,recoveryAliases,startAdding,onRecorded}:DrawerProps & {close?:()=>void}) {
+function OpenExpenseDrawer({client,scope,close,recoveryKey,recoveryAliases,startAdding,onRecorded,reviewPending}:DrawerProps & {close?:()=>void;reviewPending?:(busy:boolean)=>void}) {
   const links = recoveryAliases?.join('|') ?? '';
   const [recovery,setRecovery]=useState<SubmissionRecovery>();
   const remote=useMemo(()=>expenseRpc(client,{kind:scope.kind,id:scope.id}),[client,scope.kind,scope.id]);
@@ -66,16 +69,25 @@ function OpenExpenseDrawer({client,scope,close,recoveryKey,recoveryAliases,start
   const ledger:LedgerView=view.kind==='manage'&&more ? {...view,loadMore}:view;
   const gateway:ExpenseGateway={
     read:()=>ledger,receipt:(_scope,id)=>remote.receipt(id),
-    submit:async(_scope,input)=>{setConfirmedSave(false);await remote.submit(input);setConfirmedSave(true);onRecorded?.();await sync();},
+    submit:async(_scope,input)=>{
+      setConfirmedSave(false);
+      reviewPending?.(true);
+      try {
+        await remote.submit(input);
+        setConfirmedSave(true);
+        onRecorded?.();
+        if (!reviewPending) await sync();
+      } finally { reviewPending?.(false); }
+    },
     void:async(_scope,id)=>{await remote.void(id);await sync();}
   };
   return <div className="space-y-3">
-    <ExpensePanel gateway={gateway} scope={scope} recovery={recovery} startAdding={startAdding}/>
+    <ExpensePanel gateway={gateway} scope={scope} recovery={recovery} startAdding={startAdding} returnToReview={reviewPending ? close : undefined}/>
     <div className="ex-actions">
-      {close && <button type="button" onClick={close}>Close expenses</button>}
-      {scope.kind==='job' && view.kind==='manage' && !assignmentsOpen && <button type="button" onClick={()=>void openAssignments()}>Field-tech assignment (optional)</button>}
+      {close && <button type="button" onClick={close}>{reviewPending?'Back to review':'Close expenses'}</button>}
+      {!reviewPending && scope.kind==='job' && view.kind==='manage' && !assignmentsOpen && <button type="button" onClick={()=>void openAssignments()}>Field-tech assignment (optional)</button>}
     </div>
-    {scope.kind==='job' && view.kind==='manage' && assignmentsOpen && <fieldset className="ex-card">
+    {!reviewPending && scope.kind==='job' && view.kind==='manage' && assignmentsOpen && <fieldset className="ex-card">
       <legend>Who can record expenses on this job?</legend>
       <p>Optional. You can always record expenses yourself. Assigned techs don’t see totals or receipts.</p>
       {assignmentError && <p role="alert">Assignments could not be loaded or confirmed. <button type="button" onClick={()=>void openAssignments()}>Retry</button></p>}
@@ -86,58 +98,39 @@ function OpenExpenseDrawer({client,scope,close,recoveryKey,recoveryAliases,start
   </div>;
 }
 
-export function DurableExpenseDrawer({client,scope,recoveryKey,recoveryAliases,initiallyOpen=false,overview=false,closeout}:DrawerProps & {initiallyOpen?:boolean;overview?:boolean;closeout?:WorkRecord}) {
-  const [open,setOpen]=useState(initiallyOpen);
-  const [adding,setAdding]=useState(false);
-  const addTrigger=useRef<HTMLButtonElement>(null);
-  const trigger=useRef<HTMLButtonElement>(null);
-  const [count, setCount] = useState<string>();
-  const [closeoutCosts, setCloseoutCosts] = useState<number|null>(null);
-  const showCloseout = Boolean(closeout);
-  useEffect(() => {
-    if (!overview || open) return;
-    let active = true;
-    setCount(undefined);
-    void expenseRpc(client,{kind:scope.kind,id:scope.id}).read().then(view => {
-      if (active && view.kind === 'manage') {
-        setCount(view.entries.length === 25 ? '25+' : String(view.entries.length));
-        if (showCloseout) setCloseoutCosts(view.costsCents);
-      } else if (active) setCloseoutCosts(null);
-    }).catch(() => { if (active) setCloseoutCosts(null); });
-    return () => { active = false; };
-  }, [client,open,overview,scope.id,scope.kind,showCloseout]);
-  return <div className={overview ? 'ex-embedded rounded-2xl border border-slate-200 bg-white p-4 shadow-sm' : 'ex-embedded'}>
-    {closeout && closeoutCosts !== null && <div hidden={open}>
-      <JobCloseoutPreview row={closeout} recordedCosts={closeoutCosts} />
-    </div>}
-    {overview && !open && <div className="mb-2 flex items-center gap-2">
-      <h3 className="text-lg font-bold text-slate-950">Expenses{count !== undefined && ' (' + count + ')'}</h3>
-      <span className="text-sm text-slate-600">Private to this job</span>
-    </div>}
-    {open ? <OpenExpenseDrawer
-      key={[recoveryKey,scope.kind,scope.id,recoveryAliases?.join('|')].join('/')}
-      recoveryAliases={recoveryAliases} client={client} scope={scope} recoveryKey={recoveryKey}
-      startAdding={adding}
-      close={initiallyOpen && scope.kind==='draft' ? undefined : ()=>{
-        setOpen(false);
-        requestAnimationFrame(()=>((adding && addTrigger.current) || trigger.current)?.focus());
-      }}
-    /> : <div className={overview ? 'flex flex-wrap gap-2' : undefined}>
-      {overview && count !== undefined && <button ref={addTrigger} type="button" className="ex-primary min-h-11"
-        onClick={()=>{setAdding(true);setOpen(true);}}><Plus size={16} aria-hidden/> Add expense</button>}
-      <button ref={trigger} type="button" onClick={()=>{setAdding(false);setOpen(true);}}>
-        <LockKeyhole size={16}/> {overview ? 'View job expenses' : 'Private expenses'}
-      </button>
-    </div>}
+export function DurableExpenseDrawer({overview,closeout,closing,...props}:DrawerProps & {overview?:boolean;closing?:CloseAction;closeout?:JobPlanContext}) {
+  const [open,setOpen]=useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  if (overview) return <PricingExpenseAction {...props} closeout={closeout} closing={closing} requireManaged />;
+  return <div className="ex-embedded">
+    {open ? <OpenExpenseDrawer {...props} close={()=>{
+      setOpen(false);
+      requestAnimationFrame(()=>trigger.current?.focus());
+    }} /> : <button ref={trigger} type="button" onClick={()=>setOpen(true)}>
+      <LockKeyhole size={16}/> Private expenses
+    </button>}
   </div>;
 }
 
 // A modal keeps the pricing editor mounted and its scroll position intact.
-export function PricingExpenseAction(props: DrawerProps) {
+export function PricingExpenseAction({closeout,closing,requireManaged,...props}: DrawerProps & {
+  closeout?:JobPlanContext; closing?:CloseAction; requireManaged?:boolean;
+}) {
+  const [ledger,setLedger] = useState<{costs:number; count:string}>();
+  const [inspectPlan,setInspectPlan] = useState(false);
+  const costDialog=useRef<HTMLDialogElement>(null);
+  const costTrigger=useRef<HTMLButtonElement>(null);
+  const returnToCosts=useRef(false);
+  const [changed,setChanged]=useState(false);
+  function openCosts(){
+    setInspectPlan(true);
+    costDialog.current?.showModal();
+  }
+  const [revision,refresh] = useState(0);
+  const [planBusy,setPlanBusy] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const [saved,setSaved] = useState(false);
   const [adding,setAdding] = useState(false);
-  const [count,setCount] = useState<string>();
   const history = useRef<HTMLButtonElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
@@ -145,12 +138,19 @@ export function PricingExpenseAction(props: DrawerProps) {
   useEffect(() => {
     if (open) return;
     let live = true;
-    setCount(undefined);
+    // Keep the same trigger mounted while refreshing so dialog focus returns to it.
     void expenseRpc(client,{kind:scope.kind,id:scope.id}).read().then(view => {
-      if (live && view.kind === 'manage') setCount(view.entries.length === 25 ? '25+' : String(view.entries.length));
-    }).catch(() => { /* Opening the dialog retries. Never report a false zero. */ });
+      if (!live) return;
+      setLedger(view.kind === 'manage' ? {
+        count:view.entries.length === 25 ? '25+' : String(view.entries.length),
+        costs:view.costsCents,
+      } : undefined);
+    }).catch(() => { if (live) setLedger(undefined); });
     return () => { live = false; };
-  }, [client,scope.kind,scope.id,open]);
+  }, [client,scope.kind,scope.id,open,revision]);
+  const price = useSavedScopePrice(client, ledger && scope.kind==='job' && scope.id===closeout?.savedScope?.job
+    ? closeout.savedScope : undefined);
+  const ownerReview = closeout?.savedScope ? {...closeout,workingPrice:price} : closeout;
   function show(add:boolean) {
     setAdding(add);
     setSaved(false);
@@ -158,24 +158,57 @@ export function PricingExpenseAction(props: DrawerProps) {
     dialog.current?.showModal();
   }
   return <>
-    <button ref={trigger} type="button" aria-haspopup="dialog" aria-description="Private job expense. Never added to customer prices."
-      className="inline-flex min-h-11 items-center justify-center gap-1 rounded-lg bg-[#223D67] px-1 text-sm font-semibold text-white shadow-sm hover:bg-slate-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 sm:px-3"
-      onClick={() => show(true)}>
-      <Plus size={16} aria-hidden="true"/> Add expense
-      <LockKeyhole size={14} aria-hidden="true" className="ml-1 hidden sm:block"/>
+    <button type="button" aria-haspopup="dialog" aria-label="View job expenses" ref={history}
+      className="job-link text-xs" onClick={()=>show(false)}>
+      <LockKeyhole size={13} aria-hidden/> Expenses{ledger && ' (' + ledger.count + ')'}
     </button>
-    <div className="col-span-full flex flex-wrap items-center gap-x-3">
-      <button type="button" aria-haspopup="dialog" aria-label="View job expenses" ref={history}
-        className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-blue-700 underline underline-offset-2"
-        onClick={()=>show(false)}>
-        <LockKeyhole size={14} aria-hidden/> View job expenses{count !== undefined && ' (' + count + ')'}
-      </button>
-      {saved && !open && <p role="status" className="text-sm font-semibold text-emerald-800">Expense saved to this job.</p>}
+    <div className="job-tools">
+      {(!requireManaged || ledger) && <button ref={trigger} type="button" aria-haspopup="dialog" aria-description="Private job expense. Never added to customer prices."
+        className={outline} onClick={() => show(true)}>
+        <ReceiptText size={16} aria-hidden/> Add expense
+      </button>}
+      {closeout && ledger && <button type="button" ref={costTrigger} aria-haspopup="dialog"
+        onClick={openCosts}
+        className={outline+' relative'}>
+        <BarChart3 size={16} aria-hidden/> Job costs &amp; profit{changed && <span title="Unsaved changes" className="absolute right-1 top-1 size-2 rounded-full bg-amber-600"><span className="sr-only">Unsaved changes</span></span>}
+        <span className="sr-only">{cash(ledger.costs)} expenses · Owner only</span>
+      </button>}
+      {closing && <JobClosing action={{...closing,busy:closing.busy || planBusy}} review={ownerReview ? {
+        row:ownerReview,
+        read:async()=>{
+          const result = await expenseRpc(client,scope).read();
+          return result.kind==='manage' ? result.costsCents : null;
+        },
+        editor:(close,recorded,pending)=><OpenExpenseDrawer {...props} startAdding close={close} onRecorded={recorded} reviewPending={pending}/>,
+        refresh:()=>refresh(n=>n+1),
+      } : undefined}/>}
     </div>
+    {ownerReview && ledger && <dialog ref={costDialog} aria-label="Job costs & profit"
+      className="job-cost-popup m-auto max-h-[94dvh] w-[min(100vw,38rem)] max-w-full overflow-y-auto overscroll-contain rounded-2xl bg-slate-50 p-0 text-slate-900 shadow-xl backdrop:bg-slate-950/40 max-sm:h-dvh max-sm:max-h-dvh max-sm:rounded-none"
+      onCancel={event=>{if(planBusy)event.preventDefault();}}
+      onClose={()=>{if(!returnToCosts.current)costTrigger.current?.focus({preventScroll:true});}}>
+      <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-2">
+        <div><h3 className="text-lg font-bold">Job costs &amp; profit</h3>
+          {changed && <p className="text-xs text-amber-900">Unsaved · Kept until you leave this job</p>}</div>
+        <button type="button" aria-label="Close job costs" disabled={planBusy} className="min-h-11 rounded-lg px-3 font-semibold text-blue-800" onClick={()=>costDialog.current?.close()}>Close</button>
+      </div>
+      {inspectPlan && <JobCloseoutPreview expense={add=>{
+        returnToCosts.current=true;
+        costDialog.current?.close();
+        show(add);
+      }} onDirty={setChanged} key={scope.kind+scope.id} row={ownerReview} recordedCosts={ledger.costs} client={client} scope={scope} setBusy={setPlanBusy}/>}
+    </dialog>}
+    {saved && !open && <p role="status" className="text-sm font-semibold text-emerald-800">Expense saved to this job.</p>}
     <dialog aria-label="Private expenses" ref={dialog} onClose={event => {
       // React also forwards close events from the nested receipt preview.
       if (event.target !== event.currentTarget) return;
       setOpen(false);
+      if(returnToCosts.current){
+        returnToCosts.current=false;
+        openCosts();
+        costDialog.current?.querySelector<HTMLButtonElement>(adding?'[aria-label="Record another job expense"]':'[aria-label="Review recorded expenses"]')?.focus({preventScroll:true});
+        return;
+      }
       (adding ? trigger : history).current?.focus({preventScroll:true});
     }}
       className="ex-embedded m-auto max-h-[85dvh] w-[min(95vw,36rem)] overflow-y-auto overscroll-contain rounded-2xl bg-white p-3 backdrop:bg-slate-950/40">

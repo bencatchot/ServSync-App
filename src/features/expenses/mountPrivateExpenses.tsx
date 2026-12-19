@@ -1,3 +1,6 @@
+import type { RouteProperty } from './RoadMileage';
+import type { SavedScope } from './savedScopePrice';
+import { JobClosing, type CloseAction } from './JobClosing';
 import { useEffect, useState } from 'react';
 import type { WorkRecord } from '../work/workRecords';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -10,8 +13,10 @@ export function privateExpensesEnabled(backendUrl:string|undefined) {
   const target = import.meta.env.VITE_SERVSYNC_EXPENSE_TARGET;
   return local || Boolean(target && backendUrl === target);
 }
-export function jobCloseoutPreviewEnabled() {
-  return import.meta.env.VITE_SERVSYNC_JOB_CLOSEOUT_PREVIEW === 'true';
+export function jobCloseoutPreviewEnabled(backendUrl?:string) {
+  return import.meta.env.VITE_SERVSYNC_JOB_CLOSEOUT_PREVIEW === 'true' && (
+    backendUrl === 'https://zpzdkoaubyjtsomccxya.supabase.co' ||
+    (import.meta.env.DEV && /^http:\/\/(?:127\.0\.0\.1|localhost):\d+\/?$/.test(backendUrl ?? '')));
 }
 export function canManagePrivateExpenses(role:TradeSectionContractorRole) {
   return role==='owner'||role==='admin'||role==='office';
@@ -19,12 +24,12 @@ export function canManagePrivateExpenses(role:TradeSectionContractorRole) {
 export function createPrivateExpenseRenderer(client:SupabaseClient|null, workspaceId:string|undefined, userId:string, role:TradeSectionContractorRole, backendUrl:string|undefined, recoveryAliases?:readonly string[]) {
   const enabled = privateExpensesEnabled(backendUrl);
   const manager = canManagePrivateExpenses(role);
-  return (kind:'estimate'|'job'|'draft', id:string, contractorId:string, aliases = recoveryAliases, overview = false, closeout?:WorkRecord) => {
+  return (kind:'estimate'|'job'|'draft', id:string, contractorId:string, aliases = recoveryAliases, overview = false, closeout?:WorkRecord, closing?:CloseAction, savedScope?:SavedScope) => {
     if (!enabled || !client || workspaceId !== contractorId) return null;
     const key = [userId, contractorId, role, kind, id].join(':');
     const recoveryKey = userId + ':' + contractorId;
-    if (manager) return <DurableExpenseDrawer key={key} overview={overview} client={client} recoveryAliases={aliases} closeout={overview && role === 'owner' &&
-      jobCloseoutPreviewEnabled() ? closeout : undefined} scope={{kind,id}} recoveryKey={recoveryKey} />;
+    if (manager) return <DurableExpenseDrawer key={key} overview={overview} closing={closing} client={client} recoveryAliases={aliases} closeout={overview && role === 'owner' &&
+      jobCloseoutPreviewEnabled(backendUrl) && closeout ? {...closeout,savedScope} : undefined} scope={{kind,id}} recoveryKey={recoveryKey} />;
     return kind === 'job' && role === 'field_tech'
       ? <AssignedJobExpenses key={key} client={client} id={id} recoveryKey={recoveryKey} />
       : null;
@@ -84,12 +89,13 @@ export function useExpenseDiscovery(client: SupabaseClient | null, company: stri
 
 export function createPlanningExpenseRenderer(
   access: ReturnType<typeof useExpenseEnrollment>, client: SupabaseClient | null,
-  company: string, user: string, role: TradeSectionContractorRole,
+  company: string, user: string, role: TradeSectionContractorRole, backendUrl?:string,
 ) {
   if (!client || !canManagePrivateExpenses(role)) return undefined;
-  return (id:string) => access.enabled
-    ? <PricingExpenseAction key={id} client={client} scope={{kind:'draft',id}} recoveryKey={user+':'+company} />
-    : expenseAccessHint(access);
+  return (id:string, pricing = false, workingPrice?:number|null, closing?:CloseAction, routeProperty?:RouteProperty) => access.enabled
+    ? <PricingExpenseAction closing={closing} key={[user,company,role,id].join(':')} client={client}
+      closeout={pricing && role === 'owner' && jobCloseoutPreviewEnabled(backendUrl) ? {estimates:[],invoices:[],workingPrice,routeProperty} : undefined} scope={{kind:'draft',id}} recoveryKey={user+':'+company} />
+    : <>{expenseAccessHint(access)}{closing && <JobClosing action={closing}/>}</>;
 }
 
 export function expenseAccessHint(access:ReturnType<typeof useExpenseEnrollment>) {

@@ -5,6 +5,7 @@ import { createBlankSharedDraftComposerDraft } from '../../src/features/drafts/d
 import { createWorkComposerLineDraft } from '../../src/features/work-composer/workComposerDrafts';
 import { customerEstimate, customerInvoice, defaults, needsDocument, pricingError, pricingIssue } from '../../src/features/work/pricingModel';
 import { finishPricing, matchesReview } from '../../src/features/work/finishPricing';
+import { equipmentDescription, equipmentText } from '../../src/features/work-composer/equipmentDescription';
 import type { Consent } from '../../src/features/work/DeliveryReview';
 import type { DocumentTools } from '../../src/features/work/PricingFields';
 
@@ -153,4 +154,26 @@ test('reviewed estimate uses only the exact active portal connection, with immut
   assert.equal(response.output.record.status,'sent');
   await finishPricing(client,output,consent,tools,()=>true);
   assert.deepEqual(calls,['servsync_send_estimate']);
+});
+
+test('equipment text preserves customer prose, catalog data, identifiers, and private notes separately', () => {
+  const prose = 'Install a replacement.\nCheck the seal.';
+  const details = {prose,model:'M-Xy2',serial:'001-abc'};
+  const text = equipmentText(details);
+  assert.equal(text,prose+'\nModel: M-Xy2\nSerial number: 001-abc');
+  assert.deepEqual(equipmentDescription(text),details);
+  assert.equal(equipmentText({...equipmentDescription(text),model:'',serial:''}),prose);
+  assert.deepEqual(equipmentDescription(equipmentText({...details,model:''})),{...details,model:''});
+  const equipment = {...line('Pump','80'), line_type:'material' as const,
+    labor_hours:'1.5',customer_description:text};
+  const form = {...draft, labor_rate:'80',line_items:[equipment]};
+  assert.equal(needsDocument(form),false);
+  const specified = {...form,line_items:[{...equipment,model_spec:'Copper fitting'}]};
+  assert.equal(needsDocument(specified),true);
+  for(const doc of [customerEstimate(specified),customerInvoice(specified)]) {
+    assert.equal(doc.line_items?.[0].customer_description,text);
+    assert.equal(doc.line_items?.[0].model_spec,'Copper fitting');
+    assert.equal(doc.total_cents,20000);
+    assert.doesNotMatch(JSON.stringify(doc),/private vendor|private receipt/);
+  }
 });

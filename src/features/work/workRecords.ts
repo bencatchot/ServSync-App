@@ -221,6 +221,27 @@ export function workStep(row: WorkRecord, items: JobWorkItem[], billing: boolean
 }
 
 
+// Item billing can only coexist with earlier invoices when every active bill
+// is accounted for by reserved/invoiced work IDs. A schedule uses its own path.
+export function canReviewItemBilling(row: WorkRecord, items: JobWorkItem[], invoices: Invoice[]) {
+  const {job, estimates} = row;
+  if (!job || row.unavailable || inspectionJobStatus(job) === 'cancelled' || estimates.length > 1) return false;
+  const estimate = estimates[0];
+  if (job.estimate_id && !estimate) return false;
+  if (estimate && (estimate.id !== job.estimate_id || estimate.inspection_id !== job.id ||
+      estimate.contractor_id !== job.contractor_id || estimate.status !== 'accepted' || estimate.payment_schedule_items?.length)) return false;
+  if (items.some(i => i.inspection_id !== job.id || i.contractor_id !== job.contractor_id ||
+      (jobWorkItemCanInvoice(i) && (i.reserved_invoice_id || i.invoiced_invoice_id)))) return false;
+  const linked = invoices.filter(i => i.contractor_id === job.contractor_id &&
+    (i.job_id === job.id || (job.estimate_id && i.estimate_id === job.estimate_id)));
+  return items.some(jobWorkItemCanInvoice) && linked.every(invoice => {
+    if (invoice.status === 'void') return invoice.amount_paid_cents === 0;
+    return invoice.job_id === job.id && invoice.invoice_type === 'progress' && invoice.line_items?.length &&
+      invoice.line_items.every(line => items.some(item => item.id === line.job_work_item_id &&
+        (item.reserved_invoice_id === invoice.id || item.invoiced_invoice_id === invoice.id)));
+  });
+}
+
 export function canBillApprovedScope(row: WorkRecord, invoices: Invoice[], items: JobWorkItem[]) {
   const [estimate] = row.estimates;
   return Boolean(!row.unavailable && row.estimates.length === 1 && estimate.status === 'accepted'

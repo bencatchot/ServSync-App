@@ -1,8 +1,26 @@
 {
   "schemaVersion": 1,
-  "updatedOn": "2026-10-16",
+  "updatedOn": "2026-12-17",
   "authoritativeEnvironment": "production",
   "foundations": [
+    {
+      "id": "saved-job-progress-v1",
+      "artifact": "docs/migration-review/servsync-saved-job-progress.sql (SHA-256 95f1ff6b9c59c97dbe31b007e3a4fab33a868f77d61f90345939b52fa98eb1a1)",
+      "environments": {
+        "sandbox": {
+          "status": "Applied",
+          "reason": "Sandbox-only experiment 20261218024625. Saved-plan closure and explicit line completion extend the existing direct status function. Existing execute privileges verified unchanged."
+        },
+        "demo": {
+          "status": "Intentionally deferred",
+          "reason": "Sandbox-only review. Demo is outside the approved deployment scope."
+        },
+        "production": {
+          "status": "Intentionally deferred",
+          "reason": "No live migration or release approved. Keep the supported Production contract."
+        }
+      }
+    },
     {
       "id": "practice-demo-access-deadline-response",
       "artifact": "server/practice/demo-draft/20261016193850_practice_demo_access_deadline_response.sql",

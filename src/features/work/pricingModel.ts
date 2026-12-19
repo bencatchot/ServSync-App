@@ -1,5 +1,6 @@
+import { customerLineText } from '../work-composer/equipmentDescription';
 import { draftJobLineProblem } from '../jobs/draftJobMappings';
-import { workComposerDraftHasLaborHoursWithoutRate, workComposerPriceInputIsBlank } from '../work-composer/workComposerDrafts';
+import { workComposerDraftFinancialBreakdown, workComposerLineCanTrackLaborHours, workComposerDraftHasLaborHoursWithoutRate, workComposerPriceInputIsBlank } from '../work-composer/workComposerDrafts';
 import type { Estimate, Invoice } from '../../types';
 import type { SharedDraftComposerDraft as Draft } from '../drafts/draftComposerTypes';
 import { cleanHumanWrittenText, cleanHumanTextInputOnBlur, cleanHumanTextInputOnKeyUp } from '../../textCleanup';
@@ -46,6 +47,13 @@ export function adjustments(subtotal: number, o: PricingOptions) {
   return { discount, tax, total: subtotal - discount + tax };
 }
 
+export function workingPrice(form:Draft) {
+  if (pricingIssue(form,'invoice')) return null;
+  const {subtotalCents} = workComposerDraftFinancialBreakdown(form);
+  const price = subtotalCents - adjustments(subtotalCents,form.pricingOptions ?? defaults).discount;
+  return Number.isSafeInteger(price) && price>=0 ? price : null;
+}
+
 export type PricingIssue = {
   field: 'title' | 'customer' | 'scope' | 'description' | 'quantity' | 'price' | 'hours'
     | 'rate' | 'jobHours' | 'scheduleAmount' | 'scheduleType' | 'tax' | 'discount';
@@ -77,18 +85,15 @@ export function pricingIssue(draft: Draft, kind: DocumentKind | 'plan'): Pricing
     if (kind === 'invoice' && workComposerPriceInputIsBlank(line.unit_price)) {
       return {field:'price', index, message:label + ' — enter a unit price. Price every line on an invoice, using 0 for included work.'};
     }
+    if (draft.labor_mode === 'line_specific' && Number(line.labor_hours) > 0 && !workComposerLineCanTrackLaborHours(line)) {
+      return {field:'hours', index, message:label + ' — choose Material or Service / Other, or clear the line hours.'};
+    }
     if (field === 'hours' || (line.labor_hours.trim() && !Number.isFinite(Number(line.labor_hours)))) {
       return {field:'hours', index, message:label + ' — enter labor hours of 0 or more, or clear the field.'};
     }
   }
-  const rate = Number(draft.labor_rate.replace(/[$,]/g,''));
-  if (draft.labor_rate.trim() && (workComposerPriceInputIsBlank(draft.labor_rate) || !Number.isFinite(rate) || rate < 0)) {
-    return {field:'rate', message:'Enter a labor rate of $0 or more, or clear the field.'};
-  }
-  const hours = Number(draft.job_labor_hours);
-  if (!Number.isFinite(hours) || hours < 0) {
-    return {field:'jobHours', message:'Enter total labor hours of 0 or more, or clear the field.'};
-  }
+  const labor = laborInputIssue(draft);
+  if (labor) return labor;
   if (kind === 'plan') return;
   if (workComposerDraftHasLaborHoursWithoutRate(draft)) {
     return {field:'rate', message:'Enter a labor rate for the hours you added, or clear those hours.'};
@@ -131,7 +136,7 @@ export function customerEstimate(draft: Draft): Estimate {
     notes: cleanHumanWrittenText(o.customerNotes), terms: cleanHumanWrittenText(o.terms),
     payment_schedule_items: rows.map((row, i) => ({ ...row, id: 'preview-' + i, estimate_id: doc.id, created_at: '', updated_at: '' })),
     line_items: doc.line_items?.map(l => ({ ...l, line_title: l.line_title?.trim(), description: l.description.trim(),
-      customer_description: cleanHumanWrittenText(l.customer_description ?? ''), unit: l.unit.trim() || 'each' })),
+      customer_description: customerLineText(l.customer_description ?? ''), unit: l.unit.trim() || 'each' })),
   };
 }
 
@@ -158,4 +163,15 @@ export function customerInvoice(draft: Draft): Invoice {
       sort_order: l.sort_order, created_at: '', updated_at: '',
     })),
   };
+}
+
+export function laborInputIssue(draft: Draft): PricingIssue | undefined {
+  const rate = Number(draft.labor_rate.replace(/[$,]/g,''));
+  if (draft.labor_rate.trim() && (workComposerPriceInputIsBlank(draft.labor_rate) || !Number.isFinite(rate) || rate < 0)) {
+    return {field:'rate', message:'Enter a labor rate of $0 or more, or clear the field.'};
+  }
+  const hours = Number(draft.job_labor_hours);
+  if (!Number.isFinite(hours) || hours < 0) {
+    return {field:'jobHours', message:'Enter total labor hours of 0 or more, or clear the field.'};
+  }
 }

@@ -1,3 +1,7 @@
+import { JobDocument, LineHeading, documentBar } from '../work/JobDocument';
+import { LaborPricing } from '../work/LaborPricing';
+import { ArrowLeft, Clock3, SlidersHorizontal } from 'lucide-react';
+import { JobDocumentFields } from './JobDocumentFields';
 import { usePricingValidation } from '../work/usePricingValidation';
 import '../work/pricing.css';
 import { PricingFields } from '../work/PricingFields';
@@ -45,6 +49,8 @@ type ContractorDraftComposerProps = {
   backLabel?: string;
   jobLabels?: boolean;
   pricing?: PricingActionsProps;
+  jobStage?: string;
+  propertyIssue?: string;
   previewBusinessName?: string;
   previewBusinessLogoUrl?: string;
   onEstimatePreview?: () => void;
@@ -103,7 +109,7 @@ export function ContractorDraftComposer({
   inlineFeedback,
   backLabel = 'Back to Work',
   jobLabels = false,
-  pricing,
+  pricing, jobStage, propertyIssue,
   previewBusinessName, previewBusinessLogoUrl, onEstimatePreview, practiceMode = false,
   draft,
   customerOptions,
@@ -149,6 +155,7 @@ export function ContractorDraftComposer({
   const [pendingTemplate, setPendingTemplate] = useState<EstimateTemplate | null>(null);
   const [templateFeedback, setTemplateFeedback] = useState<{ tone: ActionFeedbackTone; title: string; body: string } | null>(null);
   const [applyingTemplateId, setApplyingTemplateId] = useState<string | null>(null);
+
   const jobHeading = useRef<HTMLHeadingElement>(null);
   const inPricing = Boolean(pricing);
   useLayoutEffect(() => {
@@ -161,10 +168,10 @@ export function ContractorDraftComposer({
 
   const templateApplyResetTimer = useRef<number | null>(null);
   const [bookOpen, setBookOpen] = useState(false);
-  const documentActions = useRef<HTMLDivElement>(null);
+
   const [saveChoice, setSaveChoice] = useState(false);
   const [notesOpen, setNotesOpen] = useState(Boolean(draft.notes.trim()));
-  const [laborSettingsOpen, setLaborSettingsOpen] = useState(!estimatePracticeOnly && Boolean(Number(draft.labor_rate) || Number(draft.job_labor_hours)));
+  const [laborSettingsOpen, setLaborSettingsOpen] = useState(!pricing && !estimatePracticeOnly && Boolean(Number(draft.labor_rate) || Number(draft.job_labor_hours)));
   const laborSettingsRef = useRef<HTMLDetailsElement>(null);
   const standardIntent = useRef<DraftIntendedOutput | null>(draft.work_format === 'standard' ? draft.intended_output : null);
   const previousChecklist = useRef(draft.checklist_source);
@@ -200,6 +207,7 @@ export function ContractorDraftComposer({
   const templateSelectionDisabled = interactionDisabled || isChecklistDraft;
 
   useEffect(() => {
+    if (inPricing) return;
     setExpandedLineIds(prev => {
       const next = new Set(prev);
       let changed = false;
@@ -211,7 +219,7 @@ export function ContractorDraftComposer({
       });
       return changed ? next : prev;
     });
-  }, [draft.line_items]);
+  }, [draft.line_items, inPricing]);
 
   useEffect(() => {
     return () => {
@@ -458,84 +466,7 @@ export function ContractorDraftComposer({
         ))}
       </div>
   );
-  const detailFields = (
-      <div className="space-y-3">
-
-        {!pricing && <div><h3 className="text-base font-bold text-slate-950">{estimatePracticeOnly ? '1. Describe the work' : '1. Customer & work'}</h3><p className="mt-1 text-sm text-slate-500">{estimatePracticeOnly ? 'Fictional Customer · Fictional property' : 'Start with the work you have in mind. Choose a customer before saving this Draft.'}</p></div>}
-      {!estimatePracticeOnly && <div className={pricing ? 'grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:items-end' : 'grid gap-3 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] md:items-end'}>
-        <DraftCustomerCombobox
-          testId="durable-draft-customer"
-          required={inPricing}
-          error={pricing && validation.problem?.field === 'customer' ? validation.problem.message : undefined}
-          options={customerOptions}
-          value={selectedCustomerKey}
-          disabled={interactionDisabled}
-          onChange={option => updateDraftSubject(option
-            ? applyDraftCustomerSelection(draft, option)
-            : clearDraftCustomerSelection(draft))}
-        />
-        {onAddCustomer ? (
-          <button
-            type="button"
-            onClick={onAddCustomer}
-            disabled={interactionDisabled || addCustomerDisabled}
-            className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-blue-200 bg-white px-3 py-2 text-sm font-bold text-blue-700 shadow-sm hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50 md:w-auto"
-            data-testid="durable-draft-add-customer"
-          >
-            <Plus size={15} />
-            Add new customer
-          </button>
-        ) : null}
-        {composerField(pricing ? (draft.subject_type === 'local' ? 'Property' : 'Property (optional)') : 'Property', (
-          <select
-            data-testid="durable-draft-property"
-            className={fieldClass()}
-            value={selectedPropertyId}
-            onChange={event => updateDraftSubject({
-              ...draft,
-              home_id: draft.subject_type === 'connected' ? event.target.value : '',
-              local_home_id: draft.subject_type === 'local' ? event.target.value : '',
-              service_request_id: '',
-            })}
-            disabled={!selectedCustomer}
-          >
-            <option value="">Choose property...</option>
-            {(selectedCustomer?.properties ?? []).map(property => (
-              <option key={property.id} value={property.id}>{property.label}</option>
-            ))}
-          </select>
-        ))}
-      </div>}
-      {customerCreationPanel}
-      {subjectTypeLocked && !estimatePracticeOnly && !pricing ? (
-        <p className="text-xs font-medium text-slate-500">
-          This saved work keeps its original customer type. You can choose another customer of the same type.
-        </p>
-      ) : null}
-
-      {!pricing && <div className="grid gap-3">
-        {composerField(jobLabels ? 'Job title' : 'What needs doing?', (
-          <input
-            className={fieldClass()}
-            aria-label={jobLabels ? 'Job title' : 'What needs doing?'}
-            value={draft.title}
-            onChange={event => onChange({ ...draft, title: event.target.value })}
-            placeholder="e.g. Kitchen faucet replacement"
-          />
-        ))}
-      </div>}
-
-      {composerField(pricing ? 'Scope of work · Required for estimates' : jobLabels ? 'What needs doing?' : 'Scope / description', (
-        <textarea {...(pricing ? writing : {})} {...validation.bind('scope')} aria-label={pricing ? 'Scope of work' : undefined}
-          className={fieldClass() + (pricing ? ' min-h-20 resize-y' : ' min-h-[110px] resize-y')}
-          value={draft.scope}
-          onChange={event => onChange({ ...draft, scope: event.target.value })}
-          placeholder="Describe the work to perform, materials to use, or customer expectations."
-        />
-      ))}
-
-      {validation.note('scope')}
-
+  const extraDetails = (<>
       {!estimatePracticeOnly && <details open={notesOpen} onToggle={event => setNotesOpen(event.currentTarget.open)} className="group rounded-xl border border-slate-200 bg-white px-3 py-2">
         <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-slate-700">
           Private notes <span className="flex items-center gap-2 text-xs font-normal text-slate-500">{draft.notes.trim() ? 'Notes added' : 'Optional'} <ChevronDown size={16} className="transition group-open:rotate-180" /></span>
@@ -556,22 +487,101 @@ export function ContractorDraftComposer({
 
         </div>
       </details>}
-        {pricing && <details><summary className="cursor-pointer py-2 text-sm font-semibold text-slate-600">Inspection checklist · Optional</summary>{needsDocument(draft) ? <p>Save your document settings before switching work format.</p> : workFormat}</details>}
+        {pricing && !pricing.pendingJob && <details><summary className="cursor-pointer py-2 text-sm font-semibold text-slate-600">Inspection checklist · Optional</summary>{needsDocument(draft) ? <p>Save your document settings before switching work format.</p> : workFormat}</details>}
+  </>);
+  const detailFields = (
+      <div className="space-y-3">
+
+        <div><h3 className="text-base font-bold text-slate-950">{estimatePracticeOnly ? '1. Describe the work' : '1. Customer & work'}</h3><p className="mt-1 text-sm text-slate-500">{estimatePracticeOnly ? 'Fictional Customer · Fictional property' : 'Start with the work you have in mind. Choose a customer before saving this Draft.'}</p></div>
+      {!estimatePracticeOnly && <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] md:items-end">
+        <DraftCustomerCombobox
+          testId="durable-draft-customer"
+          options={customerOptions}
+          value={selectedCustomerKey}
+          disabled={interactionDisabled}
+          onChange={option => updateDraftSubject(option
+            ? applyDraftCustomerSelection(draft, option)
+            : clearDraftCustomerSelection(draft))}
+        />
+        {onAddCustomer ? (
+          <button
+            type="button"
+            onClick={onAddCustomer}
+            disabled={interactionDisabled || addCustomerDisabled}
+            className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-blue-200 bg-white px-3 py-2 text-sm font-bold text-blue-700 shadow-sm hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50 md:w-auto"
+            data-testid="durable-draft-add-customer"
+          >
+            <Plus size={15} />
+            Add new customer
+          </button>
+        ) : null}
+        {composerField('Property', (
+          <select
+            data-testid="durable-draft-property"
+            className={fieldClass()}
+            value={selectedPropertyId}
+            onChange={event => updateDraftSubject({
+              ...draft,
+              home_id: draft.subject_type === 'connected' ? event.target.value : '',
+              local_home_id: draft.subject_type === 'local' ? event.target.value : '',
+              service_request_id: '',
+            })}
+            disabled={!selectedCustomer}
+          >
+            <option value="">Choose property...</option>
+            {(selectedCustomer?.properties ?? []).map(property => (
+              <option key={property.id} value={property.id}>{property.label}</option>
+            ))}
+          </select>
+        ))}
+      </div>}
+      {customerCreationPanel}
+      {subjectTypeLocked && !estimatePracticeOnly ? (
+        <p className="text-xs font-medium text-slate-500">
+          This saved work keeps its original customer type. You can choose another customer of the same type.
+        </p>
+      ) : null}
+
+      <div className="grid gap-3">
+        {composerField(jobLabels ? 'Job title' : 'What needs doing?', (
+          <input
+            className={fieldClass()}
+            aria-label={jobLabels ? 'Job title' : 'What needs doing?'}
+            value={draft.title}
+            onChange={event => onChange({ ...draft, title: event.target.value })}
+            placeholder="e.g. Kitchen faucet replacement"
+          />
+        ))}
+      </div>
+
+      {composerField(jobLabels ? 'What needs doing?' : 'Scope / description', (
+        <textarea {...validation.bind('scope')}
+          className={fieldClass() + ' min-h-[110px] resize-y'}
+          value={draft.scope}
+          onChange={event => onChange({ ...draft, scope: event.target.value })}
+          placeholder="Describe the work to perform, materials to use, or customer expectations."
+        />
+      ))}
+
+      {validation.note('scope')}
+
+      {extraDetails}
       </div>
   );
 
   return (
-    <div ref={validation.root} className={'draft-editor [&_input]:scroll-mt-40 [&_textarea]:scroll-mt-40 [&_select]:scroll-mt-40 ' + (pricing ? 'pricing-editor space-y-3' : 'space-y-5')} data-testid="shared-draft-composer">
-      {pricing && <div className="flex items-center justify-between gap-2">
-        <button type="button" disabled={saving || interactionDisabled} className="min-h-11 text-sm font-semibold text-blue-700" onClick={onBack} aria-label="Back to Work">‹ Back to Work</button>
-      </div>}
+    <div ref={validation.root} className={'draft-editor [&_input]:scroll-mt-40 [&_textarea]:scroll-mt-40 [&_select]:scroll-mt-40 ' + (pricing ? 'pricing-editor job-frame' : 'space-y-5')} data-testid="shared-draft-composer">
       {!estimatePracticeOnly && !pricing && <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
         <p className="max-w-2xl text-sm leading-6 text-slate-600">Describe the work, then choose your next step. Nothing is sent from this Draft.</p>
         <span className="w-fit shrink-0 rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">Private Draft</span>
       </div>}
 
-      <div className={'sticky z-20 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white shadow-sm ' + (pricing ? 'top-[4.25rem] p-2 sm:top-2' : 'top-2 p-3')} data-testid="draft-action-bar">
-        {pricing ? <h2 className="min-w-0 flex-1 text-sm font-bold text-slate-900 max-[350px]:text-xs">Scope &amp; Pricing</h2> : <div className="flex min-w-0 flex-col gap-0.5 text-sm">
+      <div className={pricing ? documentBar : 'sticky top-2 z-20 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white p-3 shadow-sm'} data-testid="draft-action-bar">
+        {pricing ? <>
+          <h2 ref={jobHeading} tabIndex={-1} className="sr-only">Scope &amp; Pricing</h2>
+          <button type="button" disabled={saving || interactionDisabled} className="job-link" onClick={onBack} aria-label="Back to Work"><ArrowLeft size={16}/> Work</button>
+          <span role="status" className="ml-auto mr-1 text-xs font-semibold text-teal-700">{jobStage}</span>
+        </> : <div className="flex min-w-0 flex-col gap-0.5 text-sm">
           {estimatePracticeOnly && <span className="text-xs font-bold text-amber-800">Practice only · Nothing is sent</span>}
           <span className="text-xs text-slate-600">{isChecklistDraft ? 'Inspection Checklist' : totalsTitle}</span>
           {!isChecklistDraft ? <strong className="text-slate-950">{invoiceTotals && <span className="text-sm font-normal">Subtotal </span>}{totalLabel}</strong> : null}
@@ -586,14 +596,13 @@ export function ContractorDraftComposer({
         ) : null}
         <button type="button" onClick={() => {
           if (pricing && !validation.validate('plan')) return;
-          if (pricing && needsDocument(draft)) setSaveChoice(true);
+          if (pricing && !pricing.pendingJob && needsDocument(draft)) setSaveChoice(true);
           else onSave();
         }} disabled={!canSave || saving || interactionDisabled} className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-blue-200 bg-white px-4 py-2 text-sm font-bold text-blue-700 shadow-sm hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50">
           {!pricing && <Save size={16} />}
           {saving ? 'Saving...' : practiceMode ? 'Save practice in this tab' : pricing ? 'Save' : 'Save Draft'}
         </button>
-        {pricing ? <button type="button" disabled={interactionDisabled} className="min-h-11 rounded-xl bg-blue-600 px-3 text-sm font-bold text-white"
-          onClick={() => { documentActions.current?.focus({preventScroll:true}); documentActions.current?.scrollIntoView({block:'center'}); }}>Preview</button> : actionBarExtra}
+        {!pricing && actionBarExtra}
         {onDiscardPreparedLaunch ? <button type="button" onClick={onDiscardPreparedLaunch} disabled={launchBusy} className="min-h-11 rounded-xl border border-amber-300 bg-white px-4 py-2 text-sm font-bold text-amber-900 disabled:opacity-50">Discard unused attempt</button> : null}
 
         </div>
@@ -603,30 +612,36 @@ export function ContractorDraftComposer({
       {inlineFeedback}
 
       <fieldset disabled={interactionDisabled} className="contents" aria-label={pricing ? 'Job details' : 'Draft planning fields'}>
-      <div className={pricing ? 'pricing-canvas min-w-0 space-y-4 rounded-xl border border-slate-200 bg-white p-3 shadow-sm sm:p-6' : 'contents'}>
-      <section aria-label="Customer and work" className={pricing ? "space-y-3 break-words" : "space-y-4"}>
-      {pricing && <>
-        <div className="-mx-3 -mt-3 flex items-center justify-between gap-3 rounded-t-xl bg-[#0078FF] px-4 py-5 text-white sm:-mx-6 sm:-mt-6 sm:px-6">
-          {previewBusinessLogoUrl && <img src={previewBusinessLogoUrl} alt="" className="size-11 rounded bg-white object-contain" />}
-          <p className="min-w-0 flex-1 text-lg font-semibold">{previewBusinessName || 'Contractor'}</p>
-          <span className="rounded-full bg-white/20 px-2 py-1 text-xs font-semibold">Unsent</span>
-        </div>
-        <p className="text-xs font-semibold text-slate-700">* Required</p>
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
-          <h3 ref={jobHeading} tabIndex={-1} className="min-w-0 flex-1 basis-36 outline-none">
-            <label className="block"><span className="mb-1 block text-xs font-bold uppercase tracking-wider text-slate-700">Job title *</span>
-            <input required {...validation.bind('title')} className="min-h-11 w-full rounded-lg border border-slate-200 px-2 text-lg font-bold text-slate-950" aria-label="Job title"
-              value={draft.title} placeholder="Job title" onChange={event => onChange({ ...draft, title: event.target.value })}/>
-            </label>
-            {validation.note('title')}
-          </h3>
-          <strong className="text-lg tabular-nums text-slate-950">{totalLabel}</strong>
-        </div>
-      </>}
-      {detailFields}
-      </section>
+      <JobDocument enabled={inPricing}
+        documents={pricing && <PricingActions validation={validation} actions={pricing} draft={draft} business={previewBusinessName} logo={previewBusinessLogoUrl}
+          saveChoice={saveChoice} closeSave={() => setSaveChoice(false)}
+          customer={selectedCustomer?.savedFallback ? undefined : selectedCustomer?.label} />}
+        actions={pricing && <>
+          {pricing.pendingJob ? <p className="text-slate-600">Choose a customer and enter a title to save this job.</p> : actionBarExtra}
+          {!pricing.closed && <details>
+            <summary className="job-link cursor-pointer text-slate-600">More job tools<ChevronDown size={15}/></summary>
+            {extraDetails}
+        {!pricing.progress && !pricing.pendingJob && pricing.job && draft.line_items.length>0 && <details className="rounded-lg border border-slate-200 px-3 text-sm">
+          <summary className="min-h-11 cursor-pointer py-3 font-semibold text-slate-700">Field work · Optional</summary>
+          <p className="pb-2">Create a linked service job for these work items. The plan becomes read-only.</p>
+          {needsDocument(draft) ? <p className="pb-3">Save document settings as an unsent document before moving on to field work.</p> :
+            <button type="button" disabled={interactionDisabled || !canSave}
+              className="mb-2 min-h-11 rounded-xl border border-blue-300 bg-white px-3 font-semibold text-blue-800 disabled:opacity-50"
+              onClick={()=>validation.validate('plan') && pricing.prepare('job')}>Start field work</button>}
+        </details>}
+          </details>}
+        </>}>
+      <fieldset className="contents" disabled={pricing?.closed}>
+      <div className={pricing ? 'pricing-canvas' : 'contents'}>
+      {pricing ? (
+        <JobDocumentFields business={previewBusinessName} logo={previewBusinessLogoUrl} draft={draft}
+          stage={jobStage} starting={pricing.pendingJob} saving={saving} propertyIssue={propertyIssue}
+          customers={customerOptions} disabled={interactionDisabled} onAddCustomer={onAddCustomer}
+          addCustomerDisabled={addCustomerDisabled} customerCreationPanel={customerCreationPanel}
+          onChange={onChange} onSubjectChange={updateDraftSubject} validation={validation} pricing={pricing} />
+      ) : <section aria-label="Customer and work" className="space-y-4">{detailFields}</section>}
 
-      <section aria-label="Scope and pricing" className="space-y-4 border-t border-slate-200 pt-3">
+      <section aria-label="Scope and pricing" className={pricing ? undefined : "space-y-4 border-t border-slate-200 pt-3"}>
         {!pricing && <div><h3 className="text-base font-bold text-slate-950">2. Scope &amp; pricing</h3><p className="mt-1 text-sm text-slate-500">{estimatePracticeOnly ? 'Adjust the example quantities and prices, or add your own fictional lines.' : 'Build a work list or start from an inspection checklist.'}</p></div>}
       {!pricing && workFormat}
       {!isChecklistDraft && savedTemplateCount > 0 && !pricing ? (
@@ -728,20 +743,14 @@ export function ContractorDraftComposer({
       {pricing && templatePickerOpen && <PricingSheet title="Use template" close={() => { setTemplatePickerOpen(false); setPendingTemplate(null); }}>
         {templateChoices}
       </PricingSheet>}
-      <div className={pricing ? 'rounded-xl border border-blue-200 bg-blue-50 p-3 sm:p-4' : 'rounded-2xl border border-slate-200 bg-slate-50 p-4'} data-testid="durable-draft-work-items">
-        <div className="mb-3">
-          <div>
+      <div className={pricing ? '' : 'rounded-2xl border border-slate-200 bg-slate-50 p-4'} data-testid="durable-draft-work-items">
+        {pricing ? <LineHeading book={canViewPriceBook ? () => setBookOpen(true) : undefined}
+          template={() => { setPendingTemplate(null); setTemplatePickerOpen(true); }}/> :
+          <div className="mb-3">
             <h3 className="text-base font-bold text-slate-950">{workItemsHeading}</h3>
-            {pricing && <p className="mt-1 text-sm leading-5 text-slate-700">Price at least one line for an estimate and every line for an invoice. Enter 0 for included work.</p>}
-            {pricing ? <div className="mt-2 grid grid-cols-2 gap-2 max-[350px]:[&>button]:text-xs sm:flex sm:flex-wrap sm:items-center" role="group" aria-label={actionBarExtra ? 'Line item tools and expenses' : 'Line item tools'}>
-              <button type="button" onClick={addLine} {...addLineTouch} className="inline-flex min-h-11 items-center justify-center gap-1 rounded-lg bg-blue-600 px-1 text-sm font-semibold text-white sm:px-2.5"><Plus size={14}/>Add blank line</button>
-              {canViewPriceBook && <button type="button" onClick={() => setBookOpen(true)} className="min-h-11 rounded-lg border border-blue-200 bg-white px-2 text-sm font-semibold text-blue-700">Price Book</button>}
-              <button type="button" onClick={() => { setPendingTemplate(null); setTemplatePickerOpen(true); }} className="min-h-11 rounded-lg border border-blue-200 bg-white px-2 text-sm font-semibold text-blue-700">Use template</button>
-              {actionBarExtra}
-            </div> : <p className="mt-1 text-xs leading-5 text-slate-500">{workItemsDescription}</p>}
-          </div>
-        </div>
-        <div className="space-y-3 [&_input]:scroll-mb-32 [&_textarea]:scroll-mb-32" ref={lineContainerRef}>
+            <p className="mt-1 text-xs leading-5 text-slate-500">{workItemsDescription}</p>
+          </div>}
+        <div className={pricing ? '[&_input]:scroll-mb-32' : 'space-y-3 [&_input]:scroll-mb-32 [&_textarea]:scroll-mb-32'} ref={lineContainerRef}>
           {displayedLines.map((line, index) => (
             <WorkComposerLineItemRow
               pricing={inPricing}
@@ -775,10 +784,11 @@ export function ContractorDraftComposer({
             />
           ))}
         </div>
-        {pricing && draft.line_items.length > 0 && <div className="mt-2 flex gap-4">
-          <button type="button" {...addLineTouch} onClick={addLine} className="min-h-11 text-sm font-semibold text-blue-700">Add blank line</button>
-          {canViewPriceBook && <button type="button" onClick={() => setBookOpen(true)} className="min-h-11 text-sm font-semibold text-blue-700">Add saved item</button>}
+        {pricing && <div className="job-after-lines">
+          <button type="button" {...addLineTouch} onClick={addLine} className="job-link"><Plus size={16}/>Add line</button>
+          <button type="button" aria-haspopup="dialog" onClick={()=>setLaborSettingsOpen(true)} className="job-link"><Clock3 size={15}/>Labor pricing<ChevronDown size={14}/></button>
         </div>}
+        {pricing && laborSettingsOpen && <LaborPricing draft={draft} validation={validation} close={()=>setLaborSettingsOpen(false)} apply={onChange}/>}
         {!pricing && (isInvoiceIntent || draft.line_items.length > 0) ? (
           <div className="mt-3 flex justify-end">
             <button
@@ -796,7 +806,7 @@ export function ContractorDraftComposer({
         ) : null}
       </div>
 
-      {!isChecklistDraft && (isEstimateIntent || isInvoiceIntent) && canViewPriceBook && (priceBookLoadState !== 'ready' || priceBookItems.some(item => item.active)) ? (
+      {!pricing && !isChecklistDraft && (isEstimateIntent || isInvoiceIntent) && canViewPriceBook && (priceBookLoadState !== 'ready' || priceBookItems.some(item => item.active)) ? (
         <DraftPriceBookPicker
           items={priceBookItems}
           loadState={priceBookLoadState}
@@ -807,7 +817,7 @@ export function ContractorDraftComposer({
         />
       ) : null}
 
-      {showEstimateLaborControls ? (
+      {!pricing && showEstimateLaborControls ? (
         <details ref={laborSettingsRef} open={laborSettingsOpen} onToggle={event => setLaborSettingsOpen(event.currentTarget.open)} className="group rounded-xl border border-slate-200 bg-white p-3" data-testid="durable-draft-estimate-labor-model">
           <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-slate-700">Labor settings <span className="flex items-center gap-2 text-xs font-normal text-slate-500">{draft.labor_rate ? 'Rate entered' : pricing && totals.missingLaborRate ? 'Rate needed' : 'Optional'} <ChevronDown size={16} className="transition group-open:rotate-180" /></span></summary>
           <div className="mt-3">
@@ -889,20 +899,32 @@ export function ContractorDraftComposer({
         </details>
       ) : null}
       {showEstimateLaborControls && totals.missingLaborRate ? (
-        <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">Labor hours need a rate. Open Labor settings to include them in the total.</p>
+        <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">Labor hours need a rate. {pricing ? 'Open Labor pricing' : 'Open Labor settings'} to include them in the total.</p>
       ) : null}
-      {pricing && <PricingFields validation={validation} value={draft.pricingOptions} change={pricingOptions => onChange({ ...draft, pricingOptions })}
-        tools={pricing.tools} subtotal={totals.subtotalCents} />}
-      {pricing ? <div className="ml-auto max-w-xs space-y-1 border-t border-slate-200 pt-3 text-sm text-slate-700">
-        {draftJobTotalsRows(draft).map(row => <div key={row.label} className={'flex justify-between gap-2 tabular-nums ' + (row.bold ? 'text-base font-bold text-slate-950' : '')}>
-          <span>{row.bold && invoiceTotals ? 'Estimate total' : row.label}</span><span>{formatMoney(row.amount)}</span>
-        </div>)}
+      {pricing ? <div className="job-details">
+        <details>
+          <summary className="job-link cursor-pointer list-none !text-slate-600"><SlidersHorizontal size={15}/>Document settings<ChevronDown size={14}/></summary>
+          <PricingFields validation={validation} value={draft.pricingOptions} change={pricingOptions => onChange({ ...draft, pricingOptions })}
+            tools={pricing.tools} subtotal={totals.subtotalCents} />
+        </details>
+        <div className="job-sums">
+        {draftJobTotalsRows(draft).filter(row=>row.bold || row.amount || (row.label==='Labor' && totals.laborHours && !totals.missingLaborRate)).map(row =>
+          <div key={row.label} className={row.bold ? 'job-total' : ''}>
+            <span>{row.bold && invoiceTotals ? 'Estimate total' : row.label === 'Materials / Other' && !draft.line_items.some(line=>line.line_type==='other') ? 'Materials' : row.label}
+              {row.label==='Labor' && totals.laborHours>0 && !totals.missingLaborRate && <small className="ml-2">
+                {formatDraftLaborHours(totals.laborHours)} hr × {draft.labor_rate.includes('$')?'':'$'}{draft.labor_rate}
+                {totals.laborLineTotalCents>0 && ' + priced lines'}
+              </small>}
+            </span>
+            <span>{formatMoney(row.amount)}</span>
+          </div>)}
         {invoiceTotals && Number.isFinite(invoiceTotals.total) && <>
           <div className="flex justify-between"><span>Invoice discount</span><span>−{formatMoney(invoiceTotals.discount)}</span></div>
           <div className="flex justify-between"><span>Invoice tax</span><span>{formatMoney(invoiceTotals.tax)}</span></div>
           <div className="flex justify-between text-base font-bold text-slate-950"><span>Invoice total</span><span>{formatMoney(invoiceTotals.total)}</span></div>
         </>}
         {hasUnpricedLines && <p className="text-xs text-amber-800">Total excludes unpriced items.</p>}
+        </div>
       </div> : <WorkComposerTotalsPanel
         title={totalsTitle}
         totalLabel={totalLabel}
@@ -915,9 +937,8 @@ export function ContractorDraftComposer({
       </section>
       </div>
       {isEstimateIntent && previewBusinessName !== undefined && <DraftEstimatePreview draft={draft} businessName={previewBusinessName} businessLogoUrl={previewBusinessLogoUrl} customerName={selectedCustomer?.label || 'Customer not selected'} customerAddress={selectedCustomer?.properties.find(property => property.id === selectedPropertyId)?.label} sample={practiceMode} disabled={interactionDisabled} onPreview={onEstimatePreview} />}
-      {pricing && <div ref={documentActions} tabIndex={-1} className="scroll-mt-40 pb-6 outline-none"><PricingActions validation={validation} actions={pricing} draft={draft} business={previewBusinessName} logo={previewBusinessLogoUrl}
-        saveChoice={saveChoice} closeSave={() => setSaveChoice(false)}
-        customer={selectedCustomer?.savedFallback ? undefined : selectedCustomer?.label} /></div>}
+      </fieldset>
+      </JobDocument>
       {!pricing && !practiceMode && !estimatePracticeOnly && <section aria-label="Next step"  className="space-y-4 border-t border-slate-200 pt-5">
         <div><h3 className="text-base font-bold text-slate-950">3. Next step</h3><p className="mt-1 text-sm text-slate-500">Save your progress, or choose what to create when you’re ready.</p></div>
       {isChecklistDraft ? (

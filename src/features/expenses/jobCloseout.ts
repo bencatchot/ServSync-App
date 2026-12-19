@@ -1,3 +1,6 @@
+import type { RouteProperty } from './RoadMileage';
+import type { SavedScope } from './savedScopePrice';
+import { formatMoney } from '../../utils/format';
 import type { Estimate, Invoice } from '../../types';
 import type { WorkRecord } from '../work/workRecords';
 
@@ -5,7 +8,7 @@ const issued = new Set<Invoice['status']>(['sent', 'viewed', 'partially_paid', '
 const quoteStatus = new Set<Estimate['status']>(['draft', 'sent', 'accepted']);
 const cents = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
 
-function priced(est: Estimate) {
+function priced(est: Estimate | Invoice) {
   return cents(est.subtotal_cents) && Boolean(est.line_items?.length) &&
     est.line_items?.every(line => cents(line.unit_price_cents)) &&
     !(est.job_labor_hours && !cents(est.labor_rate_cents));
@@ -52,6 +55,28 @@ export function jobCloseoutFacts(row: Pick<WorkRecord, 'estimates' | 'invoices' 
   };
 }
 
+export type JobPlanContext = Pick<WorkRecord, 'estimates' | 'invoices' | 'unavailable'> & { routeProperty?:RouteProperty; workingPrice?:number|null; savedScope?:SavedScope };
+
+// A missing working price is different from a job that only has an estimate.
+export function recordedJobResults(row: JobPlanContext, costs: number | null) {
+  const facts = jobCloseoutFacts(row);
+  const working = row.workingPrice !== undefined;
+  const price = working ? row.workingPrice : facts.quote;
+  const basis = row.savedScope ? 'Saved working price' : working ? 'Working price' : facts.quoteStatus === 'accepted' ? 'Accepted estimate'
+    : facts.quoteStatus === 'draft' ? 'Unsent estimate' : 'Estimate';
+  const billing = billingToDate(row);
+  const lessCosts = (value: unknown) => cents(value) && cents(costs) ? value - costs : null;
+  return {
+    ...facts, ...billing, basis, quote: cents(price) ? price : null,
+    showPrice: Boolean(row.savedScope) || working || facts.quote !== null || !billing.issued,
+    billingUnavailable: Boolean(row.unavailable),
+    costs: cents(costs) ? costs : null,
+    priceLessCosts: lessCosts(price),
+    billedLessCosts: lessCosts(billing.billed),
+    collectedLessCosts: lessCosts(facts.collectedWithoutTax),
+  };
+}
+
 export function hundredths(text: string) {
   const m = /^(\d{1,7})(?:\.(\d{1,2}))?$/.exec(text.trim());
   return m ? Number(m[1]) * 100 + Number((m[2] ?? '').padEnd(2, '0')) : null;
@@ -71,3 +96,26 @@ export function compareJobCloseout(facts: ReturnType<typeof jobCloseoutFacts>, r
     collectedLessCosts: facts.collectedWithoutTax === null || actual === null ? null : facts.collectedWithoutTax - actual,
   };
 }
+
+// Only issued, priced, reconciled invoices are revenue here. Never add the quote.
+export function billingToDate(row: Pick<WorkRecord,'invoices'|'unavailable'>) {
+  const invoices = row.invoices.filter(i=>issued.has(i.status));
+  const totals = new Map<string,number>();
+  let known = !row.unavailable && invoices.length > 0;
+  for (const i of invoices) {
+    const amount = i.subtotal_cents - i.discount_cents;
+    if (!i.id || !priced(i) || !cents(i.discount_cents) || !cents(amount) || !cents(i.tax_cents) ||
+      amount + i.tax_cents !== i.total_cents || (totals.has(i.id) && totals.get(i.id) !== amount)) known = false;
+    totals.set(i.id, amount);
+  }
+  if (row.invoices.some(i=>!issued.has(i.status) && totals.has(i.id))) known = false;
+  const sum = [...totals.values()].reduce((total,n)=>total+n,0);
+  return {
+    billed: known && cents(sum) ? sum : null,
+    issued: invoices.length > 0,
+    unpaid: invoices.some(i=>i.amount_paid_cents < i.total_cents),
+    unsent: row.invoices.some(i=>i.status==='draft'),
+  };
+}
+
+export const cash = (n:number|null) => n===null ? 'Unknown' : (n<0?'-':'') + formatMoney(Math.abs(n));

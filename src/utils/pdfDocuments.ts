@@ -1,6 +1,7 @@
 import { handleNativePdf } from "./nativePdfAction";
 import { showPdfPreview } from './pdfPreview';
 import { jsPDF } from 'jspdf';
+import { equipmentDescription, equipmentRows } from '../features/work-composer/equipmentDescription';
 
 import type {
   Estimate,
@@ -65,7 +66,8 @@ function lineSupplyStatusLabel(line: { supply_status?: EstimateLineSupplyStatus 
 
 function lineDisplayDetailRows(line: StructuredLineDisplay) {
   return [
-    lineCustomerDescription(line),
+    // The estimate prints one text line per detail. Give each identifier its own row.
+    ...equipmentRows(equipmentDescription(lineCustomerDescription(line))),
     lineModelSpec(line) ? `Model/spec: ${lineModelSpec(line)}` : '',
     lineSupplyStatusLabel(line),
   ].filter(Boolean);

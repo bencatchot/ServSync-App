@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { savedJobContent } from '../../src/features/work/savedJobContent';
 import { overviewPropertySource, savedPropertySubject, readPlanningProperty } from '../../src/features/work/planningProperty';
 import type { DurableDraftSupabaseClient } from '../../src/features/drafts/durableDraftLaunchApi';
 import type { Estimate, Inspection, Invoice, JobWorkItem } from '../../src/types';
 import type { DurableDraftListPresentation } from '../../src/features/drafts/durableDraftMappings';
 import { estimateBillingSummary } from '../../src/features/estimates/depositWorkflow';
-import { billingDifference, canBillApprovedScope, workAnchor, nextScheduleRow, workRecords, workStep, matchesWorkFilter } from '../../src/features/work/workRecords';
+import { billingDifference, canBillApprovedScope, canReviewItemBilling, workAnchor, nextScheduleRow, workRecords, workStep, matchesWorkFilter } from '../../src/features/work/workRecords';
 
 const base = { contractor_id: 'office', local_home_id: 'same-property', title: 'Valve' };
 const job = { ...base, id: 'j', estimate_id: 'e', job_status: 'completed', name: 'Valve' } as Inspection;
@@ -267,4 +268,60 @@ test('importing legacy work keeps the draft once without hiding a different same
   assert.deepEqual(after.map(row=>row.key), ['draft:source','draft:other']);
   assert.ok(after.every(row => !row.legacy));
   assert.ok(workStep(workRecords('office', [], [job], [], [])[0], [], true).attention);
+});
+
+
+test('the saved job shows only current field lines, with no private note or invoice substitution', () => {
+  const [row] = workRecords('office', [], [job], [estimate], [paid]);
+  const line = { id:'field', contractor_id:'office', inspection_id:'j', title:'Install', quantity:1,
+    unit:'each', billable:true, completion_status:'open', unit_price_cents:0, internal_notes:'private' } as JobWorkItem;
+  const view = savedJobContent(row, [line, {...line,id:'blank',unit_price_cents:null},
+    {...line,id:'excluded',billable:false,unit_price_cents:15000},
+    {...line,contractor_id:'different'}, {...line,inspection_id:'elsewhere'},
+    {...line,completion_status:'removed'}, {...line,completion_status:'declined'}]);
+  assert.deepEqual(view?.lines.map(l => [l.id,l.price,l.nonBillable]),[
+    ['field',0,false], ['blank',null,false], ['excluded',null,true],
+  ]);
+  assert.ok(!JSON.stringify(view).includes('private'));
+  assert.equal(savedJobContent({...row,unavailable:true},[line]),null);
+});
+
+test('without a field job, show the single quote in order and never combine it with payment documents', () => {
+  const quote = {...estimate, inspection_id:null, scope:'Install', line_items:[
+    {id:'b',sort_order:2,description:'Second'}, {id:'a',sort_order:1,line_title:'First'},
+  ]} as Estimate;
+  const [row] = workRecords('office',[],[],[quote],[paid]);
+  assert.deepEqual(savedJobContent(row,[])?.lines.map(i=>i.title),['First','Second']);
+  assert.equal(savedJobContent({...row,estimates:[],invoices:[paid,{...paid,id:'other'}]},[]),null);
+});
+
+test('item review excludes overlap with schedule, prior bills and missing links', () => {
+  const field = {...job, estimate_id:null};
+  const row = workRecords('office',[],[field],[],[])[0];
+  const ready = {id:'r',contractor_id:'office',inspection_id:'j',billable:true,completion_status:'completed',
+    billing_status:'unbilled',unit_price_cents:12000} as JobWorkItem;
+  assert.equal(canReviewItemBilling(row,[ready],[]),true);
+  assert.equal(canReviewItemBilling({...row,job,estimates:[estimate]},[ready],[]),false);
+  assert.equal(canReviewItemBilling({...row,job},[ready],[]),false);
+  assert.equal(canReviewItemBilling(row,[{...ready,contractor_id:'other'}],[]),false);
+  assert.equal(canReviewItemBilling(row,[{...ready,reserved_invoice_id:'inv'}],[]),false);
+  assert.equal(canReviewItemBilling(row,[{...ready,unit_price_cents:null}],[]),false);
+  assert.equal(canReviewItemBilling(row,[{...ready,completion_status:'open'}],[]),false);
+  const bill = {id:'inv',contractor_id:'office',job_id:'j',status:'paid',invoice_type:'progress',
+    line_items:[{job_work_item_id:'b'}]} as Invoice;
+  const billed = {...ready,id:'b',billing_status:'invoiced',invoiced_invoice_id:'inv'} as JobWorkItem;
+  assert.equal(canReviewItemBilling(row,[ready],[bill]),false);
+  assert.equal(canReviewItemBilling(row,[ready,billed],[bill]),true);
+  assert.equal(canReviewItemBilling(row,[ready,billed],[{...bill,invoice_type:'deposit'}]),false);
+  assert.equal(canReviewItemBilling(row,[billed],[bill]),false);
+});
+
+test('workspace completion refuses a different company, a local edit, a closed job or a report/checklist before a write', async()=>{
+  const {saveServiceCompletion}=await import('../../src/features/work/contractorJobWorkflow');
+  const active={...job,job_type:'service_visit',status:'draft',job_status:'in_progress',updated_at:'2026-12-17'} as Inspection;
+  const client={from:()=>assert.fail('unexpected write')} as never;
+  for(const variant of [{job_status:'completed'},{job_status:undefined},{job_type:'inspection'},
+    {status:'finalized'},{report_storage_path:'saved'},{contractor_id:'other'},{updated_at:''}])
+    await assert.rejects(saveServiceCompletion(client,{...active,...variant} as Inspection,'now',{company:'office'}),/Job details/);
+  await assert.rejects(saveServiceCompletion(client,active,'now',{company:'office',localDraft:job.id}),/Job details/);
 });

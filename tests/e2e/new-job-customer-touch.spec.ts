@@ -9,7 +9,7 @@ test('New Job accepts one tap on a customer result while the search field has fo
     const load = new Function('path', 'return import(path)');
     const { default: React } = await load('/node_modules/.vite/deps/react.js');
     const { default: { createRoot } } = await load('/node_modules/.vite/deps/react-dom_client.js');
-    const { NewJobStart } = await load('/src/features/drafts/NewJobStart.tsx');
+    const { JobDocumentFields } = await load('/src/features/drafts/JobDocumentFields.tsx');
     const { createBlankSharedDraftComposerDraft } = await load('/src/features/drafts/draftComposerMappings.ts');
     const customers = [
       { key: 'connected:a', subjectType: 'connected', customerId: 'a', label: 'Alex', statusLabel: 'Connected',
@@ -20,7 +20,7 @@ test('New Job accepts one tap on a customer result while the search field has fo
     const mount = document.createElement('main');
     document.body.replaceChildren(mount);
     const root = createRoot(mount);
-    const render = (draft: unknown) => root.render(React.createElement(NewJobStart, { draft, customers, onChange: render }));
+    const render = (draft: unknown) => root.render(React.createElement(JobDocumentFields, { draft, customers, starting: true, onChange: render }));
     render(createBlankSharedDraftComposerDraft());
   });
 
