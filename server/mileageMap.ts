@@ -1,14 +1,21 @@
+import { allowSearch, suppliersNear } from './mileageSuppliers.js';
 import { jobView,tiles } from '../src/features/expenses/routeView.js';
 import { locate,type GeoRead } from './plannedMileage.js';
 
 // Browser and GeoJSON use longitude first. Geoapify's default waypoint format is latitude first.
 type Point=[number,number];
 type Stop='job'|Point;
-type MapRequest={op:'map'}|{op:'tiles';z:number;tiles:Point[]}|{op:'route';base:string;stops:Stop[]};
+type MapRequest={op:'suppliers';query:string}|{op:'map'}|{op:'tiles';z:number;tiles:Point[]}|{op:'route';base:string;stops:Stop[]};
 const point=(p:unknown):p is Point=>Array.isArray(p)&&p.length===2&&
   p.every(Number.isFinite)&&Math.abs(p[0])<=180&&Math.abs(p[1])<=85;
 
-export function mapRequest({op,z,tiles,base,stops}:Record<string,unknown>):MapRequest|null{
+export function mapRequest({op,z,tiles,base,stops,query}:Record<string,unknown>):MapRequest|null{
+  if(op==='suppliers'){
+    if(query===undefined)return {op,query:''};
+    if(typeof query!=='string'||!/^([\p{L}\p{N} .&'’()-]){2,48}$/u.test(query)
+      ||query.trim().length<2||!/[\p{L}]/u.test(query))return null;
+    return {op,query:query.trim()};
+  }
   if(op==='map')return {op};
   if(op==='tiles'&&typeof z==='number'&&Number.isInteger(z)&&z>=8&&z<=18&&
     Array.isArray(tiles)&&tiles.length>0&&tiles.length<=(z===8?9:4)&&tiles.every(p=>Array.isArray(p)&&p.length===2&&
@@ -47,6 +54,11 @@ async function tileBatch(z:number,cells:Point[],read:GeoRead,signal:AbortSignal)
   }));
 }
 export async function mapResult(input:MapRequest,saved:{site:string;company:string},read:GeoRead,signal:AbortSignal){
+  if(input.op==='suppliers'){
+    if(!allowSearch(saved.company))return null;
+    const job=await resolve(saved.site,read,signal);
+    return {job,suppliers:await suppliersNear(job,input.query,read,signal)};
+  }
   if(!reserve(saved.company,input.op==='tiles'?input.tiles.length:0))return null;
   if(input.op==='tiles')return {images:await tileBatch(input.z,input.tiles,read,signal)};
   if(input.op==='map'){

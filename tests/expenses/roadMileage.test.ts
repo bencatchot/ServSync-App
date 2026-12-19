@@ -238,3 +238,64 @@ test('Mapbox preview requires the owner and exact shared job, and only returns a
     assert.deepEqual(await (await check(publicEnv,mock('owner',connected))).json(),{token:'pk.fixture.only'});
   }
 });
+
+test('supplier results require the same owner, authorized service property and exact preview',async()=>{
+  for(const rpc of [mock('office').rpc,mock('tech').rpc,mock('owner',true,false).rpc]){
+    let called=false;
+    const r=await mileageHandler(env,rpc,async()=>{called=true;})(
+      request({...input,...{op:'suppliers'}}));
+    assert.equal(r.status,403);assert.equal(called,false);
+  }
+  const {rpc}=mock();
+  const handle=mileageHandler(env,rpc,async()=>{throw Error('must reject');});
+  for(const query of ['','a','a'.repeat(49),'https://fake.invalid','xxx\n','123',false]){
+    assert.equal((await handle(request({...input,...{op:'suppliers',query}}))).status,400);
+  }
+});
+test('supplier choices use only the scoped jobsite and strip extra address, credential and provider fields',async()=>{
+  const {rpc}=mock();const names:string[]=[];
+  const handle=mileageHandler(env,rpc,async(path,args)=>{
+    names.push(path);
+    if(path==='/v1/geocode/search'){
+      assert.equal(args.text,'18 Sample Lane, Testville, XY 00000');
+      return {results:[{result_type:'building',rank:{confidence:1},lon:-87,lat:31}]};
+    }
+    assert.equal(path,'/v2/places');
+    assert.equal(args.filter,'circle:-87,31,25000');
+    assert.equal(args.bias,'proximity:-87,31');
+    assert.equal(args.limit,'20');
+    assert.match(args.categories,/commercial.houseware_and_hardware/);
+    assert.match(args.categories,/commercial.trade/);
+    assert.equal(args.name,undefined);
+    const place=(name:string,lon:number)=>({properties:{name,housenumber:'5',street:'Sample Way',city:'Testville',extra:'omit'},
+      geometry:{type:'Point',coordinates:[lon,31]}});
+    return {features:[place('Garden',-87.02),place('Sample Hardware',-87.03),place('Sample Hardware',-87.0301),
+      place('Wrong side of country',-90),place('',-87.01),place('Bad',200)]};
+  });
+  const payload={...input,...{op:'suppliers',center:[-89,35],radius:999999,limit:500}};
+  const res=await handle(request(payload));
+  assert.equal(res.status,200);assert.match(res.headers.get('cache-control')!,/private, no-store/);
+  assert.deepEqual(await res.json(),{job:[-87,31],suppliers:[
+    {name:'Sample Hardware',point:[-87.03,31],location:'5 Sample Way, Testville'},
+    {name:'Garden',point:[-87.02,31],location:'5 Sample Way, Testville'}]});
+  assert.deepEqual(names,['/v1/geocode/search','/v2/places']);
+  for(let i=1;i<6;i++)assert.equal((await handle(request(payload))).status,200);
+  assert.equal((await handle(request(payload))).status,429);
+  assert.equal(names.length,12);
+});
+test('name lookup accepts a matching Geoapify amenity only, never a guessed street match',async()=>{
+  const {rpc}=mock();
+  const handle=mileageHandler(env,rpc,async(path,args)=>{
+    if(path==='/v2/places'){
+      assert.equal(args.name,'Test Trade');return {features:[]};
+    }
+    if(args.type!=='amenity')return {results:[{result_type:'building',rank:{confidence:1},lon:-87,lat:31}]};
+    assert.equal(args.text,'Test Trade');assert.equal(args.filter,'circle:-87,31,25000');
+    return {results:[
+      {name:'Test Trade Road',result_type:'street',lon:-87.01,lat:31},
+      {name:'Other',result_type:'amenity',lon:-87.05,lat:31},
+      {name:'Test Trade Supply',result_type:'amenity',lon:-87.02,lat:31}]};
+  });
+  const res=await handle(request({...input,...{op:'suppliers',query:'Test Trade'}}));
+  assert.deepEqual(await res.json(),{job:[-87,31],suppliers:[{name:'Test Trade Supply',location:'',point:[-87.02,31]}]});
+});

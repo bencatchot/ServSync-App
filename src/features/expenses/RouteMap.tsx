@@ -4,6 +4,8 @@ import { frame,height,jobView,offset,screen,tiles,validPoint,width,type Point,ty
 import { blankTravel,mileageRate,type TravelInput } from './plannedTravel';
 import {cash} from './jobCloseout';
 
+import { NearbySuppliers } from './NearbySuppliers';
+import { supplierPins, useNearbySuppliers } from './useNearbySuppliers';
 import MapboxPlanner from './MapboxPlanner';
 type Props={
   client:SupabaseClient; draft:string; customer:string; property:string; address:string; base:string;
@@ -78,6 +80,7 @@ export function Planner({client,draft,customer,property,address,base,input,chang
   const layer=useRef<SVGGElement>(null);
   const inFlight=useRef(new Map<string,AbortController>());
   const latest=useRef<View>();
+  const showShops=useRef(false);
   const request=useCallback(async(extra:object,signal:AbortSignal)=>{
     const {data,error}=await client.auth.getSession();
     if(error||!data.session)throw Error();
@@ -89,6 +92,8 @@ export function Planner({client,draft,customer,property,address,base,input,chang
     if(!response.ok)throw Error();
     return response.json();
   },[address,client,customer,draft,property]);
+  const {search,find}=useNearbySuppliers(automatic?job:undefined,request);
+  const [names,setNames]=useState<Record<string,string>>({});
   function receive(cells:ReturnType<typeof tiles>,values:unknown){
     if(!Array.isArray(values)||values.length!==cells.length||
       !values.every(v=>typeof v==='string'&&v.startsWith('iVBORw0KGgo')))throw Error();
@@ -146,6 +151,7 @@ export function Planner({client,draft,customer,property,address,base,input,chang
     reset();
     automatic(null);
     if(!job || base.trim().length<5)return;
+    showShops.current=false;
     const timer=setTimeout(()=>void calculate(),550);
     return ()=>{clearTimeout(timer);pending.current?.abort();};
   // calculate reads the current job, base, stops and request, not price or viewport.
@@ -155,7 +161,7 @@ export function Planner({client,draft,customer,property,address,base,input,chang
   useLayoutEffect(()=>{if(!automatic)reset();return ()=>pending.current?.abort();},
     [automatic,reset,request,base,manual.mode,manual.round,manual.total,manual.store,manual.storeMiles,manual.visits,manual.stops]);
   function update(next:Stop[]){
-    reset();setApplied('');setArmed(false);setStops(next);
+    showShops.current=false;reset();setApplied('');setArmed(false);setStops(next);
   }
   function move(i:number,by:number){
     const next=stops.slice();
@@ -174,6 +180,24 @@ export function Planner({client,draft,customer,property,address,base,input,chang
   }
   function drop(p:Point){
     if(ready && armed && stops.length<5 && validPoint(p))update([...stops,p]);
+  }
+  const selected=(item:{point:Point})=>stops.some(stop=>String(stop)===String(item.point));
+  const pins=view&&job&&!armed&&stops.length<5
+    ? supplierPins(search.items,view,[job,...stops.filter(validPoint),...(result?[result.start]:[])]) : [];
+  function addSupplier(item:{point:Point;name:string}){
+    if(stops.length>=5||selected(item))return;
+    setNames(prev=>({...prev,[String(item.point)]:item.name}));
+    update([...stops,item.point]);
+  }
+  function showSupplierPins(){
+    if(!job)return;
+    setArmed(false);
+    try{
+      navigate(frame([job,...search.items.map(item=>item.point)]));
+      showShops.current=true;
+      layer.current?.ownerSVGElement?.focus({preventScroll:true});
+      layer.current?.ownerSVGElement?.scrollIntoView({block:'center',behavior:'instant'});
+    }catch{setMapError('Pins are too far apart to show together. Add a stop from the list.');}
   }
   function cancelDrag(){
     drag.current=undefined;
@@ -196,7 +220,10 @@ export function Planner({client,draft,customer,property,address,base,input,chang
     const rect=e.currentTarget.getBoundingClientRect();
     const dx=e.clientX-x,dy=e.clientY-y;
     if(moved||Math.hypot(dx,dy)>5){pan(-dx*width/rect.width,-dy*height/rect.height);return;}
-    drop(offset(view,(e.clientX-rect.left)*width/rect.width-width/2,(e.clientY-rect.top)*height/rect.height-height/2));
+    const px=(e.clientX-rect.left)*width/rect.width,py=(e.clientY-rect.top)*height/rect.height;
+    const pin=pins.find(p=>Math.hypot(p.x-px,p.y-py)<=26);
+    if(pin){addSupplier(pin.item);return;}
+    drop(offset(view,px-width/2,py-height/2));
   }
   async function calculate(){
     if(!job||(!automatic&&busy))return;
@@ -213,7 +240,7 @@ export function Planner({client,draft,customer,property,address,base,input,chang
       if(!validPoint(route.job)||String(route.job)!==String(job)||!validPoint(route.start)||!Number.isSafeInteger(route.miles)||
         route.miles<=0||route.miles>99999999||!Array.isArray(route.lines)||route.lines.length!==stops.length+1||
         !route.lines.every((l:unknown)=>Array.isArray(l)&&l.length>=2&&l.every(validPoint)))throw Error();
-      setView(frame([job,route.start,...stops.filter(validPoint),...route.lines.flat()]));
+      if(!showShops.current)setView(frame([job,route.start,...stops.filter(validPoint),...route.lines.flat()]));
       automatic?.(route.miles);
       setResult(route);
     }catch{if(!op.signal.aborted)setWarning('Driving route unavailable. '+fallback);}
@@ -232,13 +259,15 @@ export function Planner({client,draft,customer,property,address,base,input,chang
     {!automatic && <p className="text-xs">One round trip from the base and back. Add up to four stops. Use By trip below for repeated visits or separate store runs.</p>}
     {!view&&!mapError&&<p role="status">Opening map…</p>}
     {view&&job&&<>
-      <div className="flex items-center justify-between gap-1">
+      <div className="flex flex-wrap items-center justify-between gap-1">
         <button type="button" className={btn} aria-pressed={armed} disabled={!ready||stops.length===5} onClick={()=>setArmed(!armed)}>{armed?'Cancel pin':'Add stop'}</button>
         <button type="button" className={btn} onClick={()=>navigate(jobView(job))}>Jobsite</button>
+        {automatic&&<button type="button" className="min-h-11 rounded-lg border border-amber-400 bg-amber-100 px-2 font-semibold text-amber-950 disabled:opacity-60"
+          disabled={!search.items.length||stops.length>=5} onClick={showSupplierPins}>Suppliers</button>}
         {[-1,1].map(n=><button type="button" key={n} aria-label={n===1?'Zoom in':'Zoom out'} className={btn}
           disabled={view.zoom+n>18||view.zoom+n<8} onClick={()=>navigate({...view,zoom:view.zoom+n})}>{n===1?'+':'−'}</button>)}
       </div>
-      <p className="text-xs" role="status">{!ready&&!mapError?'Loading map…':armed?'Tap a spot or press Enter to pin the center.':'Drag or use arrow keys to pan. Choose Add stop to place a pin.'}</p>
+      <p className="text-xs" role="status">{!ready&&!mapError?'Loading map…':armed?'Tap a spot or press Enter to pin the center.':automatic?(pins.length?'Tap a gold supplier pin or choose a store below.':search.items.length?'Choose Suppliers to see pins, or tap a store below.':'Drag or use arrows to pan. Add stop places a pin.'):'Drag or use arrow keys to pan. Choose Add stop to place a pin.'}</p>
       <svg role="group" tabIndex={0} aria-label="Route map" viewBox={'0 0 '+width+' '+height}
         className={'block w-full touch-none select-none rounded-lg bg-slate-200 focus:ring-2 focus:ring-blue-700'+(automatic?' mx-auto max-w-md':'')}
         onPointerDown={e=>{if(!e.isPrimary||e.button!==0){cancelDrag();return;}
@@ -254,6 +283,12 @@ export function Planner({client,draft,customer,property,address,base,input,chang
         {raster(view)}
         {result?.lines.map((line,i)=><polyline key={i} points={line.map(p=>screen(p,view).join(',')).join(' ')}
           stroke="#1553ce" strokeWidth="5" strokeLinejoin="round" fill="none"/>)}
+        {pins.map(({item,i,x,y})=><g key={String(item.point)} className="cursor-pointer" aria-hidden="true"
+          transform={'translate('+x+' '+y+')'}>
+          <title>{item.name}</title>
+          <circle r="18" fill="#ffcf68" stroke="#713f12" strokeWidth="2"/>
+          <text pointerEvents="none" textAnchor="middle" fontSize="16" fontWeight="bold" y="6" fill="#422006">S{i+1}</text>
+        </g>)}
         {[...stops,...(result?[result.start]:[])].map((stop,i)=>{
           const [x,y]=screen(stop==='job'?job:stop,view);
           return <g key={i} transform={'translate('+x+' '+y+')'}>
@@ -268,9 +303,11 @@ export function Planner({client,draft,customer,property,address,base,input,chang
     <p className="text-xs">Powered by <a href="https://www.geoapify.com/" target="_blank" rel="noreferrer" className="underline">Geoapify</a> · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="underline">OpenStreetMap contributors</a></p>
     {mapError && <p role="status">{mapError}</p>}
     {job&&<>
+      {automatic&&<NearbySuppliers search={search} find={find} add={addSupplier} selected={selected}
+        full={stops.length>=5}/>}
       <p className="font-semibold">Base → stops → base</p>
       <ol>{stops.map((stop,i)=><li key={i} className="flex flex-wrap items-center gap-1 border-t border-slate-200 py-1">
-        <span className="mr-auto">{i+1}. {stop==='job'?'Jobsite':'Pin'}</span>
+        <span className="mr-auto min-w-0 break-words">{i+1}. {stop==='job'?'Jobsite':names[String(stop)]??'Pin'}</span>
         {stops.length>1&&[-1,1].map(by=><button type="button" key={by} className={btn}
           aria-label={'Move stop '+(i+1)+(by===1?' down':' up')} disabled={!stops[i+by]} onClick={()=>move(i,by)}>{by===1?'↓':'↑'}</button>)}
         {stop!=='job'&&<button type="button" className={btn} aria-label={'Remove stop '+(i+1)} onClick={()=>update(stops.filter((_,j)=>j!==i))}>Remove</button>}

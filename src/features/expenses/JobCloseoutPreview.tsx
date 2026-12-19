@@ -211,7 +211,7 @@ export function JobCloseoutPreview({ row, recordedCosts, client, scope, setBusy,
           <span className="ml-auto text-sm font-semibold tabular-nums">{preview.issue?'Check miles':preview.entered?cash(preview.trip):'Not entered'}</span>
         </div>
         <p id={idPrefix+'-route'} className="mb-2 mt-1 text-xs leading-5 text-slate-700">{hasRoute?
-          'Public test locations only. Mileage opens the map and shares your jobsite, map area, starting address and stops with Geoapify to calculate the round trip automatically.':
+          'Public test locations only. Mileage shares the jobsite and map area with Geoapify to find nearby suppliers. Your start and stops are sent to calculate the round trip automatically.':
           'Use a total distance or enter miles per visit.'}</p>
         <div className="flex flex-wrap gap-2 text-sm font-semibold">
           {hasRoute && <button type="button" aria-describedby={idPrefix+'-route'} onClick={e=>enter('route',e.currentTarget)}

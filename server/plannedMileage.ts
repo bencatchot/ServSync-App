@@ -29,7 +29,7 @@ function rawRead(path:string,params:Record<string,string>,signal:AbortSignal):Pr
     const fail=()=>reject(new Error('Route unavailable'));
     const tile=/^\/v1\/tile\/osm-carto\/\d{1,2}\/\d{1,6}\/\d{1,6}(?:@2x)?\.png$/.test(path);
     const side=path.endsWith('@2x.png')?512:256;
-    if(!tile && path!=='/v1/geocode/search' && path!=='/v1/routing')return fail();
+    if(!tile && path!=='/v2/places' && path!=='/v1/geocode/search' && path!=='/v1/routing')return fail();
     const query=new URLSearchParams(params);
     const req=get({hostname:tile?'maps.geoapify.com':'api.geoapify.com',path:path+'?'+query,signal},res=>{
       res.on('error',fail);

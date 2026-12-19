@@ -637,6 +637,89 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     expect(await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage]))).not.toMatch(/Ferguson|Jubilee Ace|pk.fixture|22 Fictional Base/);
   });
 
+  test('Jobsite suppliers add once, follow ordered stops, and cannot block manual pins',async({page},info)=>{
+    await page.evaluate(()=>Object.assign((window as unknown as {jobFixture:object}).jobFixture,{travelEnabled:true,travelOnly:true}));
+    const job:Point=[-87.91,30.51],start:Point=[-87.916,30.516];
+    const hardware:Point=[-87.909,30.51],plumbing:Point=[-87.89,30.54];
+    const tile=await page.evaluate(()=>document.createElement('canvas').toDataURL().split(',')[1]);
+    const places=[{name:'Sample Hardware',location:'1 Fixture Road',point:hardware},
+      {name:'Test Plumbing',location:'2 Fixture Road',point:plumbing}];
+    const lookups:string[]=[],routes:unknown[][]=[];
+    let proceed=()=>{};
+    const wait=new Promise<void>(done=>proceed=done);
+    await page.route('**/api/planned-mileage',async r=>{
+      const a=r.request().postDataJSON();
+      if(a.op==='map')return r.fulfill({json:{job,images:tiles(jobView(job)).map(()=>tile)}});
+      if(a.op==='tiles')return r.fulfill({json:{images:a.tiles.map(()=>tile)}});
+      if(a.op==='suppliers'){
+        expect(a.base).toBeUndefined();
+        lookups.push(a.query??'nearby');
+        if(a.query)return r.fulfill({status:503,json:{error:'unavailable'}});
+        await wait;
+        return r.fulfill({json:{job,suppliers:places}});
+      }
+      expect(a.op).toBe('route');
+      routes.push(a.stops);
+      const pts=[start,...a.stops.map((s:unknown)=>s==='job'?job:s),start];
+      const lines=pts.slice(1).map((to,i)=>[pts[i],to]);
+      return r.fulfill({json:{job,start,lines,miles:a.stops.length===3?3000:a.stops.length===2?2400:1200}});
+    });
+    await open(page);await select(page);
+    await page.getByLabel('Job title',{exact:true}).fill('Supplier routing fixture');
+    await expect(button(page,'Add expense')).toBeVisible();
+    await page.getByRole('button',{name:/Job costs & profit/}).click();
+    const dialog=page.getByRole('dialog',{name:'Job costs & profit'});
+    expect(lookups).toEqual([]);
+    await button(page,'Mileage').click();
+    const map=dialog.getByRole('group',{name:'Route map'});
+    await expect(map).toBeInViewport({ratio:1});
+    await dialog.getByLabel('Starting address',{exact:true}).fill('22 Fictional Base');
+    await dialog.getByLabel('Cost per mile ($)',{exact:true}).fill('0.50');
+    await expect(dialog).toContainText('12 mi round trip');
+    proceed();
+    const list=dialog.getByRole('region',{name:'Nearby suppliers'});
+    await expect(list).toContainText('Test Plumbing');
+    await expect(dialog).toContainText('12 mi round trip');
+    await expect(button(page,'Suppliers')).toBeInViewport({ratio:1});
+    await dialog.screenshot({path:info.outputPath('nearby.png')});
+    await button(page,'Jobsite').click();
+    const marker=map.locator('g').filter({has:page.locator('title',{hasText:'Sample Hardware'})}).last().locator('circle');
+    await expect(marker).toBeVisible();
+    if(mobile)await marker.tap();else await marker.click();
+    await expect(dialog).toContainText('24 mi round trip');
+    expect(routes[1]).toEqual(['job',hardware]);
+    await expect(list.getByRole('button',{name:/Added Sample Hardware/})).toBeDisabled();
+    const option=list.getByRole('button',{name:/Add Test Plumbing/});
+    if(mobile)await option.tap();else await option.press('Enter');
+    await expect(dialog).toContainText('30 mi round trip');
+    expect(routes[2]).toEqual(['job',hardware,plumbing]);
+    await button(page,'Suppliers').click();
+    await expect(map).toBeFocused();
+    await map.press('ArrowRight');
+    await button(page,'Zoom out').click();
+    await page.waitForTimeout(650);
+    expect(routes).toHaveLength(3);
+    expect(lookups).toEqual(['nearby']);
+    await button(page,'Move stop 3 up').click();
+    await expect.poll(()=>routes.length).toBe(4);
+    expect(routes[3]).toEqual(['job',plumbing,hardware]);
+    await expect(button(page,'Save mileage')).toBeEnabled();
+    await button(page,'Save mileage').click();
+    await expect(dialog).toContainText('Estimated costs saved privately');
+    await list.getByText('Find by name…').click();
+    await list.getByLabel('Supplier name').fill('No match');
+    await list.getByLabel('Supplier name').press('Enter');
+    await expect(list).toContainText('Search unavailable');
+    await expect(button(page,'Add stop')).toBeEnabled();
+    await expect(dialog).toContainText('30 mi round trip');
+    await button(page,'Back to nearby suppliers').click();
+    await expect(list).toContainText('Test Plumbing');
+    expect(lookups).toEqual(['nearby','No match']);
+    expect(await dialog.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThan(2);
+    expect(await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage]))).not.toMatch(/Test Plumbing|Sample Hardware|Fixture Road/);
+    await dialog.screenshot({path:info.outputPath('suppliers.png')});
+  });
+
   test('Mileage opens directly and saves only current automatic miles without inventing job costs',async({page},info)=>{
     await page.evaluate(()=>Object.assign((window as unknown as {jobFixture:object}).jobFixture,{travelEnabled:true,travelOnly:true}));
     const routes:unknown[][]=[];
@@ -648,6 +731,7 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     await page.route('**/api/planned-mileage',async r=>{
       const a=r.request().postDataJSON();
       requests.push(a.op);
+      if(a.op==='suppliers')return r.fulfill({json:{job,suppliers:[]}});
       if(a.op==='map')return r.fulfill({json:{job,images:tiles(jobView(job)).map(()=>tile)}});
       if(a.op==='tiles')return r.fulfill({json:{images:a.tiles.map(()=>tile)}});
       expect(a.op).toBe('route');
@@ -671,7 +755,7 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     if(mobile)await mileage.tap();else await mileage.press('Enter');
     const map=dialog.getByRole('group',{name:'Route map'});
     await expect(map).toBeInViewport({ratio:1});
-    expect(requests).toEqual(['map']);
+    await expect.poll(()=>requests).toEqual(['map','suppliers']);
     const base=dialog.getByLabel('Starting address',{exact:true});
     const rate=dialog.getByLabel('Cost per mile ($)',{exact:true});
     await base.fill('22 Fictional Base');
