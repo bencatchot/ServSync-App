@@ -269,7 +269,7 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     await expect(button(page,'Start field work')).toHaveCount(0);
     await costButton.click();
     const panel=page.getByRole('region',{name:'Job costs and profit'});
-    await panel.getByText(/Planned materials/).click();
+    await button(page,'Labor and materials').click();
     await panel.getByLabel('Materials ($)').fill('15');
     await panel.getByLabel('Labor hours').fill('1.5');
     await panel.getByLabel('Business cost per hour ($)').fill('30');
@@ -291,7 +291,7 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     await page.getByLabel(/line item 1 description/i).fill('Install faucet');
     await page.getByLabel(/line item 1 unit price/i).fill('120');
     await costButton.click();
-    await panel.getByText(/Planned materials/).click();
+    await button(page,'Labor and materials').click();
     await expect(panel.getByLabel('Labor hours')).toHaveValue('1.50');
     await expect(panel).toContainText('Projected profit$60.00');
     await page.screenshot({path:info.outputPath('projected.png'),fullPage:true});
@@ -360,7 +360,7 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     await page.getByRole('button',{name:/Synthetic valve/}).click();
     await costs.click();
     await expect(panel).toContainText('Working price less recorded costs$275.00');
-    await panel.getByText(/Planned materials/).click();
+    await button(page,'Labor and materials').click();
     await panel.getByLabel('Materials ($)').fill('40');
     await panel.getByLabel('Labor hours').fill('1');
     await panel.getByLabel('Business cost per hour ($)').fill('30');
@@ -371,7 +371,7 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     expect((await calls(page)).filter(name=>name==='servsync_job_expense_submit')).toHaveLength(2);
   });
 
-  test('Costs dialog preserves the working page and unsaved inputs through Escape',async({page})=>{
+  test('Costs dialog preserves the working page and unsaved inputs through Escape',async({page},info)=>{
     await open(page);
     await select(page);
     await page.getByLabel('Job title',{exact:true}).fill('Fictional fixture');
@@ -385,7 +385,29 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     await trigger.click();
     const dialog=page.getByRole('dialog',{name:'Job costs & profit'});
     await expect(dialog).toBeVisible();
-    await dialog.getByText(/Planned materials/).click();
+    const route=button(page,'Plan route');
+    await expect(route).toBeInViewport({ratio:1});
+    await expect(button(page,'Enter miles')).toBeInViewport({ratio:1});
+    await expect(button(page,'Labor and materials')).toBeInViewport({ratio:1});
+    await expect(button(page,'Review recorded expenses')).toBeInViewport({ratio:1});
+    expect(await dialog.evaluate(d=>d.scrollTop)).toBe(0);
+    await dialog.screenshot({path:info.outputPath('cost-home.png')});
+    await route.focus();
+    await page.keyboard.press('Enter');
+    const back=button(page,'Back to costs');
+    await expect(back).toBeFocused();
+    await expect(button(page,'Plan with Mapbox')).toBeInViewport({ratio:1});
+    await expect(button(page,'Plan with Mapbox')).toHaveAccessibleDescription(/service address and map area with Mapbox/);
+    await dialog.screenshot({path:info.outputPath('cost-route.png')});
+    await back.press('Enter');
+    await expect(route).toBeFocused();
+    await route.click();
+    await dialog.getByLabel('Private base address').fill('22 Fictional Base');
+    await back.click();
+    await route.click();
+    await expect(dialog.getByLabel('Private base address')).toHaveValue('22 Fictional Base');
+    await back.click();
+    await button(page,'Labor and materials').click();
     await dialog.getByLabel('Materials ($)').fill('45');
     await expect(dialog.getByText(/Kept until/)).toBeVisible();
     expect(await size()).toEqual(initial);
@@ -414,10 +436,12 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     await button(page,'Save').click();
     await page.getByRole('button',{name:/Job costs & profit/}).click();
     const panel=page.getByRole('region',{name:'Job costs and profit'});
-    await panel.getByText(/Planned materials/).click();
+    await button(page,'Labor and materials').click();
     await panel.getByLabel('Materials ($)').fill('40');
     await panel.getByLabel('Labor hours').fill('1');
     await panel.getByLabel('Business cost per hour ($)').fill('30');
+    await button(page,'Back to costs').click();
+    await button(page,'Enter miles').click();
     await button(page,'Set mileage defaults').click();
     await panel.getByLabel('Default starting address').fill('22 Fictional Base');
     await panel.getByLabel('Default cost per mile ($)').fill('0');
@@ -426,7 +450,7 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     await expect(rate).toHaveValue('0');
     await expect(panel.getByLabel('Visits',{exact:true})).toHaveValue('1');
     await expect(button(page,'Save estimated costs')).toBeEnabled();
-    await panel.getByText('Estimate road mileage').click();
+    await panel.getByText('Map & driving directions').click();
     await expect(panel.getByLabel('Private base address')).toHaveValue('22 Fictional Base');
     await expect(panel).toContainText('18 Sample Lane');
     await rate.fill('0.5');
@@ -447,10 +471,10 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     await button(page,'Back to Work').click();
     await page.getByRole('button',{name:/Fictional fixture/}).click();
     await page.getByRole('button',{name:/Job costs & profit/}).click();
-    await panel.getByText(/Planned materials/).click();
+    await button(page,'Enter miles').click();
     await expect(rate).toHaveValue('0.5');
     await expect(panel).toContainText('Projected profit$215.00');
-    await panel.getByText('Estimate road mileage').click();
+    await panel.getByText('Map & driving directions').click();
     await expect(panel.getByLabel('Private base address')).toHaveValue('');
     expect(await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage]))).not.toMatch(/Fictional Base|Other Base/);
     expect(requests).toBe(0);
@@ -528,20 +552,23 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     await button(page,'Save').click();
     const panel=page.getByRole('dialog',{name:'Job costs & profit'});
     await page.getByRole('button',{name:/Job costs & profit/}).click();
-    await panel.getByText(/Planned materials/).click();
+    await button(page,'Enter miles').click();
     const miles=panel.getByLabel('Total miles for this job');
     await miles.fill('10');
     await panel.getByLabel('Cost per mile ($)').fill('.50');
-    await panel.getByText('Estimate road mileage').click();
+    await panel.getByText('Map & driving directions').click();
     expect(permit).toBe(0);
     const launch=button(page,'Plan with Mapbox');
     const close=button(page,'Close map');
     await launch.click();
     await expect(panel).toContainText('Mapbox isn’t available');
-    await close.click();
-    await expect(button(page,'Plan on map')).toBeVisible();
+    await expect(close).toBeFocused();
+    await close.press('Enter');
+    await expect(launch).toBeFocused();
+    await expect(button(page,'Plan on map with Geoapify')).toBeVisible();
     configured=true;
     await launch.click();
+    await expect(panel.getByLabel('Mapbox route preview')).toBeInViewport({ratio:1});
     const poi=button(page,'Jubilee Ace');
     if(mobile)await poi.tap();else await poi.click();
     await button(page,'Add stop').click();
@@ -582,6 +609,8 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     await expect(miles).toHaveValue('10');
     await expect(panel).not.toContainText(/Ferguson|Home Depot|Jubilee Ace/);
     expect(searches).toBe(1);
+    await button(page,'Back to costs').click();
+    await button(page,'Labor and materials').click();
     await panel.getByLabel('Materials ($)').fill('40');
     await panel.getByLabel('Labor hours').fill('1');
     await panel.getByLabel('Business cost per hour ($)').fill('30');
@@ -593,7 +622,7 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     await page.getByRole('button',{name:/Job costs & profit/}).click();
     await expect(panel).toContainText('Projected profit$225.00');
     await expect(panel).toContainText('Recorded expenses$0.00');
-    await panel.getByText(/Planned materials/).click();
+    await button(page,'Enter miles').click();
     await expect(miles).toHaveValue('10');
     await button(page,'Close job costs').click();
     for(const kind of ['estimate','invoice']){
@@ -651,17 +680,19 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     await button(page,'Save').click();
     const panel=page.getByRole('dialog',{name:'Job costs & profit'});
     await page.getByRole('button',{name:/Job costs & profit/}).click();
-    await panel.getByText(/Planned materials/).click();
+    await button(page,'Labor and materials').click();
     await panel.getByLabel('Materials ($)').fill('40');
     await panel.getByLabel('Labor hours').fill('1');
     await panel.getByLabel('Business cost per hour ($)').fill('30');
+    await button(page,'Back to costs').click();
+    await button(page,'Enter miles').click();
     await panel.getByLabel('Cost per mile ($)').fill('0.50');
-    await panel.getByText('Estimate road mileage').click();
+    await panel.getByText('Map & driving directions').click();
     await panel.getByLabel('Private base address').fill('22 Fictional Base');
     await expect(panel).toContainText('18 Sample Lane');
     await expect(panel).toContainText('shares the service address and the area you view');
     expect(requests).toHaveLength(0);
-    await button(page,'Plan on map').click();
+    await button(page,'Plan on map with Geoapify').click();
     await expect(button(page,'Calculate mileage')).toHaveCount(0);
     const map=panel.getByRole('group',{name:'Route map'});
     const add=button(page,'Add stop');
@@ -737,7 +768,7 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     await expect(miles).toHaveValue('14.5');
     await button(page,'Close map').click();
     tileFailure=true;
-    await button(page,'Plan on map').click();
+    await button(page,'Plan on map with Geoapify').click();
     await expect(panel).toContainText('Map images unavailable');
     await button(page,'Close map').click();
     await expect(miles).toHaveValue('14.5');
@@ -818,13 +849,15 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     await button(page,'Save').click();
     await page.getByRole('button',{name:/Job costs & profit/}).click();
     const panel=page.getByRole('region',{name:'Job costs and profit'});
-    await panel.getByText(/Planned materials/).click();
+    await button(page,'Labor and materials').click();
     await panel.getByLabel('Materials ($)').fill('40');
     await panel.getByLabel('Labor hours').fill('1');
     await panel.getByLabel('Business cost per hour ($)').fill('30');
+    await button(page,'Back to costs').click();
+    await button(page,'Enter miles').click();
     await panel.getByLabel('Cost per mile ($)').fill('0.50');
     await panel.getByLabel('Total miles for this job').fill('10');
-    await panel.getByText('Estimate road mileage').click();
+    await panel.getByText('Map & driving directions').click();
     await expect(panel).toContainText('18 Sample Lane');
     await expect(panel).not.toContainText('1 Other Place');
     const calculate=button(page,'Calculate mileage');
@@ -898,9 +931,9 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     await button(page,'Back to Work').click();
     await page.getByRole('button',{name:/Fictional fixture/}).click();
     await page.getByRole('button',{name:/Job costs & profit/}).click();
-    await panel.getByText(/Planned materials/).click();
+    await button(page,'Enter miles').click();
     await expect(panel).toContainText('Projected profit$215.00');
-    await panel.getByText('Estimate road mileage').click();
+    await panel.getByText('Map & driving directions').click();
     await expect(panel.getByLabel('Private base address')).toHaveValue('');
     await expect(panel.getByLabel('Hardware store address')).toHaveValue('');
     expect(requests).toBe(4);
@@ -928,7 +961,7 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     const panel=page.getByRole('region',{name:'Job costs and profit'});
     const expand=async()=>{
       await page.getByRole('button',{name:/Job costs & profit/}).click();
-      await panel.getByText(/Planned materials/).click();
+      await button(page,'Enter miles').click();
     };
     await expand();
     await panel.getByLabel('Total miles for this job').fill('30');
@@ -936,6 +969,9 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     await expect(panel).toContainText('Planned travel · 30 mi$15.00');
     await expect(panel).toContainText('Materials and labor not entered');
     await expect(panel).toContainText('Projected profitUnknown');
+    await button(page,persistent?'Save estimated costs':'Save materials and labor only').click();
+    await expect(panel.getByLabel('Materials ($)')).toBeFocused();
+    await expect(panel.getByText('Required. Enter 0 for none.')).toHaveCount(3);
     await panel.getByLabel('Materials ($)').fill('40');
     await panel.getByLabel('Labor hours').fill('1');
     await panel.getByLabel('Business cost per hour ($)').fill('30');
@@ -951,6 +987,8 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     await page.getByLabel(/line item 1 unit price/i).fill('300');
     if(await button(page,'Save').isEnabled()) await button(page,'Save').click();
     await page.getByRole('button',{name:/Job costs & profit/}).click();
+    await button(page,'Back to costs').click();
+    await button(page,'Enter miles').click();
     await panel.getByLabel('Enter miles').selectOption('trips');
     await panel.getByLabel('Miles per visit',{exact:true}).fill('12');
     await panel.getByLabel('Visits',{exact:true}).fill('2');
@@ -962,11 +1000,14 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     await expect(panel).toContainText('Projected profit$215.00');
     await expect(page.getByTestId('job-sheet')).not.toContainText(/Planned travel|Projected margin|Cost per mile/);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-    await panel.getByText(/Planned materials/).click();
+    await button(page,'Back to costs').click();
     await page.getByRole('dialog',{name:'Job costs & profit'}).evaluate(el=>el.scrollTop=0);
+    await expect(panel.getByText('$215.00',{exact:true})).toBeVisible();
+    await expect(panel.getByText('$280.00',{exact:true})).toBeVisible();
+    await expect(button(page,'Plan route')).toBeInViewport({ratio:1});
     await page.screenshot({path:info.outputPath('cost-summary.png')});
-    await panel.getByText(/Planned materials/).click();
-    await panel.locator(':scope > details').screenshot({path:info.outputPath('planned.png')});
+    await button(page,'Enter miles').click();
+    await page.getByRole('dialog',{name:'Job costs & profit'}).screenshot({path:info.outputPath('planned.png')});
     await button(page,'Close job costs').click();
     for (const kind of ['estimate','invoice']) {
       await button(page,'Preview').click();

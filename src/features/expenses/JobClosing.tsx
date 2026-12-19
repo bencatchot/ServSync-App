@@ -1,3 +1,4 @@
+import { ReceiptText } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { cash, recordedJobResults, type JobPlanContext } from './jobCloseout';
 
@@ -20,7 +21,9 @@ export function RecordedResults({result,expense}: {expense?:(add:boolean)=>void;
   return <section className="space-y-2 text-sm text-slate-900">
     <div className={expense?'space-y-2 rounded-xl border border-slate-200 p-3':'space-y-2 rounded-xl bg-blue-50 p-3'}>
       {expense && <div className="flex flex-wrap items-center justify-between gap-x-2">
-        <button type="button" aria-label="Review recorded expenses" className="min-h-11 font-semibold text-blue-800 underline" onClick={()=>expense(false)}>View expenses</button>
+        <button type="button" aria-label="Review recorded expenses" className="flex min-h-11 items-center gap-2 text-base font-bold text-blue-800 hover:underline" onClick={()=>expense(false)}>
+          <ReceiptText size={20} aria-hidden/> View expenses
+        </button>
         <button type="button" aria-label="Record another job expense" className="min-h-11 rounded-lg border border-blue-700 px-3 font-semibold text-blue-800" onClick={()=>expense(true)}>+ Add expense</button>
       </div>}
       <dl className="space-y-2">
@@ -30,7 +33,7 @@ export function RecordedResults({result,expense}: {expense?:(add:boolean)=>void;
       </dl>
       <p className="text-xs text-slate-700">
         {costs===0 && 'No costs recorded yet. '}
-        {showPrice && quote===null && 'Working price unavailable. A fully priced scope or estimate is needed. '}
+        {!expense && showPrice && quote===null && 'Working price unavailable. A fully priced scope or estimate is needed. '}
         {expense?'Recorded costs are separate from the plan. This comparison excludes missing expenses and overhead.':'Provisional only. Missing expenses, labor and overhead can reduce profit.'}
       </p>
     </div>

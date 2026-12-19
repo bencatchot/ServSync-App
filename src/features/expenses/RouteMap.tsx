@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { frame,height,jobView,offset,screen,tiles,validPoint,width,type Point,type View } from './routeView';
 import { blankTravel,mileageRate,type TravelInput } from './plannedTravel';
@@ -16,8 +16,21 @@ const primary='min-h-11 rounded-lg bg-blue-700 px-3 font-semibold text-white dis
 const fallback='Close the map to use addresses or manual miles. Your current plan is unchanged.';
 
 export function RouteMap({open,toggle,...props}:Props&{open:boolean;toggle:(open:boolean)=>void}){
+  const notice=useId();
   const box=useRef<HTMLDivElement>(null);
   const [places,showPlaces]=useState(false);
+  const wasOpen=useRef(false);
+  useLayoutEffect(()=>{
+    if(!open && !wasOpen.current)return;
+    wasOpen.current=open;
+    const dialog=box.current?.closest('dialog');
+    if(!dialog?.open || !box.current)return;
+    const target=box.current.querySelectorAll('button')[open||places?0:1];
+    if(!target)return;
+    target.focus({preventScroll:true});
+    // Keep the map visible below the sticky header without moving the job.
+    dialog.scrollTop+=box.current.getBoundingClientRect().top-dialog.getBoundingClientRect().top-92;
+  },[open,places]);
   useEffect(()=>{
     const dialog=box.current?.closest('dialog');
     const close=()=>{if(open)toggle(false);};
@@ -26,10 +39,14 @@ export function RouteMap({open,toggle,...props}:Props&{open:boolean;toggle:(open
   },[open,toggle]);
   return <div className="space-y-2 rounded-lg border border-blue-200 bg-slate-50 p-2" ref={box}>
     {!open && <>
-      <p>Sandbox · Public test locations only. Mapbox receives the service address and map area on opening. Stop and route previews aren’t saved.</p>
-      <button className={primary} type="button" onClick={()=>{showPlaces(true);toggle(true);}}>Plan with Mapbox</button>
-      <p>For a saveable route, opening the map below shares the service address and the area you view with Geoapify.</p>
-      <button className={btn} type="button" onClick={()=>{showPlaces(false);toggle(true);}}>Plan on map</button>
+      <h5 className="font-bold text-blue-950">Interactive map · Preview only</h5>
+      <p className="text-xs leading-5" id={notice}>Use public test locations only. Opening shares the service address and map area with Mapbox. Stops, miles and cost won’t be saved.</p>
+      <button className={primary+' w-full'} aria-describedby={notice} type="button" onClick={()=>{showPlaces(true);toggle(true);}}>Plan with Mapbox</button>
+      <div className="border-t border-blue-200 pt-2">
+        <h5 className="font-bold">Use miles in your plan</h5>
+        <p className="mt-1 text-xs leading-5" id={notice+'-geo'}>Opening shares the service address and the area you view with Geoapify. Apply miles from the map or enter them manually below.</p>
+      </div>
+      <button className={btn+' w-full'} aria-describedby={notice+'-geo'} type="button" onClick={()=>{showPlaces(false);toggle(true);}}>Plan on map with Geoapify</button>
     </>}
     {open && <button className={btn} type="button" onClick={()=>toggle(false)}>Close map</button>}
     {open && (places?

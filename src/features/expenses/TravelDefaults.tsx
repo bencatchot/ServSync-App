@@ -68,7 +68,7 @@ export function TravelDefaults({client,scope,onChange,disabled}:{
     </div>}
     {editing && settings && <div className="space-y-2 pt-2">
       <strong>Private mileage defaults</strong>
-      <p>For your new plans in this business. Saved estimates stay as they are. Only calculating a route shares addresses with Geoapify.</p>
+      <p>For your new plans in this business. Saved estimates stay as they are. Saving defaults does not contact a map provider.</p>
       <label className="block font-semibold">Default starting address
         <input autoComplete="off" spellCheck={false} className={field} maxLength={240} placeholder="Street, city, state and ZIP" value={base} onChange={e=>setBase(e.target.value)}/>
       </label>

@@ -1,4 +1,5 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, ChevronRight, Hammer, Route } from 'lucide-react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Scope } from './ledger';
 import { RoadMileage } from './RoadMileage';
@@ -9,6 +10,7 @@ import { jobPlanGateway, sameTravel, type PlanReply } from './jobPlanGateway';
 import { RecordedResults } from './JobClosing';
 import { cash, compareJobCloseout, hundredths, recordedJobResults, type JobPlanContext } from './jobCloseout';
 
+type View = 'summary' | 'labor' | 'manual' | 'route';
 const hint = 'text-xs text-slate-600';
 
 type PlanState = PlanReply | { kind:'loading' };
@@ -23,6 +25,27 @@ export function JobCloseoutPreview({ row, recordedCosts, client, scope, setBusy,
   const [tried,setTried] = useState(false);
   const idPrefix = useId();
   const fields = useRef<HTMLFieldSetElement>(null);
+  const [view, setView] = useState<View>('summary');
+  const origin = useRef<HTMLButtonElement | null>(null);
+  const back = useRef<HTMLButtonElement>(null);
+  const focusInvalid = useRef<HTMLInputElement | null>(null);
+  const home = view==='summary';
+  const mileage = view==='route' || view==='manual';
+  const hasRoute = !!row.routeProperty && scope.kind==='draft';
+  function enter(next:View, button:HTMLButtonElement) {
+    origin.current=button;
+    setView(next);
+  }
+  useLayoutEffect(()=>{
+    const target=focusInvalid.current ?? (home ? origin.current : back.current);
+    focusInvalid.current=null;
+    const dialog=target?.closest('dialog');
+    if(!dialog?.open || !target)return;
+    dialog.scrollTop=0;
+    target.focus({preventScroll:true});
+    if(target.getBoundingClientRect().bottom>dialog.getBoundingClientRect().bottom)
+      target.scrollIntoView({block:'nearest'});
+  },[view,home]);
   const [materials, setMaterials] = useState('');
   const [hours, setHours] = useState('');
   const [rate, setRate] = useState('');
@@ -83,7 +106,12 @@ export function JobCloseoutPreview({ row, recordedCosts, client, scope, setBusy,
   async function savePlan() {
     if (!valid) {
       setTried(true);
-      fields.current?.querySelectorAll('input')[inputs.findIndex(field=>field[3]===null)]?.focus();
+      const first=fields.current?.querySelectorAll('input')[inputs.findIndex(field=>field[3]===null)];
+      if (view==='labor') first?.focus();
+      else {
+        focusInvalid.current=first??null;
+        setView('labor');
+      }
       return;
     }
     if (!ready || !valid || !dirty || saving || conflict || (persistent && preview.issue)) return;
@@ -116,7 +144,14 @@ export function JobCloseoutPreview({ row, recordedCosts, client, scope, setBusy,
     setAttempt(n=>n+1);
   }
   return <section aria-label="Job costs and profit" className="w-full min-w-0 space-y-3 bg-white p-3 text-slate-900 sm:p-4">
-    <div className="rounded-xl bg-blue-50 p-3 text-blue-950 sm:p-4">
+    {!home && <div className="flex items-center justify-between gap-2">
+      <button ref={back} type="button" onClick={()=>setView('summary')}
+        className="flex min-h-11 items-center gap-1 rounded-lg pr-2 text-sm font-semibold text-blue-800">
+        <ArrowLeft size={17} aria-hidden/> Back to costs
+      </button>
+      <h4 className="text-right font-bold">{mileage?'Mileage':'Labor & materials'}</h4>
+    </div>}
+    <div className="rounded-xl bg-blue-50 p-3 text-blue-950">
       <div className="mb-1 flex items-center justify-between gap-2 text-xs font-semibold">
         <span>Owner only · Before tax</span>
         <span>{saving?'Saving…':temporary?'Preview only':plan.kind==='plan'&&!dirty?'Saved plan':plan.kind==='plan'?'Unsaved changes':'Estimate'}</span>
@@ -124,25 +159,48 @@ export function JobCloseoutPreview({ row, recordedCosts, client, scope, setBusy,
       <div aria-live="polite" className="flex flex-wrap items-baseline justify-between gap-x-2 font-bold">
         <h4>Projected profit</h4><span className="text-2xl tabular-nums">{cash(preview.margin)}</span>
       </div>
-      <dl className="mt-2 space-y-1 border-t border-blue-200 pt-2 text-sm tabular-nums">
-        <div className="flex justify-between gap-2"><dt>{facts.basis} before tax</dt><dd>{cash(facts.quote)}</dd></div>
-        <div className="flex justify-between gap-2"><dt>− Materials &amp; labor</dt><dd>{cash(result.planned)}</dd></div>
-        <div className="flex justify-between gap-2"><dt>− Travel</dt><dd>{preview.entered?cash(preview.trip):'Not entered'}</dd></div>
-      </dl>
-      <p className="mt-2 text-xs">{facts.quote===null?'Add a full price to calculate projected profit.':
-        preview.margin===null?'Complete planned costs below. Use 0 for known zero costs.':
-        preview.entered?'Based on planned costs only.':'Travel is excluded until entered.'}</p>
+      {home && <>
+        <dl className="mt-2 space-y-1 border-t border-blue-200 pt-2 text-sm tabular-nums">
+          <div className="flex justify-between gap-2"><dt>{facts.basis} before tax</dt><dd>{cash(facts.quote)}</dd></div>
+          <div className="flex justify-between gap-2"><dt>− Materials &amp; labor</dt><dd>{cash(result.planned)}</dd></div>
+          <div className="flex justify-between gap-2"><dt>− Travel</dt><dd>{preview.entered?cash(preview.trip):'Not entered'}</dd></div>
+        </dl>
+        <p className="mt-2 text-xs">{facts.quote===null?'Add a full price to calculate projected profit.':
+          preview.issue?'Check the mileage entries to finish the projection.':
+          preview.margin===null?'Enter labor and materials to see projected profit.':
+          preview.entered?'Based on planned costs only.':'Travel is excluded until entered.'}</p>
+      </>}
     </div>
-    <details className="rounded-xl border border-slate-200 px-3 open:pb-3">
-      <summary className="cursor-pointer py-3 text-sm font-semibold">
-        Planned materials, labor &amp; mileage{temporary ? ' · Preview only' : plan.kind==='plan' && !dirty ? ' · Saved' : ' · Optional'}
-      </summary>
-
-      {plan.kind==='loading' && <p role="status">Loading estimated costs…</p>}
-      {!ready && plan.kind!=='loading' && <p role="status">Estimated costs unavailable. <button type="button" className="font-semibold text-blue-800" onClick={reload}>Retry plan</button></p>}
-      {ready && <fieldset ref={fields} className="min-w-0 space-y-3" disabled={saving}>
-        <legend className="sr-only">Estimated job costs</legend>
-        <p className="text-sm">Enter all three to save. Use 0 for none and your own labor cost per hour.</p>
+    {ready && <div hidden={!home} className="space-y-2">
+      <div className="rounded-xl border border-blue-200 p-3">
+        <div className="flex items-center gap-2">
+          <Route className="text-blue-700" size={20} aria-hidden/>
+          <h4 className="font-bold">Mileage</h4>
+          <span className="ml-auto text-sm font-semibold tabular-nums">{preview.issue?'Check miles':preview.entered?cash(preview.trip):'Not entered'}</span>
+        </div>
+        <p className="mb-2 mt-1 text-sm text-slate-600">{hasRoute?'Find suppliers and plan stops on the map.':'Use a total distance or enter miles per visit.'}</p>
+        <div className="flex flex-wrap gap-2 text-sm font-semibold">
+          {hasRoute && <button type="button" onClick={e=>enter('route',e.currentTarget)}
+            className="min-h-11 flex-1 rounded-lg bg-blue-700 px-3 text-white hover:bg-blue-800">Plan route</button>}
+          <button type="button" onClick={e=>enter('manual',e.currentTarget)}
+            className="min-h-11 flex-1 rounded-lg border border-blue-300 px-3 text-blue-800 hover:bg-blue-50">Enter miles</button>
+        </div>
+      </div>
+      <button type="button" aria-label="Labor and materials" onClick={e=>enter('labor',e.currentTarget)}
+        className="flex min-h-16 w-full items-center gap-2 rounded-xl border border-slate-200 p-3 text-left hover:bg-slate-50">
+        <Hammer className="shrink-0 text-blue-700" size={20} aria-hidden/>
+        <span className="grow"><strong className="block">Labor &amp; materials</strong><span className="text-xs text-slate-600">Hours, hourly cost and supplies</span></span>
+        <span className="text-sm font-semibold tabular-nums">{valid?cash(result.planned):'Edit'}</span>
+        <ChevronRight size={18} className="shrink-0 text-blue-700" aria-hidden/>
+      </button>
+    </div>}
+    <div hidden={!home}><RecordedResults result={facts} expense={expense}/></div>
+    {plan.kind==='loading' && <p role="status">Loading estimated costs…</p>}
+    {!ready && plan.kind!=='loading' && <p role="status">Estimated costs unavailable. <button type="button" className="font-semibold text-blue-800" onClick={reload}>Retry plan</button></p>}
+    {ready && <fieldset ref={fields} className="min-w-0 space-y-3" disabled={saving}>
+      <legend className="sr-only">Estimated job costs</legend>
+      <div hidden={view!=='labor'} className="space-y-3">
+        <p className="text-sm">Enter all three to save. Use 0 for none. Enter what labor costs your business, not what you charge.</p>
         <div className="grid gap-2 sm:grid-cols-3">
           {inputs.map(([label,value,set,parsed],i)=>{
             const invalid = (tried || value!=='') && parsed===null;
@@ -158,19 +216,23 @@ export function JobCloseoutPreview({ row, recordedCosts, client, scope, setBusy,
             </div>;
           })}
         </div>
+      </div>
+      <div hidden={!mileage} className="space-y-3">
         <TravelFields input={displayed} result={preview} persistent={persistent}
-          change={updateTravel} routing={<>
-            {persistent && <TravelDefaults key={kind+id} client={client} scope={scope} disabled={saving} onChange={setDefaults}/>}
-            {row.routeProperty && scope.kind==='draft' &&
+          change={updateTravel} routing={row.routeProperty && scope.kind==='draft' &&
             <RoadMileage key={[scope.id,row.routeProperty.customer,row.routeProperty.property].join(':')}
-              client={client} draft={scope.id} site={row.routeProperty} defaultBase={defaults?.base??''} input={displayed} change={updateTravel} saving={saving}/>}
-          </>}/>
+              active={mileage} startOpen={view==='route'} client={client} draft={scope.id} site={row.routeProperty}
+              defaultBase={defaults?.base??''} input={displayed} change={updateTravel} saving={saving}/>}/>
+        {persistent && <TravelDefaults key={kind+id} client={client} scope={scope} disabled={saving} onChange={setDefaults}/>}
+      </div>
+      {(!home || changed || feedback || conflict) && <>
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-100 p-3 text-sm font-semibold">
           <span>Total planned costs</span><span>{cash(preview.total)}</span>
         </div>
         {preview.entered && !valid && <p className={hint}>{!materials && !hours && !rate
           ? 'Materials and labor not entered.' : 'Complete the materials and labor fields.'} Enter 0 for known zero costs to see the full projection.</p>}
         {facts.quote===null && <p className={hint}>A fully priced scope or estimate is needed to project profit.</p>}
+        {!mileage && preview.issue && <p role="status" className="text-sm text-amber-900">Check mileage before saving. {preview.issue}</p>}
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" disabled={!dirty || saving || conflict || Boolean(persistent && preview.issue)} onClick={()=>void savePlan()}
             className="min-h-11 w-full rounded-lg bg-blue-700 sm:w-auto px-3 text-sm font-semibold text-white disabled:opacity-60">
@@ -180,8 +242,7 @@ export function JobCloseoutPreview({ row, recordedCosts, client, scope, setBusy,
           {dirty && !saving && !feedback && <span className={hint}>{!materials && !hours && !rate?'Materials and labor are blank.':'Unsaved changes'}</span>}
         </div>
         {feedback && <p className={hint} role="status">{feedback}</p>}
-      </fieldset>}
-    </details>
-    <RecordedResults result={facts} expense={expense}/>
+      </>}
+    </fieldset>}
   </section>;
 }

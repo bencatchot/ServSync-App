@@ -13,10 +13,16 @@ const fallback='Enter the miles manually below.';
 const units=(n:number)=>String(n/100);
 const field='mt-1 block w-full min-h-11 rounded-lg border border-slate-400 bg-white px-2 text-base font-normal';
 
-export function RoadMileage({client,draft,site,input,change,saving,defaultBase}:{
+export function RoadMileage({client,draft,site,input,change,saving,defaultBase,startOpen,active}:{
+  startOpen:boolean; active:boolean;
   defaultBase:string; client:SupabaseClient; draft:string; site:RouteProperty; input:TravelInput; change:(next:TravelInput)=>void; saving:boolean;
 }) {
   const noticeId=useId();
+  const disclosure=useRef<HTMLDetailsElement>(null);
+  // Back dismisses the map, but keep private typed overrides while switching cost panels.
+  useLayoutEffect(()=>{
+    if(disclosure.current)disclosure.current.open=active && startOpen;
+  },[active,startOpen]);
   const [override,setBase]=useState<string>();
   const base=override??defaultBase;
   const [store,setStore]=useState('');
@@ -45,6 +51,7 @@ export function RoadMileage({client,draft,site,input,change,saving,defaultBase}:
   async function reveal(open:boolean){
     const id=++generation.current;
     reset();setAddress(undefined);setMapOpen(false);
+    if(!active)return;
     if(!open){setBase(undefined);setStore('');return;}
     const value=await site.resolve().catch(()=>null);
     if(generation.current===id)setAddress(value?.serviceAddress||'');
@@ -83,11 +90,11 @@ export function RoadMileage({client,draft,site,input,change,saving,defaultBase}:
     }catch{if(!operation.signal.aborted)setMessage('Road mileage unavailable. '+fallback);}
     finally{clearTimeout(timeout);if(!operation.signal.aborted)setBusy(false);}
   }
-  return <details className="rounded-lg border border-slate-200 px-3 text-sm" onToggle={e=>void reveal(e.currentTarget.open)}>
-    <summary className="min-h-11 cursor-pointer py-3 font-semibold text-blue-800">Estimate road mileage</summary>
+  return <details ref={disclosure} className="rounded-lg border border-slate-200 px-3 text-sm" onToggle={e=>void reveal(e.currentTarget.open)}>
+    <summary className="min-h-11 cursor-pointer py-3 font-semibold text-blue-800">Map &amp; driving directions</summary>
     <div className="space-y-3 pb-3">
       <p className="whitespace-pre-line break-words"><strong>Service address</strong>{'\n'}{address===undefined?'Checking…':address||'No shared street address. '+fallback}</p>
-      {address && <>
+      {active && address && <>
         <label className="block font-semibold">Private base address
           <input autoComplete="off" maxLength={240} spellCheck={false} className={field} value={base}
             placeholder="Street, city, state and ZIP" onChange={e=>setBase(e.target.value)}/>

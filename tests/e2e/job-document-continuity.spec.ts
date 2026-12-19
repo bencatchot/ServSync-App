@@ -159,11 +159,13 @@ for (const mobile of [false, true]) test.describe(mobile ? 'phone' : 'desktop', 
     await button('Review partial invoice').click();
     await expect(page.locator('main')).toHaveAttribute('data-reviewed','yes');
     await closeout.click();
-    await page.getByText(/Planned materials/).click();
+    await button('Labor and materials').click();
     const materials = page.getByLabel('Materials ($)',{exact:true});
     await materials.fill('74');
+    await button('Back to costs').click();
     await button('Review recorded expenses').click();
     await button('Close expenses').click();
+    await button('Labor and materials').click();
     await expect(materials).toHaveValue('74');
     await capture('expanded');
   });

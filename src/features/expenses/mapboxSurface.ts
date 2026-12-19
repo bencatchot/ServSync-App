@@ -44,7 +44,11 @@ export function createSurface(container:HTMLDivElement,token:string,job:Point,
     el.textContent=label;
     el.setAttribute('aria-label',item.name);
     el.style.cssText='border:2px solid white;border-radius:50%;width:36px;height:36px;font-weight:bold;color:white;background:'+color;
-    if(interactive)el.onclick=e=>{e.stopPropagation();select(item);};
+    if(interactive){
+      // Mapbox otherwise exposes even clickable markers as images.
+      el.setAttribute('role','button');
+      el.onclick=e=>{e.stopPropagation();select(item);};
+    }
     else{el.tabIndex=-1;el.style.pointerEvents='none';el.disabled=true;}
     markers.push(new mapboxgl.Marker({element:el}).setLngLat(item.point).addTo(map));
   }
