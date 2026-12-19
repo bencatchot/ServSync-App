@@ -640,7 +640,7 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
   test('Jobsite suppliers add once, follow ordered stops, and cannot block manual pins',async({page},info)=>{
     await page.evaluate(()=>Object.assign((window as unknown as {jobFixture:object}).jobFixture,{travelEnabled:true,travelOnly:true}));
     const job:Point=[-87.91,30.51],start:Point=[-87.916,30.516];
-    const hardware:Point=[-87.909,30.51],plumbing:Point=[-87.89,30.54];
+    const hardware:Point=[-87.909,30.5106],plumbing:Point=[-87.89,30.54];
     const tile=await page.evaluate(()=>document.createElement('canvas').toDataURL().split(',')[1]);
     const places=[{name:'Sample Hardware',location:'1 Fixture Road',point:hardware},
       {name:'Test Plumbing',location:'2 Fixture Road',point:plumbing}];
@@ -685,7 +685,9 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     await button(page,'Jobsite').click();
     const marker=map.locator('g').filter({has:page.locator('title',{hasText:'Sample Hardware'})}).last().locator('circle');
     await expect(marker).toBeVisible();
-    if(mobile)await marker.tap();else await marker.click();
+    const markerLabel=map.locator('text').filter({hasText:'Sample Hardware'});
+    await expect(markerLabel).toBeVisible();
+    if(mobile)await marker.tap();else await markerLabel.click();
     await expect(dialog).toContainText('24 mi round trip');
     expect(routes[1]).toEqual(['job',hardware]);
     await expect(list.getByRole('button',{name:/Added Sample Hardware/})).toBeDisabled();

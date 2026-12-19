@@ -39,10 +39,22 @@ export function useNearbySuppliers(job:Point|undefined,request:Request){
 // The corresponding named buttons remain available for offscreen or overlapping markers.
 export function supplierPins(items:Supplier[],view:View,occupied:Point[]){
   const positions=occupied.map(p=>screen(p,view));
-  return items.flatMap((item,i)=>{
+  const pins=items.flatMap((item,i)=>{
     const [x,y]=screen(item.point,view);
     if(x<19||y<19||x>width-19||y>height-19||positions.some(([a,b])=>Math.hypot(x-a,y-b)<55))return [];
     positions.push([x,y]);
     return [{item,i,x,y}];
+  });
+  const labels:{left:number;right:number;top:number}[]=[];
+  return pins.map(pin=>{
+    const {x,y,item}=pin;
+    const short=item.name.length>16?item.name.slice(0,15).trimEnd()+'…':item.name;
+    const size=Math.max(58,short.length*8+14);
+    const left=[x+21,x-21-size].find(a=>a>=3&&a+size<=width-3&&
+      positions.every(([px,py])=>px===x&&py===y || Math.abs(py-y)>37||px<a-24||px>a+size+24)&&
+      labels.every(box=>Math.abs(box.top-y)>34||box.right<a-4||box.left>a+size+4));
+    if(left===undefined)return {...pin,label:null};
+    labels.push({left,right:left+size,top:y});
+    return {...pin,label:{left,size,short}};
   });
 }

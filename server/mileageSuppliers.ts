@@ -38,22 +38,21 @@ export async function suppliersNear(job:Point,query:string,read:GeoRead,signal:A
     const street=[label(p.housenumber),label(p.street)].filter(Boolean).join(' ');
     const location=[street,label(p.city)].filter(Boolean).join(', ');
     const tags=Array.isArray(p.categories)?p.categories.filter(t=>typeof t==='string').join(' '):'';
-    const priority=/hardware|plumbing|lumber|building supply|home depot|lowe['’]?s|ferguson|builder|supply|tools/i.test(name)
-      || /hardware_and_tools|doityourself|building_materials|commercial\.trade/.test(tags)?0:1;
+    const priority=/hardware|plumbing|home depot|lowe['’]?s|ferguson|tools/i.test(name)
+      || /hardware_and_tools|doityourself/.test(tags)?0:
+      /lumber|building supply|builder|millwork/i.test(name)||tags.includes('building_materials')?1:2;
     matches.push({name,location,point,distance,priority});
   }
-  const payload=record(await read('/v2/places',{
-    ...area,limit:'20',categories:query?'commercial,building.commercial,building.industrial':categories.join(','),
-    ...(query?{name:query}:{}),
-  },signal));
-  if(!Array.isArray(payload.features))throw Error('places');
-  for(const value of payload.features.slice(0,20)){
-    const item=record(value), geo=record(item.geometry);
-    if(geo.type==='Point')add(record(item.properties),geo.coordinates);
-  }
-  // A named amenity can be indexed by geocoding without being categorized as a store.
-  // Never substitute a street, postcode or the coordinates of a guessed branch.
-  if(query&&!matches.length){
+  if(!query){
+    const payload=record(await read('/v2/places',{...area,limit:'20',categories:categories.join(',')},signal));
+    if(!Array.isArray(payload.features))throw Error('places');
+    for(const value of payload.features.slice(0,20)){
+      const item=record(value), geo=record(item.geometry);
+      if(geo.type==='Point')add(record(item.properties),geo.coordinates);
+    }
+  }else{
+    // A broad commercial Places name scan can exhaust the request deadline.
+    // Search Geoapify's amenity index directly. Never substitute a street or postcode.
     const data=record(await read('/v1/geocode/search',{...area,text:query,type:'amenity',format:'json',limit:'6'},signal));
     if(!Array.isArray(data.results))throw Error('places');
     for(const value of data.results.slice(0,6)){

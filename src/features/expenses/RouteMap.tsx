@@ -221,7 +221,8 @@ export function Planner({client,draft,customer,property,address,base,input,chang
     const dx=e.clientX-x,dy=e.clientY-y;
     if(moved||Math.hypot(dx,dy)>5){pan(-dx*width/rect.width,-dy*height/rect.height);return;}
     const px=(e.clientX-rect.left)*width/rect.width,py=(e.clientY-rect.top)*height/rect.height;
-    const pin=pins.find(p=>Math.hypot(p.x-px,p.y-py)<=26);
+    const pin=pins.find(p=>Math.hypot(p.x-px,p.y-py)<=26) ??
+      pins.find(({label,y})=>label&&Math.abs(y-py)<=15&&px>=label.left&&px<=label.left+label.size);
     if(pin){addSupplier(pin.item);return;}
     drop(offset(view,px-width/2,py-height/2));
   }
@@ -283,9 +284,14 @@ export function Planner({client,draft,customer,property,address,base,input,chang
         {raster(view)}
         {result?.lines.map((line,i)=><polyline key={i} points={line.map(p=>screen(p,view).join(',')).join(' ')}
           stroke="#1553ce" strokeWidth="5" strokeLinejoin="round" fill="none"/>)}
-        {pins.map(({item,i,x,y})=><g key={String(item.point)} className="cursor-pointer" aria-hidden="true"
+        {pins.map(({item,i,x,y,label})=><g key={String(item.point)} className="cursor-pointer" aria-hidden="true"
           transform={'translate('+x+' '+y+')'}>
           <title>{item.name}</title>
+          {label&&<g transform={'translate('+(label.left-x)+' 0)'}>
+            <rect y="-15" rx="7" width={label.size} height="30" fill="#fff8e6" stroke="#854d0e"/>
+            <text y="5" x={label.size/2} textLength={label.size-14} lengthAdjust="spacingAndGlyphs" textAnchor="middle"
+              fontWeight="bold" fontSize="15" fill="#422006">{label.short}</text>
+          </g>}
           <circle r="18" fill="#ffcf68" stroke="#713f12" strokeWidth="2"/>
           <text pointerEvents="none" textAnchor="middle" fontSize="16" fontWeight="bold" y="6" fill="#422006">S{i+1}</text>
         </g>)}

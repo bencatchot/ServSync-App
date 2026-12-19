@@ -286,9 +286,7 @@ test('supplier choices use only the scoped jobsite and strip extra address, cred
 test('name lookup accepts a matching Geoapify amenity only, never a guessed street match',async()=>{
   const {rpc}=mock();
   const handle=mileageHandler(env,rpc,async(path,args)=>{
-    if(path==='/v2/places'){
-      assert.equal(args.name,'Test Trade');return {features:[]};
-    }
+    assert.equal(path,'/v1/geocode/search');
     if(args.type!=='amenity')return {results:[{result_type:'building',rank:{confidence:1},lon:-87,lat:31}]};
     assert.equal(args.text,'Test Trade');assert.equal(args.filter,'circle:-87,31,25000');
     return {results:[

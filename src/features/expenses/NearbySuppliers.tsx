@@ -28,7 +28,7 @@ export function NearbySuppliers({search,find,add,selected,full}:{
         <span className="rounded-full bg-amber-100 px-2 py-1 text-xs font-bold text-amber-950">S{i+1}</span>
         <span className="min-w-0 grow break-words"><strong>{item.name}</strong>
           {item.location&&<span className="block text-xs text-slate-600">{item.location}</span>}</span>
-        <span className="font-semibold text-blue-800">{added?'Added':full?'':'+ Add'}</span>
+        <span className="shrink-0 whitespace-nowrap font-semibold text-blue-800">{added?'Added':full?'':'+ Add'}</span>
       </button>;
     })}
     {items.length>3&&<button type="button" className={link} aria-expanded={expanded}
