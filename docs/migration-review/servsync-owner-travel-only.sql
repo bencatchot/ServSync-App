@@ -114,12 +114,12 @@ begin
   end if;
 
   if p_action='save' then
+    if p_revision is null or p_revision<0 then return bad; end if;
     if mileage_only then
       if not write_travel then return bad; end if;
     elsif p_materials_cents is null or p_materials_cents not between 0 and 999999999
        or p_labor_hours_hundredths is null or p_labor_hours_hundredths not between 0 and 1000000
-       or p_labor_rate_cents is null or p_labor_rate_cents not between 0 and 999999999
-       or p_revision is null or p_revision<0 then return '{"kind":"invalid"}'::jsonb; end if;
+       or p_labor_rate_cents is null or p_labor_rate_cents not between 0 and 999999999 then return bad; end if;
     perform pg_advisory_xact_lock(hashtextextended('owner-job-plan:'||s.contractor_id||':'||canonical_kind||':'||canonical_id,0));
   end if;
 

@@ -19,6 +19,8 @@ declare
  x jsonb;
 begin
   assert servsync_owner_job_plan('draft',d,'read')->>'travel_only_supported'='true';
+  assert servsync_owner_job_plan('draft',d,a,null,null,null,null)->>'kind'='invalid';
+  assert servsync_owner_job_plan('draft',d,a,null,null,null,-1)->>'kind'='invalid';
   assert servsync_owner_job_plan('draft',d,'save_mileage:null',null,null,null,0)->>'kind'='invalid';
   assert servsync_owner_job_plan('draft',d,a,null,0,null,0)->>'kind'='invalid';
   assert servsync_owner_job_plan('draft',d,'save',null,null,null,0)->>'kind'='invalid';
