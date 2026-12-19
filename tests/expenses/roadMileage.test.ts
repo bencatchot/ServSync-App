@@ -216,3 +216,25 @@ test('map and routing reads share a five-start rolling budget and discard cancel
   assert.equal(starts.length,6);
   assert.ok(starts[5]-starts[0]>=1000);
 });
+
+test('Mapbox preview requires the owner and exact shared job, and only returns a public token',async()=>{
+  const publicEnv={...env,SERVSYNC_GEOAPIFY_API_KEY:'',SERVSYNC_MAPBOX_PUBLIC_TOKEN:'pk.fixture.only'};
+  const body={...input,op:'mapbox'};
+  const check=async(config:NodeJS.ProcessEnv,setup=mock(),data=body)=>{
+    const res=await mileageHandler(config,setup.rpc)(request(data));
+    assert.match(res.headers.get('Cache-Control')!,/private, no-store/);
+    return res;
+  };
+  for(const role of ['office','tech','homeowner','other company']){
+    assert.equal((await check(publicEnv,mock(role))).status,403);
+  }
+  assert.equal((await check(publicEnv,mock('owner',true,false))).status,403);
+  assert.equal((await check(publicEnv,mock(),{...body,fingerprint:'old'})).status,403);
+  assert.equal((await check({...publicEnv,VERCEL_ENV:'production'})).status,404);
+  for(const token of ['','sk.fixture.only','pk.secret']){
+    assert.equal((await check({...publicEnv,SERVSYNC_MAPBOX_PUBLIC_TOKEN:token})).status,503);
+  }
+  for(const connected of [true,false]){
+    assert.deepEqual(await (await check(publicEnv,mock('owner',connected))).json(),{token:'pk.fixture.only'});
+  }
+});

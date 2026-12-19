@@ -4,6 +4,7 @@ import { frame,height,jobView,offset,screen,tiles,validPoint,width,type Point,ty
 import { blankTravel,mileageRate,type TravelInput } from './plannedTravel';
 import {cash} from './jobCloseout';
 
+import MapboxPlanner from './MapboxPlanner';
 type Props={
   client:SupabaseClient; draft:string; customer:string; property:string; address:string; base:string;
   input:TravelInput; change:(next:TravelInput)=>void;
@@ -16,6 +17,7 @@ const fallback='Close the map to use addresses or manual miles. Your current pla
 
 export function RouteMap({open,toggle,...props}:Props&{open:boolean;toggle:(open:boolean)=>void}){
   const box=useRef<HTMLDivElement>(null);
+  const [places,showPlaces]=useState(false);
   useEffect(()=>{
     const dialog=box.current?.closest('dialog');
     const close=()=>{if(open)toggle(false);};
@@ -23,9 +25,18 @@ export function RouteMap({open,toggle,...props}:Props&{open:boolean;toggle:(open
     return ()=>dialog?.removeEventListener('close',close);
   },[open,toggle]);
   return <div className="space-y-2 rounded-lg border border-blue-200 bg-slate-50 p-2" ref={box}>
-    <p>Sandbox · Use public test locations only. Opening the map shares the service address and the area you view with Geoapify. Panning and zooming request new map images.</p>
-    <button className={btn} type="button" aria-expanded={open} onClick={()=>toggle(!open)}>{open?'Close map':'Plan on map'}</button>
-    {open && <Planner key={[props.draft,props.customer,props.property,props.address].join('|')} {...props}/>}
+    {!open && <>
+      <p>Sandbox · Public test locations only. Mapbox receives the service address and map area on opening. Stop and route previews aren’t saved.</p>
+      <button className={primary} type="button" onClick={()=>{showPlaces(true);toggle(true);}}>Plan with Mapbox</button>
+      <p>For a saveable route, opening the map below shares the service address and the area you view with Geoapify.</p>
+      <button className={btn} type="button" onClick={()=>{showPlaces(false);toggle(true);}}>Plan on map</button>
+    </>}
+    {open && <button className={btn} type="button" onClick={()=>toggle(false)}>Close map</button>}
+    {open && (places?
+      <MapboxPlanner key={[props.draft,props.customer,props.property,props.address].join('|')}
+        client={props.client} draft={props.draft} customer={props.customer} property={props.property}
+        address={props.address} base={props.base} rate={props.input.rate}/>
+    :<Planner key={[props.draft,props.customer,props.property,props.address].join('|')} {...props}/>)}
   </div>;
 }
 

@@ -66,7 +66,7 @@ export function mileageHandler(env:NodeJS.ProcessEnv,transport:typeof fetch=fetc
     const auth=request.headers.get('authorization');
     if(!auth || !/^Bearer [^\s]+$/.test(auth))return reply(401,{error:'unavailable'});
     const key=env.SERVSYNC_GEOAPIFY_API_KEY?.trim(),anon=env.VITE_SUPABASE_ANON_KEY;
-    if(!key||!anon)return reply(503,{error:'unconfigured'});
+    if(!anon)return reply(503,{error:'unconfigured'});
     const invalid=()=>reply(400,{error:'invalid'});
     let input:RecordData;
     try {
@@ -83,9 +83,11 @@ export function mileageHandler(env:NodeJS.ProcessEnv,transport:typeof fetch=fetc
       input=obj(JSON.parse(Buffer.concat(chunks).toString()));
     } catch {return invalid();}
     const {base,store,kind}=input;
+    const places=input.op==='mapbox';
+    if(!places&&!key)return reply(503,{error:'unconfigured'});
     const map=mapRequest(input);
-    if(input.op!==undefined && !map)return invalid();
-    if(!uuid(input.draft)||!uuid(input.customer)||!uuid(input.property)||(!map && (!address(base)||
+    if(input.op!==undefined && !places && !map)return invalid();
+    if(!uuid(input.draft)||!uuid(input.customer)||!uuid(input.property)||(!places && !map && (!address(base)||
        !['none','round','detour'].includes(String(kind))||typeof kind!=='string'||
        (kind==='none'?store!=='':!address(store)))))return invalid();
     const timeout=AbortSignal.timeout(12000);
@@ -99,6 +101,13 @@ export function mileageHandler(env:NodeJS.ProcessEnv,transport:typeof fetch=fetc
     try {
       const saved=await destination(input,rpc);
       if(!saved)return reply(403,{error:'property'});
+      if(places){
+        // Only a dedicated browser token can leave this owner-checked Sandbox route.
+        const token=env.SERVSYNC_MAPBOX_PUBLIC_TOKEN?.trim();
+        return token && /^pk\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token)
+          ?reply(200,{token}):reply(503,{error:'unconfigured'});
+      }
+      if(!key)return reply(503,{error:'unconfigured'});
       if(map){
         const result=await mapResult(map,saved,provider??geoReader(key),timeout);
         return result ? reply(200,result) : reply(429,{error:'busy'});

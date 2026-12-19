@@ -456,6 +456,158 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     expect(requests).toBe(0);
   });
 
+  test('Mapbox previews a tapped place and ordered supplier trip without writing the plan',async({page})=>{
+    await page.evaluate(()=>{(window as unknown as {jobFixture:{travelEnabled:boolean}}).jobFixture.travelEnabled=true;});
+    let configured=false,searches=0,permit=0,release=()=>{};
+    const wait=new Promise<void>(done=>{release=done;});
+    const paths:string[]=[];
+    await page.route('**/api/planned-mileage',route=>{
+      expect(Object.keys(route.request().postDataJSON()).sort()).toEqual(['customer','draft','fingerprint','op','property']);
+      expect(route.request().postDataJSON().op).toBe('mapbox');
+      permit++;
+      return configured?route.fulfill({json:{token:'pk.fixture.only'}}):route.fulfill({status:503,json:{error:'unconfigured'}});
+    });
+    // Stand-in for the GL renderer, with the Standard featureset interaction contract.
+    await page.route('**/node_modules/.vite/deps/mapbox-gl.js*',r=>r.fulfill({contentType:'application/javascript',body:`
+      export default {supported:()=>true,NavigationControl:class{},LngLatBounds:class{extend(){}},
+        Marker:class{constructor({element}){this.el=element} setLngLat(){return this}
+          addTo(map){map.c.append(this.el);return this}remove(){this.el.remove()}},
+        Map:class{
+          constructor({container,style,center}){
+            if(style!=='mapbox://styles/mapbox/standard'||String(center)!=='-87.86,30.51')throw Error();
+            this.c=container
+          }
+          once(name,fn){if(name==='load')setTimeout(fn,0)}
+          addInteraction(id,{target,handler}){
+            if(target.featuresetId!=='poi'||target.importId!=='basemap')throw Error();
+            const poi=document.createElement('button');
+            poi.type='button';poi.textContent='Jubilee Ace';
+            poi.onclick=()=>handler({feature:{properties:{name:poi.textContent},geometry:{type:'Point',coordinates:[-87.9,30.52]}}});
+            this.c.append(poi)
+          }
+          on(){}addControl(){}resize(){}addLayer(){}addSource(){}jumpTo(){}fitBounds(){}
+          getSource(){return {setData:x=>{this.c.dataset.line=String(x.geometry?.coordinates?.length??0)}}}
+          remove(){this.c.replaceChildren()}
+        }}
+    `}));
+    const job=[-87.86,30.51],base=[-87.91,30.5];
+    await page.route('https://api.mapbox.com/**',async route=>{
+      const {pathname,searchParams:q}=new URL(route.request().url());
+      expect(q.get('access_token')).toBe('pk.fixture.only');
+      if(pathname==='/search/geocode/v6/forward'){
+        expect(q.get('permanent')).toBe('false');
+        const site=q.get('q')!.startsWith('18 Sample Lane');
+        if(!site)expect(q.get('q')).toBe('22 Fictional Base');
+        return route.fulfill({json:{features:[{geometry:{type:'Point',coordinates:site?job:base},
+          properties:{feature_type:'address',match_code:{confidence:'exact'}}}]}});
+      }
+      if(pathname==='/search/searchbox/v1/forward'){
+        searches++;
+        expect(q.get('limit')).toBe('6');
+        expect(q.get('proximity')).toBe(job.join(','));
+        expect(q.get('types')).toBe('poi');
+        return route.fulfill({json:{features:['Ferguson','Home Depot'].map((name,i)=>({
+          geometry:{type:'Point',coordinates:[-87.88,i?30.54:30.53]},properties:{name,feature_type:'poi'}}))}});
+      }
+      expect(pathname).toContain('/directions/v5/mapbox/driving/');
+      const path=pathname.split('/').pop()!;
+      paths.push(path);
+      const count=paths.length;
+      if(count===2)await wait;
+      if(count===4)return route.fulfill({status:503,json:{}});
+      const coords=path.split(';').map(p=>p.split(',').map(Number));
+      await route.fulfill({json:{code:'Ok',routes:[{distance:(count===1?12:count===2?99:14)*1609.344,
+        legs:coords.slice(1).map(()=>({})),geometry:{type:'LineString',coordinates:coords}}]}}).catch(()=>{});
+    });
+    await open(page);await select(page);
+    await page.getByLabel('Job title',{exact:true}).fill('Private trip fixture');
+    await page.getByLabel('Scope of work',{exact:true}).fill('Install the fictional fixture.');
+    await expect(button(page,'Add expense')).toBeVisible();
+    await page.getByLabel(/line item 1 description/i).fill('Fictional installation');
+    await page.getByLabel(/line item 1 unit price/i).fill('300');
+    await button(page,'Save').click();
+    const panel=page.getByRole('dialog',{name:'Job costs & profit'});
+    await page.getByRole('button',{name:/Job costs & profit/}).click();
+    await panel.getByText(/Planned materials/).click();
+    const miles=panel.getByLabel('Total miles for this job');
+    await miles.fill('10');
+    await panel.getByLabel('Cost per mile ($)').fill('.50');
+    await panel.getByText('Estimate road mileage').click();
+    expect(permit).toBe(0);
+    const launch=button(page,'Plan with Mapbox');
+    const close=button(page,'Close map');
+    await launch.click();
+    await expect(panel).toContainText('Mapbox isn’t available');
+    await close.click();
+    await expect(button(page,'Plan on map')).toBeVisible();
+    configured=true;
+    await launch.click();
+    const poi=button(page,'Jubilee Ace');
+    if(mobile)await poi.tap();else await poi.click();
+    await button(page,'Add stop').click();
+    const calc=button(page,'Calculate route');
+    await calc.click();
+    await expect(panel).toContainText('12 driving miles');
+    await expect(panel).toContainText('Estimated travel · $6.00');
+    expect(paths[0]).toBe('-87.86,30.51;-87.9,30.52;-87.86,30.51');
+    expect(searches).toBe(0);
+    await button(page,'Nearby suppliers').click();
+    await button(page,'A · Ferguson').click();
+    await button(page,'Add stop').click();
+    await expect(panel).not.toContainText('12 driving miles');
+    await panel.getByLabel('Private base address').fill('22 Fictional Base');
+    await calc.click();
+    await expect.poll(()=>paths.length).toBe(2);
+    await button(page,'Move stop 3 up').click();
+    release();
+    await expect(calc).toBeEnabled();
+    await expect(panel).not.toContainText('99 driving miles');
+    await calc.click();
+    await expect(panel).toContainText('14 driving miles');
+    expect(paths[2]).toBe('-87.91,30.5;-87.86,30.51;-87.88,30.53;-87.9,30.52;-87.91,30.5');
+    await expect(panel.getByLabel('Mapbox route preview')).toHaveAttribute('data-line','5');
+    await expect(panel).toContainText('Estimated travel · $7.00');
+    await expect(button(page,'Apply route miles')).toHaveCount(0);
+    await expect(miles).toHaveValue('10');
+    expect(await panel.evaluate(x=>x.scrollWidth-x.clientWidth)).toBeLessThan(2);
+    await button(page,'Remove stop 2').click();
+    await calc.click();
+    await expect(panel).toContainText('Couldn’t verify this drive');
+    await expect(panel).not.toContainText('14 driving miles');
+    configured=false;
+    await calc.click();
+    await expect(panel).toContainText('Mapbox isn’t available');
+    await expect(poi).toHaveCount(0);
+    await close.click();
+    await expect(miles).toHaveValue('10');
+    await expect(panel).not.toContainText(/Ferguson|Home Depot|Jubilee Ace/);
+    expect(searches).toBe(1);
+    await panel.getByLabel('Materials ($)').fill('40');
+    await panel.getByLabel('Labor hours').fill('1');
+    await panel.getByLabel('Business cost per hour ($)').fill('30');
+    await button(page,'Save estimated costs').click();
+    await expect(panel).toContainText('Estimated costs saved privately');
+    await button(page,'Close job costs').click();
+    await button(page,'Back to Work').click();
+    await page.getByRole('button').filter({hasText:'Private trip fixture'}).click();
+    await page.getByRole('button',{name:/Job costs & profit/}).click();
+    await expect(panel).toContainText('Projected profit$225.00');
+    await expect(panel).toContainText('Recorded expenses$0.00');
+    await panel.getByText(/Planned materials/).click();
+    await expect(miles).toHaveValue('10');
+    await button(page,'Close job costs').click();
+    for(const kind of ['estimate','invoice']){
+      await button(page,'Preview').click();await button(page,'Preview '+kind).click();
+      const frame=page.getByRole('dialog',{name:'PDF preview'}).locator('iframe');
+      const pdf=await frame.evaluate(async(el:HTMLIFrameElement)=>new TextDecoder('latin1').decode(await (await fetch(el.src)).arrayBuffer()));
+      const text=[...pdf.matchAll(/\((.*?)\)\s*Tj/g)].map(m=>m[1]).join(' ');
+      expect(text).toContain('$300.00');
+      expect(text).not.toMatch(/Fictional Base|Mapbox|Jubilee Ace|Ferguson|Home Depot|driving miles|87\.86|30\.51|profit|225\.00/i);
+      await button(page,'Close PDF preview').click();
+    }
+    expect(await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage]))).not.toMatch(/Ferguson|Jubilee Ace|pk.fixture|22 Fictional Base/);
+  });
+
   test('Map stops in the job dialog are private, ordered, stale safe and applied as one round trip',async({page},info)=>{
     await page.evaluate(()=>{(window as unknown as {jobFixture:{travelEnabled:boolean}}).jobFixture.travelEnabled=true;});
     const tile=await page.evaluate(()=>{
