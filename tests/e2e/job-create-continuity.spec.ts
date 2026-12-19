@@ -32,7 +32,7 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
         canLaunchInvoice:true,canLaunchJob:true};
       const customers=[{key:'local:'+customer,subjectType:'local',customerId:customer,label:'Taylor Sample',
         statusLabel:'Local',properties:[{id:crypto.randomUUID(),label:'Main'},{id:crypto.randomUUID(),label:'Rental'}]}];
-      const fixture={travelEnabled:false,expense:0,fail:'', committed:0, release:()=>{}};
+      const fixture={travelOnly:false,travelEnabled:false,expense:0,fail:'', committed:0, release:()=>{}};
       Object.assign(window,{jobFixture:fixture,routeFixture:{company,plan,customer,rental:customers[0].properties[1].id}});
       let revision=crypto.randomUUID(), closed=false;
       let prefs:{revision:number;base:unknown;rateMills:unknown}={revision:0,base:null,rateMills:null};
@@ -74,11 +74,11 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
             return {data:{kind:'defaults',...prefs}};
           }
           if (name==='servsync_owner_job_plan' && args.p_id===plan && args.p_kind==='draft'){
-            if (args.p_action==='read') return {data:costs ?? (fixture.travelEnabled?{kind:'empty',travel:null}:{kind:'empty'})};
+            if (args.p_action==='read') return {data:costs ?? (fixture.travelEnabled?{kind:'empty',travel:null,travel_only_supported:fixture.travelOnly}:{kind:'empty'})};
             const action=String(args.p_action);
             const saving=fixture.travelEnabled?action.startsWith('save_mileage:'):action==='save';
             if (saving && args.p_revision===0 && !costs) {
-              costs={kind:'plan',revision:1,...(fixture.travelEnabled && {travel:JSON.parse(action.slice(13))}),materials_cents:args.p_materials_cents,
+              costs={kind:'plan',revision:1,travel_only_supported:fixture.travelOnly,...(fixture.travelEnabled && {travel:JSON.parse(action.slice(13))}),materials_cents:args.p_materials_cents,
                 labor_hours_hundredths:args.p_labor_hours_hundredths,labor_rate_cents:args.p_labor_rate_cents};
               return {data:costs};
             }
@@ -385,7 +385,7 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     await trigger.click();
     const dialog=page.getByRole('dialog',{name:'Job costs & profit'});
     await expect(dialog).toBeVisible();
-    const route=button(page,'Plan route');
+    const route=button(page,'Mileage');
     await expect(route).toBeInViewport({ratio:1});
     await expect(button(page,'Enter miles')).toBeInViewport({ratio:1});
     await expect(button(page,'Labor and materials')).toBeInViewport({ratio:1});
@@ -396,16 +396,16 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     await page.keyboard.press('Enter');
     const back=button(page,'Back to costs');
     await expect(back).toBeFocused();
-    await expect(button(page,'Plan with Mapbox')).toBeInViewport({ratio:1});
-    await expect(button(page,'Plan with Mapbox')).toHaveAccessibleDescription(/service address and map area with Mapbox/);
+    await expect(dialog.getByLabel('Starting address',{exact:true})).toBeInViewport({ratio:1});
+    await expect(button(page,'Preview suppliers in Mapbox')).toHaveAccessibleDescription(/Mapbox receives the jobsite and map area/);
     await dialog.screenshot({path:info.outputPath('cost-route.png')});
     await back.press('Enter');
     await expect(route).toBeFocused();
     await route.click();
-    await dialog.getByLabel('Private base address').fill('22 Fictional Base');
+    await dialog.getByLabel('Starting address',{exact:true}).fill('22 Fictional Base');
     await back.click();
     await route.click();
-    await expect(dialog.getByLabel('Private base address')).toHaveValue('22 Fictional Base');
+    await expect(dialog.getByLabel('Starting address',{exact:true})).toHaveValue('22 Fictional Base');
     await back.click();
     await button(page,'Labor and materials').click();
     await dialog.getByLabel('Materials ($)').fill('45');
@@ -635,6 +635,98 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
       await button(page,'Close PDF preview').click();
     }
     expect(await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage]))).not.toMatch(/Ferguson|Jubilee Ace|pk.fixture|22 Fictional Base/);
+  });
+
+  test('Mileage opens directly and saves only current automatic miles without inventing job costs',async({page},info)=>{
+    await page.evaluate(()=>Object.assign((window as unknown as {jobFixture:object}).jobFixture,{travelEnabled:true,travelOnly:true}));
+    const routes:unknown[][]=[];
+    const requests:string[]=[];
+    let release=()=>{};
+    const wait=new Promise<void>(done=>{release=done;});
+    const job:Point=[-87.91,30.51],start:Point=[-87.916,30.516];
+    const tile=await page.evaluate(()=>document.createElement('canvas').toDataURL().split(',')[1]);
+    await page.route('**/api/planned-mileage',async r=>{
+      const a=r.request().postDataJSON();
+      requests.push(a.op);
+      if(a.op==='map')return r.fulfill({json:{job,images:tiles(jobView(job)).map(()=>tile)}});
+      if(a.op==='tiles')return r.fulfill({json:{images:a.tiles.map(()=>tile)}});
+      expect(a.op).toBe('route');
+      expect(a.base).toBe('22 Fictional Base');
+      routes.push(a.stops);
+      const n=routes.length;
+      if(n===2)await wait;
+      const pts=[start,...a.stops.map((s:unknown)=>s==='job'?job:s),start];
+      const lines=pts.slice(1).map((to,i)=>[pts[i],to]);
+      await r.fulfill({json:{job,start,lines,miles:n===2?9900:n===3?3000:1200}}).catch(()=>{});
+    });
+    await open(page);await select(page);
+    await page.getByLabel('Job title',{exact:true}).fill('Automatic route fixture');
+    await expect(button(page,'Add expense')).toBeVisible();
+    const enter=async()=>page.getByRole('button',{name:/Job costs & profit/}).click();
+    await enter();
+    const dialog=page.getByRole('dialog',{name:'Job costs & profit'});
+    const mileage=button(page,'Mileage');
+    await expect(mileage).toHaveAccessibleDescription(/Geoapify/);
+    expect(requests).toHaveLength(0);
+    if(mobile)await mileage.tap();else await mileage.press('Enter');
+    const map=dialog.getByRole('group',{name:'Route map'});
+    await expect(map).toBeInViewport({ratio:1});
+    expect(requests).toEqual(['map']);
+    const base=dialog.getByLabel('Starting address',{exact:true});
+    const rate=dialog.getByLabel('Cost per mile ($)',{exact:true});
+    await base.fill('22 Fictional Base');
+    await page.waitForTimeout(650);
+    expect(routes.length).toBe(0);
+    await rate.fill('0.5');
+    await expect(dialog).toContainText('12 mi round trip');
+    await button(page,'Save this start and rate as my defaults').click();
+    await expect(dialog).toContainText('Private defaults saved');
+    await map.press('ArrowRight');
+    await page.waitForTimeout(650);
+    expect(routes.length).toBe(1);
+    await button(page,'Add stop').click();
+    if(mobile)await map.tap({position:{x:85,y:70}});else await map.click({position:{x:85,y:70}});
+    await expect.poll(()=>routes.length).toBe(2);
+    await button(page,'Move stop 2 up').click();
+    await expect.poll(()=>routes.length).toBe(3);
+    release();
+    await expect(dialog).toContainText('30 mi round trip');
+    expect(routes[2]).toEqual([routes[1][1],'job']);
+    await expect(dialog).not.toContainText('99 mi round trip');
+    await expect(dialog).toContainText('$15.00');
+    await expect(dialog.getByRole('button',{name:'Save mileage',exact:true})).toBeEnabled();
+    await button(page,'Save mileage').click();
+    await expect(dialog).toContainText('Estimated costs saved privately');
+    await button(page,'Remove stop 1').click();
+    await expect(dialog).toContainText('12 mi round trip');
+    await button(page,'Back to costs').click();
+    await expect(mileage).toBeFocused();
+    await button(page,'Close job costs').click();
+    await button(page,'Back to Work').click();
+    await page.getByRole('button').filter({hasText:'Automatic route fixture'}).click();
+    await enter();
+    await expect(dialog).toContainText('Projected profitUnknown');
+    await expect(dialog).toContainText('Recorded expenses$0.00');
+    await button(page,'Labor and materials').click();
+    for(const label of ['Materials ($)','Labor hours','Business cost per hour ($)'])
+      await expect(dialog.getByLabel(label,{exact:true})).toHaveValue('');
+    await button(page,'Back to costs').click();
+    await button(page,'Enter miles').click();
+    await expect(dialog.getByLabel('Total miles for this job')).toHaveValue('30');
+    await expect(dialog).toContainText('Planned travel · 30 mi$15.00');
+    await button(page,'Back to costs').click();
+    await mileage.click();
+    await expect(base).toHaveValue('22 Fictional Base');
+    await expect(dialog).toContainText('12 mi round trip');
+    await expect(dialog).toContainText('Save replaces');
+    await dialog.evaluate(el=>el.scrollTop=0);
+    await dialog.screenshot({path:info.outputPath('auto-mileage.png')});
+    await page.keyboard.press('Escape');
+    await enter();
+    await expect(mileage).toBeInViewport({ratio:1});
+    await button(page,'Enter miles').click();
+    await expect(dialog.getByLabel('Total miles for this job')).toHaveValue('30');
+    expect((await calls(page)).some(name=>/invoice|send|payment|expense_submit/.test(name))).toBe(false);
   });
 
   test('Map stops in the job dialog are private, ordered, stale safe and applied as one round trip',async({page},info)=>{
@@ -1004,7 +1096,7 @@ for (const mobile of [false,true]) test.describe(mobile ? 'phone' : 'desktop', (
     await page.getByRole('dialog',{name:'Job costs & profit'}).evaluate(el=>el.scrollTop=0);
     await expect(panel.getByText('$215.00',{exact:true})).toBeVisible();
     await expect(panel.getByText('$280.00',{exact:true})).toBeVisible();
-    await expect(button(page,'Plan route')).toBeInViewport({ratio:1});
+    await expect(button(page,'Mileage')).toBeInViewport({ratio:1});
     await page.screenshot({path:info.outputPath('cost-summary.png')});
     await button(page,'Enter miles').click();
     await page.getByRole('dialog',{name:'Job costs & profit'}).screenshot({path:info.outputPath('planned.png')});

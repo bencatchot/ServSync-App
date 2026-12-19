@@ -4,7 +4,8 @@ import type { Scope } from './ledger';
 import { mileageRate } from './plannedTravel';
 
 export type Defaults = { revision:number; base:string|null; rateMills:number|null };
-export function TravelDefaults({client,scope,onChange,disabled}:{
+export function TravelDefaults({client,scope,onChange,disabled,route}:{
+  route?:{base:string;rate:string};
   client:SupabaseClient; scope:Scope; onChange:(settings:Defaults|null)=>void; disabled:boolean;
 }){
   const [settings,setSettings]=useState<Defaults>();
@@ -15,10 +16,10 @@ export function TravelDefaults({client,scope,onChange,disabled}:{
   const [busy,setBusy]=useState(false);
   const seq=useRef(0);
   const {kind,id}=scope;
-  async function sync(action:'save'|'read'|'clear'){
+  async function sync(action:'save'|'read'|'clear',values={base,rate}){
     const save=action==='save';
-    const mills=mileageRate(rate);
-    if(save && (base.trim().length<5 || mills===null)){
+    const mills=mileageRate(values.rate);
+    if(save && (values.base.trim().length<5 || mills===null)){
       setStatus('Enter a starting address and a cost per mile from $0 to $999.999.');return;
     }
     const request=++seq.current;
@@ -26,7 +27,7 @@ export function TravelDefaults({client,scope,onChange,disabled}:{
     try{
       const {error,data}=await client.rpc('servsync_owner_travel_defaults',{
         p_kind:kind,p_id:id,p_action:action,...(action!=='read'&&{p_revision:settings?.revision}),
-        ...(save&&{p_base:base.trim(),p_rate_mills:mills}),
+        ...(save&&{p_base:values.base.trim(),p_rate_mills:mills}),
       });
       if(seq.current!==request)return;
       if(action==='read' && (error?.code==='PGRST202' || data?.kind==='unavailable')){
@@ -59,7 +60,9 @@ export function TravelDefaults({client,scope,onChange,disabled}:{
   const button='min-h-11 font-semibold text-blue-800 underline';
   return <fieldset className="min-w-0 rounded-lg bg-slate-50 px-3 text-sm" disabled={busy||disabled}>
     <legend className="sr-only">Private mileage defaults</legend>
-    {!editing && settings && <div className="flex flex-wrap items-center justify-between gap-x-3">
+    {!editing && settings && route && !settings.base ?
+      <button className={button} type="button" onClick={()=>void sync('save',route)}>Save this start and rate as my defaults</button> :
+      !editing && settings && <div className="flex flex-wrap items-center justify-between gap-x-3">
       <span>{settings.rateMills===null?'Private to this owner':'Default · $'+settings.rateMills/1000+'/mi'}</span>
       <button type="button" className={button} onClick={()=>{
         setBase(settings.base??'');setRate(settings.rateMills===null?'':String(settings.rateMills/1000));
@@ -68,7 +71,7 @@ export function TravelDefaults({client,scope,onChange,disabled}:{
     </div>}
     {editing && settings && <div className="space-y-2 pt-2">
       <strong>Private mileage defaults</strong>
-      <p>For your new plans in this business. Saved estimates stay as they are. Saving defaults does not contact a map provider.</p>
+      <p>For your new plans in this business. Saved estimates stay as they are. When Mileage is open, Geoapify recalculates the route with your starting address.</p>
       <label className="block font-semibold">Default starting address
         <input autoComplete="off" spellCheck={false} className={field} maxLength={240} placeholder="Street, city, state and ZIP" value={base} onChange={e=>setBase(e.target.value)}/>
       </label>

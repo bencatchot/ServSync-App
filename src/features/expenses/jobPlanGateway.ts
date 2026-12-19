@@ -4,8 +4,8 @@ import type { Scope } from './ledger';
 
 export type PlannedCosts = { materialsCents: number; laborHoursHundredths: number; laborRateCents: number };
 // Absent = legacy server, null = supported but no travel planned. Zero is a real value.
-export type PlanReply = {kind:'plan'; costs:PlannedCosts; revision:number; travel?:Travel|null}
-  | {kind:'empty'; travel?:null}
+export type PlanReply = {kind:'plan'; costs:PlannedCosts|null; travelOnly?:true; revision:number; travel?:Travel|null}
+  | {kind:'empty'; travelOnly?:true; travel?:null}
   | {kind:'unavailable'|'invalid'|'conflict'|'error'};
 
 function whole(value: unknown, min: number, max: number): value is number {
@@ -15,13 +15,18 @@ function whole(value: unknown, min: number, max: number): value is number {
 export function parseJobPlan(data: unknown): PlanReply {
   if (!data || typeof data !== 'object') return {kind:'error'};
   const raw = data as Record<string, unknown>;
-  if (raw.kind === 'empty') return raw.travel===null ? {kind:'empty',travel:null} : {kind:'empty'};
+  const capability = raw.travel_only_supported===true && raw.travel!==undefined ? {travelOnly:true as const}:{};
+  if (raw.kind === 'empty') return raw.travel===null ? {kind:'empty',travel:null,...capability} : {kind:'empty'};
   if (raw.kind === 'unavailable' || raw.kind === 'invalid' || raw.kind === 'conflict') return {kind:raw.kind};
-  if (raw.kind !== 'plan' || !whole(raw.materials_cents,0,999999999) || !whole(raw.labor_hours_hundredths,0,1000000)
-      || !whole(raw.labor_rate_cents,0,999999999) || !whole(raw.revision,1,2147483647)) return {kind:'error'};
+  if (raw.kind !== 'plan' || !whole(raw.revision,1,2147483647)) return {kind:'error'};
   const travel=raw.travel;
   if (travel!==undefined && travel!==null && !isTravel(travel)) return {kind:'error'};
-  return {kind:'plan', revision:raw.revision, ...(travel!==undefined && {travel}), costs:{
+  const plan = {kind:'plan' as const, revision:raw.revision,...capability,...(travel!==undefined && {travel})};
+  if (capability.travelOnly && raw.materials_cents===null && raw.labor_hours_hundredths===null && raw.labor_rate_cents===null)
+    return {...plan,costs:null};
+  if (!whole(raw.materials_cents,0,999999999) || !whole(raw.labor_hours_hundredths,0,1000000)
+      || !whole(raw.labor_rate_cents,0,999999999)) return {kind:'error'};
+  return {...plan, costs:{
     materialsCents:raw.materials_cents, laborHoursHundredths:raw.labor_hours_hundredths, laborRateCents:raw.labor_rate_cents,
   }};
 }
@@ -37,13 +42,14 @@ export function jobPlanGateway(client: SupabaseClient, scope: Scope) {
   }
   return {
     read: () => request({p_action:'read'}),
-    async save(costs:PlannedCosts, revision:number, travel?:Travel|null):Promise<PlanReply> {
+    async save(costs:PlannedCosts|null, revision:number, travel?:Travel|null):Promise<PlanReply> {
       // Keep the authenticated RPC signature. Only a capable read opts into this action.
+      if (!costs && travel===undefined) return {kind:'invalid'};
       if (travel!=null && !isTravel(travel)) return {kind:'invalid'};
       const action = travel===undefined ? 'save' : 'save_mileage:'+JSON.stringify(travel);
-      const reply = await request({p_action:action,p_revision:revision,p_materials_cents:costs.materialsCents,
-        p_labor_hours_hundredths:costs.laborHoursHundredths,p_labor_rate_cents:costs.laborRateCents});
-      if (travel!==undefined && reply.kind==='plan' && (reply.travel===undefined ||
+      const reply = await request({p_action:action,p_revision:revision,p_materials_cents:costs?.materialsCents??null,
+        p_labor_hours_hundredths:costs?.laborHoursHundredths??null,p_labor_rate_cents:costs?.laborRateCents??null});
+      if (travel!==undefined && reply.kind==='plan' && (reply.travel===undefined || (reply.costs===null)!==(costs===null) ||
           !sameTravel(travel,reply.travel))) return {kind:'error'};
       return reply;
     },

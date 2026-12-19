@@ -13,7 +13,6 @@ type Stop='job'|Point;
 type Route={start:Point;lines:Point[][];miles:number};
 const btn='min-h-11 min-w-11 rounded-lg border border-slate-300 bg-white px-2 font-semibold text-blue-800 disabled:opacity-50';
 const primary='min-h-11 rounded-lg bg-blue-700 px-3 font-semibold text-white disabled:opacity-50';
-const fallback='Close the map to use addresses or manual miles. Your current plan is unchanged.';
 
 export function RouteMap({open,toggle,...props}:Props&{open:boolean;toggle:(open:boolean)=>void}){
   const notice=useId();
@@ -57,7 +56,11 @@ export function RouteMap({open,toggle,...props}:Props&{open:boolean;toggle:(open
   </div>;
 }
 
-function Planner({client,draft,customer,property,address,base,input,change}:Props){
+export function Planner({client,draft,customer,property,address,base,input,change,automatic}:Omit<Props,'change'> & (
+  {automatic:(distance:number|null)=>void;change?:never} | {automatic?:never;change:Props['change']}
+)){
+  const [retry,setRetry]=useState(0);
+  const fallback=automatic?'Use manual mileage instead. The saved plan is unchanged.':'Close the map to use addresses or manual miles. Your current plan is unchanged.';
   const [job,setJob]=useState<Point>();
   const [view,setView]=useState<View>();
   const [backdrop,setBackdrop]=useState<View>();
@@ -108,7 +111,7 @@ function Planner({client,draft,customer,property,address,base,input,change}:Prop
       for(const active of batches.values())active.abort();
       batches.clear();
     };
-  },[request]);
+  },[request,fallback]);
   useLayoutEffect(()=>{latest.current=view;setMapError('');},[view]);
   useEffect(()=>{
     if(!view)return;
@@ -133,11 +136,24 @@ function Planner({client,draft,customer,property,address,base,input,change}:Prop
       }
     },90);
     return ()=>clearTimeout(timer);
-  },[view,images,request]);
+  },[view,images,request,fallback]);
   const reset=useCallback(()=>{
     pending.current?.abort();setBusy(false);setResult(undefined);setWarning('');
   },[]);
-  useLayoutEffect(()=>{reset();return ()=>pending.current?.abort();},[reset,request,base,input.mode,input.round,input.total,input.store,input.storeMiles,input.visits,input.stops]);
+  // Only the ordered stops and committed start change the drive. Viewport and rate never do.
+  useLayoutEffect(()=>{
+    if(!automatic)return;
+    reset();
+    automatic(null);
+    if(!job || base.trim().length<5)return;
+    const timer=setTimeout(()=>void calculate(),550);
+    return ()=>{clearTimeout(timer);pending.current?.abort();};
+  // calculate reads the current job, base, stops and request, not price or viewport.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[automatic,base,job,request,reset,retry,stops]);
+  const manual=automatic ? blankTravel : input;
+  useLayoutEffect(()=>{if(!automatic)reset();return ()=>pending.current?.abort();},
+    [automatic,reset,request,base,manual.mode,manual.round,manual.total,manual.store,manual.storeMiles,manual.visits,manual.stops]);
   function update(next:Stop[]){
     reset();setApplied('');setArmed(false);setStops(next);
   }
@@ -183,20 +199,25 @@ function Planner({client,draft,customer,property,address,base,input,change}:Prop
     drop(offset(view,(e.clientX-rect.left)*width/rect.width-width/2,(e.clientY-rect.top)*height/rect.height-height/2));
   }
   async function calculate(){
-    if(!job||busy)return;
+    if(!job||(!automatic&&busy))return;
     reset();setApplied('');setArmed(false);setBusy(true);
     const op=new AbortController();
     pending.current=op;
+    const timeout=setTimeout(()=>{
+      if(op.signal.aborted)return;
+      op.abort();setBusy(false);setWarning('Route timed out. '+fallback);
+    },20000);
     try{
       const route=await request({op:'route',stops,base:base.trim()},op.signal);
       if(op.signal.aborted)return;
       if(!validPoint(route.job)||String(route.job)!==String(job)||!validPoint(route.start)||!Number.isSafeInteger(route.miles)||
         route.miles<=0||route.miles>99999999||!Array.isArray(route.lines)||route.lines.length!==stops.length+1||
         !route.lines.every((l:unknown)=>Array.isArray(l)&&l.length>=2&&l.every(validPoint)))throw Error();
-      navigate(frame([job,route.start,...stops.filter(validPoint),...route.lines.flat()]));
+      setView(frame([job,route.start,...stops.filter(validPoint),...route.lines.flat()]));
+      automatic?.(route.miles);
       setResult(route);
     }catch{if(!op.signal.aborted)setWarning('Driving route unavailable. '+fallback);}
-    finally{if(!op.signal.aborted)setBusy(false);}
+    finally{clearTimeout(timeout);if(!op.signal.aborted)setBusy(false);}
   }
   const old=view&&!ready&&backdrop&&backdrop.zoom!==view.zoom?backdrop:undefined;
   const [cx,cy]=old&&view?screen(old.center,view):[0,0];
@@ -207,8 +228,8 @@ function Planner({client,draft,customer,property,address,base,input,change}:Prop
   }
   const rate=mileageRate(input.rate);
   const hasMiles=input.mode==='total'?!!input.total:!!input.round||input.store!=='none'||input.visits!=='1';
-  return <div className="space-y-2">
-    <p className="text-xs">One round trip from the base and back. Add up to four stops. Use By trip below for repeated visits or separate store runs.</p>
+  return <div className="space-y-2 text-sm">
+    {!automatic && <p className="text-xs">One round trip from the base and back. Add up to four stops. Use By trip below for repeated visits or separate store runs.</p>}
     {!view&&!mapError&&<p role="status">Opening map…</p>}
     {view&&job&&<>
       <div className="flex items-center justify-between gap-1">
@@ -219,7 +240,7 @@ function Planner({client,draft,customer,property,address,base,input,change}:Prop
       </div>
       <p className="text-xs" role="status">{!ready&&!mapError?'Loading map…':armed?'Tap a spot or press Enter to pin the center.':'Drag or use arrow keys to pan. Choose Add stop to place a pin.'}</p>
       <svg role="group" tabIndex={0} aria-label="Route map" viewBox={'0 0 '+width+' '+height}
-        className="block w-full touch-none select-none rounded-lg bg-slate-200 focus:ring-2 focus:ring-blue-700"
+        className={'block w-full touch-none select-none rounded-lg bg-slate-200 focus:ring-2 focus:ring-blue-700'+(automatic?' mx-auto max-w-md':'')}
         onPointerDown={e=>{if(!e.isPrimary||e.button!==0){cancelDrag();return;}
           e.currentTarget.setPointerCapture(e.pointerId);drag.current={x:e.clientX,y:e.clientY,moved:false,scale:width/e.currentTarget.getBoundingClientRect().width};}}
         onPointerMove={moveMap} onPointerUp={finish} onPointerCancel={cancelDrag} onLostPointerCapture={cancelDrag}
@@ -254,6 +275,11 @@ function Planner({client,draft,customer,property,address,base,input,change}:Prop
           aria-label={'Move stop '+(i+1)+(by===1?' down':' up')} disabled={!stops[i+by]} onClick={()=>move(i,by)}>{by===1?'↓':'↑'}</button>)}
         {stop!=='job'&&<button type="button" className={btn} aria-label={'Remove stop '+(i+1)} onClick={()=>update(stops.filter((_,j)=>j!==i))}>Remove</button>}
       </li>)}</ol>
+      {automatic ? <>
+        <p role="status">{warning || (base.trim().length<5?'Enter your starting address above.':
+          result?'Round trip · '+result.miles/100+' mi':'Updating driving distance…')}</p>
+        {warning && <button type="button" className={btn} onClick={()=>setRetry(n=>n+1)}>Retry route</button>}
+      </> : <>
       <p className="text-xs">Calculate route sends the base, service address and ordered pins to Geoapify. Pins and route lines aren’t saved. To type a store address, close the map and use By trip.</p>
       {base.trim().length<5 && <p>Enter your private base address above.</p>}
       <button type="button" className={primary} disabled={!ready||busy||base.trim().length<5} onClick={()=>void calculate()}>{busy?'Calculating route…':'Calculate route'}</button>
@@ -266,6 +292,7 @@ function Planner({client,draft,customer,property,address,base,input,change}:Prop
           change({...blankTravel,total:String(result.miles/100),rate:input.rate});setApplied(String(result.miles/100));setResult(undefined);
         }}>{hasMiles?'Replace miles with route':'Apply route miles'}</button>
       </div>}
+      </>}
     </>}
   </div>;
 }

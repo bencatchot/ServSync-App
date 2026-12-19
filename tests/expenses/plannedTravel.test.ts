@@ -51,3 +51,25 @@ test('travel storage requires explicit support, exact confirmation and numeric f
   assert.equal(action[0],action[1]);
   assert.deepEqual(JSON.parse(action[0].slice(13)),travel);
 });
+
+test('only a capable plan can represent unknown labor and materials, including after a retry',async()=>{
+  const travel=plannedTravel(total,null,30000).travel!;
+  const row={kind:'plan',revision:1,travel,materials_cents:null,labor_rate_cents:null,labor_hours_hundredths:null};
+  assert.equal(parseJobPlan(row).kind,'error');
+  const supported={...row,travel_only_supported:true};
+  assert.equal(parseJobPlan({...supported,materials_cents:0}).kind,'error');
+  assert.deepEqual(parseJobPlan(supported),{kind:'plan',revision:1,travel,costs:null,travelOnly:true});
+  const sent:Record<string,unknown>[]=[];
+  const gateway=jobPlanGateway({rpc:async(_:string,args:Record<string,unknown>)=>{
+    sent.push(args);
+    if(sent.length===1)throw new Error('lost response');
+    return {data:sent.length===2?supported:{...supported,materials_cents:0,labor_hours_hundredths:0,labor_rate_cents:0}};
+  }} as unknown as SupabaseClient,{kind:'draft',id:'fixture'});
+  assert.equal((await gateway.save(null,0,travel)).kind,'error');
+  assert.equal((await gateway.save(null,0,travel)).kind,'plan');
+  assert.deepEqual(sent[0],sent[1]);
+  assert.equal(sent[1].p_materials_cents,null);
+  assert.equal(sent[1].p_labor_hours_hundredths,null);
+  assert.equal(sent[1].p_labor_rate_cents,null);
+  assert.equal((await gateway.save(null,0,travel)).kind,'error');
+});
