@@ -106,6 +106,7 @@
     "mobile:sync": "npm run mobile:build && cap sync",
     "mobile:ios": "cap open ios",
     "mobile:android": "cap open android",
+    "mobile:android:qa": "node scripts/mobile/android-qa.mjs",
     "mobile:test": "node --import tsx --test tests/mobile/*.test.mjs tests/mobile/*.test.ts",
     "test:contractor-prospects": "bash scripts/validation/validate-admin-contractor-prospects.sh",
     "test:rpc-business-conflicts": "bash scripts/validation/validate-rpc-business-conflict-no-retry.sh && node --test tests/architecture/rpc-business-conflict-policy.test.mjs && node --import tsx --test tests/marketing/marketing-publishing-queue.test.ts",

@@ -1,8 +1,9 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
+const androidQa = process.env.SERVSYNC_ANDROID_QA === '1';
 const config: CapacitorConfig = {
-  appId: 'app.servsync.demo',
-  appName: 'ServSync Demo',
+  appId: androidQa ? 'app.servsync.android.qa' : 'app.servsync.demo',
+  appName: androidQa ? 'ServSync QA' : 'ServSync Demo',
   webDir: 'dist-mobile',
   ios: { path: 'mobile/ios', contentInset: 'never' },
   android: { path: 'mobile/android' },

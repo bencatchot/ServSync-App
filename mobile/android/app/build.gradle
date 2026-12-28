@@ -1,10 +1,22 @@
 apply plugin: 'com.android.application'
 
+def androidQa = providers.gradleProperty('servsyncAndroidQa').orNull == 'true'
+// The Play-readiness candidate is deliberately distinct from the old Demo.
+// No QA release artifact can be generated with this configuration.
+gradle.taskGraph.whenReady { graph ->
+    if (androidQa && graph.allTasks.any { it.name.toLowerCase().contains('release') || it.name.toLowerCase().contains('bundle') && it.project == project && it.name ==~ /bundle(?:Debug|Release)/ }) {
+        throw new GradleException('ServSync Android QA is for Debug APKs only; no Play upload.')
+    }
+}
+
+
+
 android {
     namespace = "app.servsync.demo"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "app.servsync.demo"
+        applicationId androidQa ? "app.servsync.android.qa" : "app.servsync.demo"
+        manifestPlaceholders = [servsyncAppName: androidQa ? "ServSync QA" : "ServSync Demo"]
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
@@ -51,4 +63,14 @@ try {
     }
 } catch(Exception e) {
     logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+}
+
+// The bundled marker must match the native identity, including direct Gradle use.
+tasks.named('preBuild').configure {
+    doFirst {
+        def marker = file('src/main/assets/public/servsync-android-qa.json')
+        if (androidQa != marker.exists()) {
+            throw new GradleException('Android QA assets and native identity differ; rebuild/sync before packaging.')
+        }
+    }
 }

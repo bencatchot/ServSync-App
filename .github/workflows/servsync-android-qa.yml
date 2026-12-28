@@ -1,0 +1,43 @@
+name: Android QA packaging
+on:
+  pull_request:
+    paths:
+      - 'mobile/android/**'
+      - 'scripts/mobile/android-qa.mjs'
+      - 'tests/mobile/**'
+      - 'capacitor.config.ts'
+      - 'vite.mobile.config.ts'
+      - 'src/mobile/**'
+      - '.github/workflows/servsync-android-qa.yml'
+permissions:
+  contents: read
+jobs:
+  android-qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci --ignore-scripts
+      - run: node --test tests/mobile/android-qa.test.mjs tests/mobile/environment.test.mjs tests/mobile/native-package.test.mjs
+      - name: Install Android SDK components on the hosted runner
+        run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+      - name: Compile QA APK with a synthetic key (no live authentication)
+        run: npm run mobile:android:qa
+        env:
+          VITE_SUPABASE_URL: https://bdytwgejqnlblhrnqxkp.supabase.co
+          VITE_SUPABASE_ANON_KEY: sb_publishable_ci_fixture_not_valid
+      - name: Verify packaged identity and bundled marker
+        run: |
+          apk=mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          "${ANDROID_HOME}/build-tools/36.0.0/aapt" dump badging "$apk" | grep -F "package: name='app.servsync.android.qa'"
+          "${ANDROID_HOME}/build-tools/36.0.0/aapt" dump badging "$apk" | grep -F "targetSdkVersion:'36'"
+          unzip -p "$apk" assets/public/servsync-android-qa.json | grep -F '"mode":"demo-qa"'
+          unzip -l "$apk" | grep 'assets/public/index.html'
