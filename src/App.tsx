@@ -5144,7 +5144,7 @@ function privacyRequestDraft(kind: PrivacyRequestKind, role: 'homeowner' | 'cont
   };
   const bodies: Record<PrivacyRequestKind, string> = {
     export: `I would like help requesting an export of my ServSync ${roleLabel} account data. I understand this is reviewed by support and may require account verification.`,
-    account_deletion: `I would like help requesting deletion or closure of my ServSync ${roleLabel} account. I understand this is reviewed by support, may require account verification, and some records may need to be retained for legal, security, billing, or dispute reasons.`,
+    account_deletion: `I request deletion or closure of my ServSync ${roleLabel} account and associated personal data. I understand this is reviewed by support, may require account verification, and some records may need to be retained for legal, security, billing, or dispute reasons.`,
     file_deletion: role === 'homeowner'
       ? 'I would like help deleting or reviewing uploaded home documents/photos. I understand home files may contain sensitive information and this request may require account verification.'
       : 'I would like help deleting or reviewing uploaded contractor files, public profile media, or Discover posts. I understand some customer/business records may need review before removal.',
@@ -5173,7 +5173,7 @@ function PrivacyDataRequestsPanel({
     {
       kind: 'account_deletion',
       title: 'Request account deletion',
-      body: 'Ask support to review account deletion or closure. Some records may need to be retained.',
+      body: 'Request deletion of your account and associated personal data. Support verifies each request; some shared or required records may need to be retained.',
     },
     {
       kind: 'file_deletion',
@@ -5407,8 +5407,7 @@ function TrustSafetyPublicPage() {
         <DeletionAvailabilityNotice />
         <p className="font-bold text-blue-950">Privacy, data, account, or content questions</p>
         <p className="mt-2 text-sm leading-6 text-blue-900">
-          For app help, safety reports or a privacy question, contact support@servsync.app. In either signed-in portal,
-          open Privacy &amp; Data and choose Delete my account to start a deletion request. Use the email address for help with an existing request or sign-in.
+          For app help, safety reports or a privacy question, contact support@servsync.app. Follow the account and data deletion instructions above to request deletion without reinstalling the app or signing in.
         </p>
         <button type="button" onClick={() => updateRoute('privacy')} className={`${buttonClass('secondary')} mt-3 bg-white`}>
           View Privacy Policy

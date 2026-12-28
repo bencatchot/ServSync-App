@@ -8,6 +8,7 @@ import { resolve, extname, sep } from 'node:path';
 
 const root = resolve(process.argv[2]);
 const internal = process.argv[3] === '--internal';
+const androidQa = process.argv[3] === '--android-qa';
 const origin = 'https://release-test.invalid';
 const browser = await webkit.launch();
 const forbidden = /beta guide|beta feedback|private beta|during beta|free trial|test accounts only|pay online|subscribe now|upgrade plan/i;
@@ -51,6 +52,7 @@ async function run(role, fresh) {
     }
     if (u.pathname === '/auth/v1/user') return reply(user);
     if (/stripe|checkout|request_deletion|send_notification|create_support/.test(u.pathname)) errors.push('unexpected action');
+    if (androidQa && /support_inquir/.test(u.pathname) && request.method() !== 'GET') errors.push('unexpected support mutation');
     if (u.pathname === '/rest/v1/profiles') return reply([profile]);
     if (u.pathname === '/rest/v1/contractor_profiles' && role === 'contractor') return reply(fresh ? [] : [contractor]);
     if (u.pathname.endsWith('servsync_closure_operator_available')) return reply(false);
@@ -59,6 +61,15 @@ async function run(role, fresh) {
   const page = await ctx.newPage();
   page.on('pageerror', err => errors.push(err.name));
   try {
+    if (androidQa) {
+      await page.goto(origin + '/#/privacy');
+      const notice = page.getByRole('complementary', { name: 'Account deletion availability' });
+      await expect(notice).toContainText('without reinstalling the app or signing in');
+      await expect(notice.getByRole('link', { name: 'support@servsync.app' })).toHaveAttribute('href', 'mailto:support@servsync.app?subject=ServSync%20account%20and%20data%20deletion%20request');
+      await expect(notice).toContainText('Android or on the web');
+      const box = await notice.boundingBox();
+      assert(box && box.y < 844 && box.x >= 0 && box.x + box.width <= 390);
+    }
     if (fresh) {
       await page.goto(origin);
       await check(page);
@@ -125,6 +136,16 @@ async function run(role, fresh) {
     await navigate(/^Trust & Safety/);
     await expect(page.locator('main')).toContainText(/safety/i);
     await navigate(/^Privacy & Data/);
+    if (androidQa) {
+      const card = page.locator('div.rounded-xl').filter({ has: page.getByText('Request account deletion', { exact: true }) }).last();
+      await card.getByRole('button', { name: 'Open Support Request' }).tap();
+      await expect(page.getByRole('heading', { name: 'ServSync support' })).toBeVisible();
+      await expect(page.getByPlaceholder('Example: Add saved filters to service requests')).toHaveValue('Privacy request: account deletion');
+      await expect(page.getByPlaceholder('Tell us what you want changed, what you expected, or what would make this easier.')).toHaveValue(new RegExp('I request deletion or closure of my ServSync ' + role + ' account and associated personal data'));
+      assert.deepEqual(errors, []);
+      console.log('PASS', role, 'Android deletion support draft and signed-out email, no send');
+      return;
+    }
     await button(page,'Request account deletion').tap();
     await expect(button(page, 'Confirm deletion request')).toBeDisabled();
     await button(page, 'Cancel').tap();
@@ -160,7 +181,7 @@ async function run(role, fresh) {
   }
 }
 try {
-  for (const role of ['contractor', 'homeowner']) for (const fresh of (internal ? [false] : [true, false])) await run(role, fresh);
+  for (const role of ['contractor', 'homeowner']) for (const fresh of (internal || androidQa ? [false] : [true, false])) await run(role, fresh);
 } finally {
   await browser.close();
 }
