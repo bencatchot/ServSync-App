@@ -56,7 +56,7 @@ test("journey can be explored with pointer and keyboard", async ({ page }) => {
   );
 });
 
-test("audience tabs change the copy, screenshot and signup destination together", async ({
+test("audience tabs change the copy, workflow example and signup destination together", async ({
   page,
 }) => {
   await page.getByRole("tab", { name: "For homeowners", exact: true }).click();
@@ -79,107 +79,31 @@ test("audience tabs change the copy, screenshot and signup destination together"
   ).toHaveAttribute("href", "#/contractor?mode=signup");
 });
 
-for (const [audience, title, width] of [
-  ["contractors", "Contractor estimates", 1440],
-  ["homeowners", "Home History", 1440],
-  ["contractors", "Contractor estimates", 390],
-  ["homeowners", "Home History", 390],
-] as const) {
-  test(`${audience} screenshot opens, zooms, and restores focus at ${width}px`, async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width, height: 844 });
-    await page
-      .getByRole("tab", { name: `For ${audience}`, exact: true })
-      .click();
-    const opener = page.getByRole("button", {
-      name: `Enlarge ${title} screenshot`,
-    });
-    const preview = opener.getByRole("img");
-    await opener.scrollIntoViewIfNeeded();
-    await expect
-      .poll(() =>
-        preview.evaluate((image) => (image as HTMLImageElement).naturalWidth),
-      )
-      .toBeGreaterThan(0);
-    const scrollBefore = await page.evaluate(() => window.scrollY);
-    await opener.click();
-    const dialog = page.getByRole("dialog", { name: title, exact: true });
-    await expect(dialog).toBeVisible();
-    await expect(
-      dialog.getByText("Actual ServSync screen · Sample data"),
-    ).toBeVisible();
-    await expect(
-      dialog.getByRole("button", { name: "Close screenshot" }),
-    ).toBeFocused();
-    await expect
-      .poll(() =>
-        dialog
-          .getByRole("img")
-          .evaluate((image) => (image as HTMLImageElement).naturalWidth),
-      )
-      .toBeGreaterThan(0);
-    expect(await page.evaluate(() => document.body.style.overflow)).toBe(
-      "hidden",
-    );
-
-    const viewport = dialog.getByRole("region", {
-      name: `${title} screenshot`,
-    });
-    await dialog.getByRole("button", { name: "Zoom in" }).click();
-    await expect(viewport).toHaveAttribute("data-zoomed", "true");
-    expect(
-      await viewport.evaluate(
-        (element) => element.scrollWidth > element.clientWidth,
-      ),
-    ).toBe(true);
-    await dialog.getByRole("button", { name: "Fit to view" }).click();
-    await expect(viewport).toHaveAttribute("data-zoomed", "false");
-    await dialog.getByRole("button", { name: "Zoom in" }).press("Escape");
-    await expect(dialog).toHaveCount(0);
-    await expect(opener).toBeFocused();
-    expect(await page.evaluate(() => document.body.style.overflow)).not.toBe(
-      "hidden",
-    );
-    expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
-
-    await opener.press("Enter");
-    await expect(dialog).toBeVisible();
-    await dialog.getByRole("button", { name: "Close screenshot" }).click();
-    await expect(dialog).toHaveCount(0);
-    await expect(opener).toBeFocused();
+for (const width of [320, 390, 1440]) {
+  test(`current illustrative job clarifies both roles at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({width, height: 844});
+    const proof = page.getByLabel("Illustrative example of the service workflow");
+    await expect(proof).toContainText("Water heater replacement");
+    await expect(proof).toContainText("Prepare scope and pricing");
+    await expect(proof).toContainText("Example workflow, not an app screenshot.");
+    await page.getByRole("tab", {name:"For homeowners", exact:true}).click();
+    await expect(proof).toContainText("Review the proposed work");
+    await expect(proof).toContainText("View the invoice and file eligible records");
+    await expect(page.locator("img[src*='contractor-estimate.webp']")).toHaveCount(0);
   });
 }
-
-test("screenshot viewer controls remain reachable with enlarged text on a small phone", async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 320, height: 740 });
-  await page.addStyleTag({ content: "html { font-size: 32px !important; }" });
-  await page
-    .getByRole("button", { name: "Enlarge Contractor estimates screenshot" })
-    .click();
-  const dialog = page.getByRole("dialog", {
-    name: "Contractor estimates",
-    exact: true,
-  });
-  await expect(
-    dialog.getByRole("button", { name: "Close screenshot" }),
-  ).toBeInViewport();
-  await expect(
-    dialog.getByRole("button", { name: "Zoom in" }),
-  ).toBeInViewport();
-  expect(
-    await dialog.evaluate((element) => element.scrollWidth),
-  ).toBeLessThanOrEqual(320);
-  await dialog
-    .getByRole("button", { name: "Close screenshot" })
-    .press("Shift+Tab");
-  await expect(dialog.getByRole("button", { name: "Zoom in" })).toBeFocused();
-  await dialog.getByRole("button", { name: "Zoom in" }).press("Tab");
-  await expect(
-    dialog.getByRole("button", { name: "Close screenshot" }),
-  ).toBeFocused();
+test("signup keeps eligibility, policies and account deletion guidance accessible without submission", async ({ page }) => {
+  for (const [label, role] of [["Homeowner signup","homeowner"],["Contractor signup","contractor"]]) {
+    await page.getByRole("link", { name: label, exact: true }).first().click();
+    await expect(page.getByLabel(/^Full name$/i)).toBeVisible();
+    await expect(page.getByLabel(/^Password$/i)).toBeVisible();
+    await expect(page.getByRole("checkbox")).toHaveAccessibleName(/at least 18/i);
+    await expect(page.getByRole("button", {name:/Create .*account/})).toBeDisabled();
+    await page.getByText("Account deletion options", {exact:true}).click();
+    await expect(page.getByLabel("Account deletion availability")).toContainText("Delete my account");
+    await expect(page.getByLabel("Signup policies")).toContainText("Terms of Service");
+    await page.goto("/");
+  }
 });
 
 test("FAQ disclosures expose beta and payment limits", async ({ page }) => {

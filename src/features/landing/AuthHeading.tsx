@@ -38,7 +38,7 @@ export function SignupGuidance({ role }: { role: UserRole }) {
     ? [
       'Try a sample estimate or start with your own work.',
       'Add your business name for customer documents; polish your profile later.',
-      'Save a Draft, review the customer preview, and send only when you choose.',
+      'Review the customer preview and send only when you choose.',
     ]
     : [
       'Add your home profile and key property details.',
@@ -46,9 +46,9 @@ export function SignupGuidance({ role }: { role: UserRole }) {
       'Find contractors, request service, review estimates, and view invoices.',
     ];
   return (
-    <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50 p-3">
+    <div className="mt-5 border-t border-slate-200 pt-4">
       <p className="text-xs font-bold uppercase tracking-[0.14em] text-blue-700">After signup</p>
-      <ul className="mt-2 space-y-1 text-sm leading-5 text-blue-950">
+      <ul className="mt-2 space-y-1.5 text-sm leading-6 text-slate-700">
         {items.map(item => <li key={item}>- {item}</li>)}
       </ul>
     </div>

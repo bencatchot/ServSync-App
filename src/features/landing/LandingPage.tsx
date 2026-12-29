@@ -21,7 +21,7 @@ import {
   X,
 } from "lucide-react";
 import { appHashRoute, publicLoginHref } from "../../appLinks";
-import { ProductScreenshot } from "./ProductScreenshot";
+
 import "./LandingPage.css";
 
 type Audience = "contractor" | "homeowner";
@@ -353,24 +353,29 @@ export default function LandingPage() {
               <span>in sync.</span>
             </h1>
             <p className="ss-hero-description">
-              Find a contractor and
-              <br className="ss-desktop-break" /> keep track of the work.
+              One place for the work on a home,
+              <br className="ss-desktop-break" /> from either side of the job.
             </p>
             <p className="ss-hero-detail">
-              ServSync helps homeowners manage repairs and gives contractors the
-              tools to manage their jobs.
+              Organize home repairs or manage your service business, from the first estimate to the finished job.
             </p>
             <div className="ss-hero-buttons">
-              <SignupLink role="homeowner">Homeowner signup</SignupLink>
-              <SignupLink role="contractor" secondary>
-                Contractor signup
-              </SignupLink>
+              <div className="ss-role-choice">
+                <div><Home size={21} aria-hidden="true" /><strong>For homeowners</strong></div>
+                <p>Review estimates, schedule repairs and keep your home records.</p>
+                <SignupLink role="homeowner">Homeowner signup</SignupLink>
+              </div>
+              <div className="ss-role-choice">
+                <div><Hammer size={21} aria-hidden="true" /><strong>For contractors</strong></div>
+                <p>Organize jobs, prepare estimates and send professional invoices.</p>
+                <SignupLink role="contractor">Contractor signup</SignupLink>
+              </div>
             </div>
             <p className="ss-beta-note">
               <Check size={15} aria-hidden="true" /> Free during beta <span />{" "}
               No credit card required
             </p>
-            <SectionLink id="how-it-works" className="ss-explore-link">
+            <SectionLink id="for-you" className="ss-explore-link">
               <span>
                 <ArrowDown size={17} aria-hidden="true" />
               </span>{" "}
@@ -444,6 +449,132 @@ export default function LandingPage() {
             </span>
           </div>
         </div>
+
+        <section
+          id="for-you"
+          tabIndex={-1}
+          className="ss-audience-section"
+          aria-labelledby="ss-audience-title"
+        >
+          <div className="ss-container">
+            <div className="ss-audience-heading">
+              <p className="ss-eyebrow">WHAT YOU CAN DO</p>
+              <h2 id="ss-audience-title">One repair. Two perspectives.</h2>
+              <div
+                className="ss-audience-tabs"
+                role="tablist"
+                aria-label="Choose your perspective"
+              >
+                {(["contractor", "homeowner"] as Audience[]).map(
+                  (role, index) => (
+                    <button
+                      type="button"
+                      id={`ss-${role}-tab`}
+                      key={role}
+                      role="tab"
+                      aria-selected={audience === role}
+                      aria-controls="ss-audience-panel"
+                      tabIndex={audience === role ? 0 : -1}
+                      onClick={() => setAudience(role)}
+                      onKeyDown={(event) =>
+                        changeTab(event, index, 2, (next) =>
+                          setAudience(next === 0 ? "contractor" : "homeowner"),
+                        )
+                      }
+                    >
+                      {role === "contractor" ? (
+                        <Hammer size={17} />
+                      ) : (
+                        <Home size={17} />
+                      )}{" "}
+                      For {role}s
+                    </button>
+                  ),
+                )}
+              </div>
+            </div>
+            <div
+              className="ss-audience-panel"
+              id="ss-audience-panel"
+              role="tabpanel"
+              aria-labelledby={`ss-${audience}-tab`}
+              tabIndex={0}
+            >
+              <div className="ss-audience-copy">
+                <span className="ss-number-label">
+                  {audience === "contractor"
+                    ? "FOR CONTRACTORS"
+                    : "FOR HOMEOWNERS"}
+                </span>
+                <h3>
+                  {audience === "contractor" ? (
+                    <>
+                      Manage your jobs
+                      <br />
+                      and customers.
+                    </>
+                  ) : (
+                    <>
+                      Keep track of work
+                      <br />
+                      done on your home.
+                    </>
+                  )}
+                </h3>
+                <p>
+                  {audience === "contractor"
+                    ? "Put together an estimate, check the job details, and send the invoice. Your customer information and paperwork are in the same place."
+                    : "Look up who did the repair, find an old invoice, or request another visit. Keep your contractors and service records together so you don’t have to start from scratch."}
+                </p>
+                <CheckList
+                  items={
+                    audience === "contractor"
+                      ? [
+                          "Prepare estimates with reusable templates and pricing",
+                          "Keep job notes, photos, and checklists together",
+                          "Create invoices connected to the work",
+                          "Manage existing customers, even before they join",
+                        ]
+                      : [
+                          "Find local contractors and choose who to connect with",
+                          "Review estimates and proposed appointment times",
+                          "File eligible reports and invoices to Home History",
+                          "Choose what you share with each contractor",
+                        ]
+                  }
+                />
+                <SignupLink role={audience}>
+                  {audience === "contractor"
+                    ? "Create a contractor account"
+                    : "Create a homeowner account"}
+                </SignupLink>
+                <p className="ss-small-note">
+                  {audience === "contractor"
+                    ? "For solo pros and small teams. Free during beta."
+                    : "Core homeowner features are free."}
+                </p>
+              </div>
+              <div className="ss-work-story" aria-label="Illustrative example of the service workflow">
+                <p className="ss-story-eyebrow">ILLUSTRATIVE EXAMPLE · FICTIONAL JOB</p>
+                <h3>Water heater replacement</h3>
+                <p className="ss-story-caption">The same repair, seen from either account.</p>
+                <div className="ss-story-stages">
+                  {[
+                    { icon: FileText, title: "Estimate", contractor: "Prepare scope and pricing", homeowner: "Review the proposed work" },
+                    { icon: CalendarDays, title: "Job", contractor: "Keep work details and notes together", homeowner: "Review shared job updates" },
+                    { icon: FolderOpen, title: "Invoice & records", contractor: "Create the invoice and keep job records", homeowner: "View the invoice and file eligible records" },
+                  ].map(({icon: Icon, title, contractor, homeowner}) => (
+                    <div className="ss-story-stage" key={title}>
+                      <div className="ss-story-icon"><Icon size={22} aria-hidden="true" /></div>
+                      <div><h4>{title}</h4><p>{audience === "contractor" ? contractor : homeowner}</p></div>
+                    </div>
+                  ))}
+                </div>
+                <p className="ss-story-caption">Example workflow, not an app screenshot.</p>
+              </div>
+            </div>
+          </div>
+        </section>
 
         <section
           id="how-it-works"
@@ -539,115 +670,6 @@ export default function LandingPage() {
         </section>
 
         <section
-          id="for-you"
-          tabIndex={-1}
-          className="ss-audience-section"
-          aria-labelledby="ss-audience-title"
-        >
-          <div className="ss-container">
-            <div className="ss-audience-heading">
-              <p className="ss-eyebrow">WHAT YOU CAN DO</p>
-              <h2 id="ss-audience-title">See what’s here for you.</h2>
-              <div
-                className="ss-audience-tabs"
-                role="tablist"
-                aria-label="Choose your perspective"
-              >
-                {(["contractor", "homeowner"] as Audience[]).map(
-                  (role, index) => (
-                    <button
-                      type="button"
-                      id={`ss-${role}-tab`}
-                      key={role}
-                      role="tab"
-                      aria-selected={audience === role}
-                      aria-controls="ss-audience-panel"
-                      tabIndex={audience === role ? 0 : -1}
-                      onClick={() => setAudience(role)}
-                      onKeyDown={(event) =>
-                        changeTab(event, index, 2, (next) =>
-                          setAudience(next === 0 ? "contractor" : "homeowner"),
-                        )
-                      }
-                    >
-                      {role === "contractor" ? (
-                        <Hammer size={17} />
-                      ) : (
-                        <Home size={17} />
-                      )}{" "}
-                      For {role}s
-                    </button>
-                  ),
-                )}
-              </div>
-            </div>
-            <div
-              className="ss-audience-panel"
-              id="ss-audience-panel"
-              role="tabpanel"
-              aria-labelledby={`ss-${audience}-tab`}
-              tabIndex={0}
-            >
-              <div className="ss-audience-copy">
-                <span className="ss-number-label">
-                  {audience === "contractor"
-                    ? "FOR CONTRACTORS"
-                    : "FOR HOMEOWNERS"}
-                </span>
-                <h3>
-                  {audience === "contractor" ? (
-                    <>
-                      Manage your jobs
-                      <br />
-                      and customers.
-                    </>
-                  ) : (
-                    <>
-                      Keep track of work
-                      <br />
-                      done on your home.
-                    </>
-                  )}
-                </h3>
-                <p>
-                  {audience === "contractor"
-                    ? "Put together an estimate, check the job details, and send the invoice. Your customer information and paperwork are in the same place."
-                    : "Look up who did the repair, find an old invoice, or request another visit. Keep your contractors and service records together so you don’t have to start from scratch."}
-                </p>
-                <CheckList
-                  items={
-                    audience === "contractor"
-                      ? [
-                          "Prepare estimates with reusable templates and pricing",
-                          "Keep job notes, photos, and checklists together",
-                          "Create invoices connected to the work",
-                          "Manage existing customers, even before they join",
-                        ]
-                      : [
-                          "Find local contractors and choose who to connect with",
-                          "Review estimates and proposed appointment times",
-                          "File eligible reports and invoices to Home History",
-                          "Choose what you share with each contractor",
-                        ]
-                  }
-                />
-                <SignupLink role={audience}>
-                  {audience === "contractor"
-                    ? "Create a contractor account"
-                    : "Create a homeowner account"}
-                </SignupLink>
-                <p className="ss-small-note">
-                  {audience === "contractor"
-                    ? "For solo pros and small teams. Free during beta."
-                    : "Core homeowner features are free."}
-                </p>
-              </div>
-              <ProductScreenshot key={audience} audience={audience} />
-            </div>
-          </div>
-        </section>
-
-        <section
           id="the-difference"
           tabIndex={-1}
           className="ss-section ss-container ss-difference"
@@ -657,9 +679,9 @@ export default function LandingPage() {
             <div>
               <p className="ss-eyebrow">WHY SERVSYNC</p>
               <h2 id="ss-difference-title">
-                There’s a lot to keep track of.
+                Keep the important details.
                 <br />
-                ServSync helps you stay organized.
+                Make the next job easier.
               </h2>
             </div>
             <p>
