@@ -95,6 +95,7 @@ for (const width of [320, 390, 1440]) {
 test("signup keeps eligibility, policies and account deletion guidance accessible without submission", async ({ page }) => {
   for (const [label, role] of [["Homeowner signup","homeowner"],["Contractor signup","contractor"]]) {
     await page.getByRole("link", { name: label, exact: true }).first().click();
+    await expect(page).toHaveURL(new RegExp(`#/${role}\\?mode=signup$`));
     await expect(page.getByLabel(/^Full name$/i)).toBeVisible();
     await expect(page.getByLabel(/^Password$/i)).toBeVisible();
     await expect(page.getByRole("checkbox")).toHaveAccessibleName(/at least 18/i);
