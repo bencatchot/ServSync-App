@@ -1885,3 +1885,63 @@
     flex-wrap: wrap;
   }
 }
+
+/* The home and business are equal entry points; the example is intentionally
+   an explanatory workflow (not a recreation of a changing app screen). */
+.ss-hero { gap: clamp(28px, 4vw, 60px); padding-block: 36px 42px; }
+.ss-hero h1 { font-size: clamp(3.1rem, 5.5vw, 5.6rem); letter-spacing: -.055em; }
+.ss-hero-description { margin-top: 18px !important; }
+.ss-hero-detail { margin-top: 9px !important; max-width: 34rem; }
+.ss-hero-visual { height: clamp(480px, 42vw, 580px); }
+.ss-hero-buttons { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; margin-top: 22px; }
+.ss-role-choice { min-width: 0; padding: 16px; border: 1px solid #d2e1ee; border-radius: 13px; background: #f7faff; display: flex; flex-direction: column; gap: 10px; }
+.ss-role-choice > div { display: flex; align-items: center; gap: 8px; font-size: 1rem; font-weight: 780; }
+.ss-role-choice svg { color: var(--ss-blue); flex: none; }
+.ss-role-choice > p { margin: 0; color: #3f5269; font-size: .9rem; line-height: 1.45; flex: 1; }
+.ss-hero-buttons .ss-role-choice .ss-button { padding: 10px 12px; min-height: 48px; gap: 6px; width: 100%; justify-content: space-between; font-size: .875rem; }
+.ss-role-choice .ss-button svg { color: white; }
+.ss-explore-link { margin-top: 18px; }
+.ss-audience-section { padding-block: clamp(48px, 5vw, 76px); }
+.ss-audience-panel { align-items: center; margin-top: clamp(24px, 4vw, 44px); gap: clamp(24px, 5vw, 80px); }
+.ss-work-story { padding: clamp(20px, 3vw, 36px); min-width: 0; border-radius: 18px; color: #0c2846; background: #fff; box-shadow: 0 18px 55px #03162945; }
+.ss-work-story > h3 { font-size: clamp(1.4rem, 2vw, 1.95rem); margin: 10px 0 6px; font-weight: 780; }
+.ss-story-eyebrow { color: #155da9; font-size: .75rem; line-height: 1.4; font-weight: 800; letter-spacing: .055em; }
+.ss-story-caption { color: #42607b; font-size: .875rem; line-height: 1.5; }
+.ss-story-stages { display: grid; gap: 9px; margin: 22px 0 16px; }
+.ss-story-stage { display: flex; align-items: center; gap: 14px; border: 1px solid #d9e5f3; background: #f4f8fd; border-radius: 12px; padding: 13px; }
+.ss-story-icon { display: grid; place-items: center; background: #deecff; width: 43px; height: 43px; border-radius: 9px; color: #075cb7; flex: none; }
+.ss-story-stage > div:last-child { min-width: 0; }
+.ss-story-stage h4 { font-size: 1rem; font-weight: 800; margin: 0 0 2px; line-height: 1.4; }
+.ss-story-stage p { font-size: .9rem; line-height: 1.45; color: #38516e; }
+.ss-header .ss-signin { display: inline-flex; align-items: center; min-height: 44px; padding-inline: 6px; }
+.ss-landing .ss-beta-note, .ss-landing .ss-small-note, .ss-landing .ss-closing-note { font-size: .875rem !important; }
+.ss-audience-tabs button, .ss-journey-tabs button { min-height: 48px; }
+@media (max-width: 959px) {
+  .ss-hero { gap: 24px; }
+  .ss-role-choice { padding: 12px; }
+  .ss-hero-buttons .ss-role-choice .ss-button { font-size: .85rem; }
+}
+@media (max-width: 699px) {
+  .ss-hero { padding-block: 24px 30px; }
+  .ss-hero h1 { font-size: clamp(2.65rem, 10.5vw, 3.35rem); margin-top: 14px; line-height: 1.1; }
+  .ss-hero-description { font-size: 1.125rem; margin-top: 13px !important; }
+  .ss-hero-visual { height: 265px; margin-bottom: 22px; }
+  .ss-role-choice { padding: 12px; gap: 8px; }
+  .ss-role-choice > div { font-size: .95rem; }
+  .ss-hero-buttons { grid-template-columns: 1fr; margin-top: 18px; }
+  .ss-hero-buttons .ss-role-choice { display: grid; grid-template-columns: minmax(0,1fr); }
+  .ss-hero-buttons .ss-role-choice p { font-size: .88rem; }
+  .ss-hero-buttons .ss-role-choice .ss-button { font-size: .95rem; }
+  .ss-header-inner { column-gap: 7px; }
+  .ss-header-actions { display: flex; margin-left: auto; }
+  .ss-header .ss-signin { font-size: .95rem; }
+  .ss-menu-toggle { margin-left: 0; min-width: 44px; min-height: 44px; }
+  .ss-beta-note { flex-wrap: wrap; line-height: 1.45; }
+  .ss-closing-buttons .ss-button { font-size: .875rem; }
+  .ss-audience-tabs button { font-size: .875rem; }
+}
+@media (max-width: 359px) {
+  .ss-header-inner { gap: 2px; }
+  .ss-header .ss-signin { padding-inline: 4px; }
+  .ss-hero-buttons .ss-role-choice .ss-button { flex-wrap: wrap; }
+}

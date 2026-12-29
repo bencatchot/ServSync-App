@@ -7634,7 +7634,6 @@ function AuthPage({
               Referral code detected. ServSync will record who referred you after signup.
             </p>
           )}
-          {mode === 'signup' && <SignupGuidance role={role} />}
         </div>
         <form
           className="space-y-4"
@@ -7666,12 +7665,12 @@ function AuthPage({
             </Field>
           )}
           {mode === 'signup' && (
-            <p className="text-xs text-slate-400">Use a strong password. Short or weak passwords may be rejected.</p>
+            <p className="text-sm text-slate-600">Use a strong password. Short or weak passwords may be rejected.</p>
           )}
           {mode === 'signup' && (
-            <div className="space-y-2"><DeletionAvailabilityNotice /><PolicySignupAcknowledgment role={signupRole} accepted={acceptedLegal} onChange={setAcceptedLegal} onOpen={updateRoute} /></div>
+            <div className="space-y-2"><PolicySignupAcknowledgment role={signupRole} accepted={acceptedLegal} onChange={setAcceptedLegal} onOpen={updateRoute} /></div>
           )}
-          <button type="submit" disabled={busy || !email || needsResetPortal || (mode !== 'reset' && !password) || (mode === 'signup' && !acceptedLegal)} className={buttonClass('primary')}>
+          <button type="submit" disabled={busy || !email || needsResetPortal || (mode !== 'reset' && !password) || (mode === 'signup' && !acceptedLegal)} className={buttonClass('primary') + ' w-full justify-center min-h-[48px]'}>
             <KeyRound size={16} />
             {busy
               ? 'Working...'
@@ -7699,7 +7698,7 @@ function AuthPage({
             Forgot password?
           </button>
         )}
-        <LegalLinks contractor={publicLogin || role === 'contractor'} className="mt-4 text-slate-400" />
+        {mode === 'signup' ? <><SignupGuidance role={role} /><details className="mt-4 text-sm text-slate-700"><summary className="min-h-[44px] cursor-pointer py-2.5 font-semibold text-[#223D67]">Account deletion options</summary><DeletionAvailabilityNotice /></details><button type="button" onClick={() => updateRoute('trust-safety')} className="min-h-[44px] text-sm font-semibold text-[#223D67]">Trust &amp; Safety</button></> : <LegalLinks contractor={publicLogin || role === 'contractor'} className="mt-4 text-slate-600" />}
         {publicLogin && mode === 'signin' && (
           <a href={appHashRoute('home', { section: 'get-started' })} className="mt-6 block border-t border-[#E1E3E7] pt-4 text-sm font-semibold text-[#0078FF]">
             Need an account? Choose an account type

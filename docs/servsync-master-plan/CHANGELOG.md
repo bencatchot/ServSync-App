@@ -1,5 +1,11 @@
 # ServSync Master Plan Changelog
 
+## 2026-12-29 — Public website design (protected Preview)
+
+- Start from the December web policy baseline, preserve one login and separate role signup links, give each role equal space with readable mobile actions, and show the illustrative repair workflow earlier. Replace September product imagery with a plainly labeled fictional example until current released UI captures are verified.
+- Put signup fields before guidance, preserve the exact policy consents and deletion instructions, use an explicit account-deletion disclosure, and remove redundant policy shortcuts within the signup card. No app workflow, backend, payments or policy edits.
+- Local Chromium and WebKit public route checks passed. Hosted Preview and public-site review remain separate from Production release.
+
 ## 2026-12-13 — Owner Job workspace on web
 
 - Work → Job workspace uses existing owner and draft eligibility for each contractor. Regular Work stays the default. Scope & Pricing supports planning, previews and unsent drafts. Existing Financials handles offline payments.
