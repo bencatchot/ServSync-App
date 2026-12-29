@@ -32,3 +32,6 @@ node scripts/marketing/capture-landing-product.mjs http://127.0.0.1:4178
 ```
 
 The script requires the repository's Playwright installation and `cwebp` on PATH. It produces 2× browser PNG masters and a request/error audit under `/tmp/servsync-landing-capture`, then compresses the browser pixels directly to WebP at quality 90 with metadata removed. It never draws or reconstructs screenshots. Capture validation: script syntax, ESLint, Prettier format, and diff checks passed; both role routes rendered without JavaScript page errors; the contractor record and the single Home History record were visually inspected at desktop and native mobile widths.
+
+## December 29 review
+The landing page now uses a clearly labeled fictional water-heater workflow illustration instead of the September captures, which showed obsolete estimate controls. The original assets remain available in the repo for history; the new landing does not display them. The illustration summarizes already supported service steps without reproducing a fake application screen or claiming a live transaction.
