@@ -1,0 +1,73 @@
+import type { Estimate, Invoice } from '../../types';
+import type { WorkRecord } from '../work/workRecords';
+
+const issued = new Set<Invoice['status']>(['sent', 'viewed', 'partially_paid', 'overdue', 'paid']);
+const quoteStatus = new Set<Estimate['status']>(['draft', 'sent', 'accepted']);
+const cents = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
+
+function priced(est: Estimate) {
+  return cents(est.subtotal_cents) && Boolean(est.line_items?.length) &&
+    est.line_items?.every(line => cents(line.unit_price_cents)) &&
+    !(est.job_labor_hours && !cents(est.labor_rate_cents));
+}
+
+export function jobCloseoutFacts(row: Pick<WorkRecord, 'estimates' | 'invoices' | 'unavailable'>) {
+  if (row.unavailable) return { quote: null, quoteStatus: null, collected: null, collectedWithoutTax: null };
+  const quotes = row.estimates.filter(e => quoteStatus.has(e.status));
+  const accepted = quotes.filter(e => e.status === 'accepted');
+  const quote = accepted.length === 1 ? accepted[0] : quotes.length === 1 ? quotes[0] : undefined;
+  const validQuote = quote && priced(quote) ? quote : undefined;
+  const invoiceGroups = new Map<string, Invoice>();
+  let uncertain = false;
+  for (const invoice of row.invoices) {
+    const previous = invoiceGroups.get(invoice.id);
+    if (previous && (previous.status !== invoice.status || previous.amount_paid_cents !== invoice.amount_paid_cents ||
+      previous.total_cents !== invoice.total_cents || previous.tax_cents !== invoice.tax_cents)) uncertain = true;
+    invoiceGroups.set(invoice.id, invoice);
+  }
+  let collected = 0;
+  let taxableCollections = false;
+  for (const i of invoiceGroups.values()) {
+    if (!issued.has(i.status)) {
+      // Non-issued rows with money need investigation, not an assumed zero or refund.
+      if (i.amount_paid_cents !== 0) uncertain = true;
+      continue;
+    }
+    if (!cents(i.amount_paid_cents) || !cents(i.total_cents) || i.amount_paid_cents > i.total_cents ||
+      (i.status === 'paid' && i.amount_paid_cents !== i.total_cents) ||
+      (i.status === 'partially_paid' && (!i.amount_paid_cents || i.amount_paid_cents >= i.total_cents))) {
+      uncertain = true;
+      continue;
+    }
+    collected += i.amount_paid_cents;
+    if (i.amount_paid_cents > 0 && i.tax_cents !== 0) taxableCollections = true;
+  }
+  if (!cents(collected)) uncertain = true;
+  return {
+    quote: validQuote?.subtotal_cents ?? null,
+    quoteStatus: validQuote?.status ?? null,
+    collected: uncertain ? null : collected,
+    // No guessing which part of a partial payment represents sales tax.
+    collectedWithoutTax: uncertain || taxableCollections ? null : collected,
+  };
+}
+
+export function hundredths(text: string) {
+  const m = /^(\d{1,7})(?:\.(\d{1,2}))?$/.exec(text.trim());
+  return m ? Number(m[1]) * 100 + Number((m[2] ?? '').padEnd(2, '0')) : null;
+}
+
+export function compareJobCloseout(facts: ReturnType<typeof jobCloseoutFacts>, recordedCosts: number, materials: string, hours: string, rate: string) {
+  const plannedMaterials = hundredths(materials), plannedHours = hundredths(hours), hourlyCost = hundredths(rate);
+  const laborProduct = plannedHours === null || (plannedHours > 0 && hourlyCost === null) ? null
+    : plannedHours * (hourlyCost ?? 0);
+  const plannedLabor = cents(laborProduct) ? Math.round(laborProduct / 100) : null;
+  const planned = plannedMaterials === null || plannedLabor === null ? null : plannedMaterials + plannedLabor;
+  const actual = cents(recordedCosts) ? recordedCosts : null;
+  return {
+    planned, plannedLabor, actual,
+    projectedMargin: facts.quote === null || planned === null ? null : facts.quote - planned,
+    costVariance: planned === null || actual === null ? null : actual - planned,
+    collectedLessCosts: facts.collectedWithoutTax === null || actual === null ? null : facts.collectedWithoutTax - actual,
+  };
+}

@@ -170,3 +170,58 @@ test('Work opens the selected active plan directly and keeps identical titles se
   await expect(page.getByText('Editing Rental')).toBeVisible();
   await expect(page.getByRole('button',{name:'Scope & Pricing'})).toHaveCount(0);
 });
+
+test('Work → job closeout shows a read-only owner comparison and keeps it out of staff view', async ({ page, baseURL }) => {
+  test.skip(!baseURL || !/^http:\/\/(localhost|127\.0\.0\.1):/.test(baseURL),'Local Vite only');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route('**/*', route => new URL(route.request().url()).origin === new URL(baseURL!).origin ? route.continue() : route.abort());
+  await page.goto('/');
+  const flag = await page.evaluate(async () => {
+    const load = new Function('path', 'return import(path)');
+    const react = (await load('/node_modules/.vite/deps/react.js')).default as typeof import('react');
+    const dom = (await load('/node_modules/.vite/deps/react-dom_client.js')).default as typeof import('react-dom/client');
+    const { JobWorkspace } = await load('/src/features/work/JobWorkspace.tsx');
+    const { createPrivateExpenseRenderer, jobCloseoutPreviewEnabled } = await load('/src/features/expenses/mountPrivateExpenses.tsx');
+    if (!jobCloseoutPreviewEnabled()) return false;
+    const company = 'company-fictional';
+    const el = react.createElement;
+    const estimate = { id:'quote-fixture', contractor_id:company, title:'Fictional porch job', status:'accepted',
+      total_cents:250000, subtotal_cents:250000, line_items:[{ id:'line-fixture', unit_price_cents:250000 }] };
+    const invoice = { id:'progress-fixture', contractor_id:company, title:'Progress invoice', estimate_id:estimate.id,
+      invoice_number:'F-01', invoice_type:'progress', status:'partially_paid', total_cents:250000,
+      amount_paid_cents:100000, tax_cents:0, discount_cents:0 };
+    const client = { rpc: async (name: string, args:{ p_id:string }) => {
+      if (name !== 'servsync_job_expense_view' || args.p_id !== estimate.id) throw Error('Not an approved read');
+      return { data:{ kind:'manage', costs_cents:48000, entries:[] } };
+    } };
+    const node = document.body.appendChild(document.createElement('div'));
+    const root = dom.createRoot(node);
+    let role:'owner'|'office' = 'owner';
+    let location = { owner:company, selected:'', search:'', filter:'all' };
+    function navigate(next: typeof location) {
+      location = next;
+      const renderExpenses = createPrivateExpenseRenderer(client, company, 'fictional-actor', role, 'http://127.0.0.1:54321');
+      root.render(el('main',null,el('button',{ onClick:()=>{ role='office'; navigate(location); } },'Switch to office'),
+        el(JobWorkspace,{ location,navigate,client,renderExpenses,contractor:{ id:company },tools:{},
+          manager:true,billing:true,capabilities:{},jobs:[],invoices:[invoice],estimates:[estimate],items:{},connections:[],locals:[] })));
+    }
+    navigate(location);
+    return true;
+  });
+  test.skip(!flag, 'Set VITE_SERVSYNC_DEV_JOB_EXPENSES=true and VITE_SERVSYNC_JOB_CLOSEOUT_PREVIEW=true on the local Vite server');
+  await page.getByRole('button', {name:/Fictional porch job/}).click();
+  const summary = page.getByRole('region',{name:'Job closeout preview'});
+  await expect(summary).toBeVisible();
+  await summary.getByLabel('Estimated materials ($)',{exact:true}).fill('502.51');
+  await summary.getByLabel('Estimated labor hours',{exact:true}).fill('21');
+  await summary.getByLabel('Internal labor cost per hour ($)',{exact:true}).fill('75');
+  await expect(summary.getByText('$422.49',{exact:true})).toBeVisible();
+  await expect(summary.getByText('$520.00',{exact:true})).toBeVisible();
+  await expect(summary.getByText('$480.00',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'View job expenses',exact:true}).click();
+  await page.getByRole('button',{name:'Close expenses',exact:true}).click();
+  await expect(summary.getByLabel('Estimated materials ($)',{exact:true})).toHaveValue('502.51');
+  await page.getByRole('button',{name:'Switch to office',exact:true}).click();
+  await expect(summary).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'View job expenses',exact:true})).toBeVisible();
+});

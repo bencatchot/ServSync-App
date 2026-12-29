@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import type { WorkRecord } from '../work/workRecords';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { TradeSectionContractorRole } from '../trade-sections/tradeSectionAvailability';
 import { AssignedJobExpenses, DurableExpenseDrawer, PricingExpenseAction } from './DurableExpenseDrawer';
@@ -9,17 +10,21 @@ export function privateExpensesEnabled(backendUrl:string|undefined) {
   const target = import.meta.env.VITE_SERVSYNC_EXPENSE_TARGET;
   return local || Boolean(target && backendUrl === target);
 }
+export function jobCloseoutPreviewEnabled() {
+  return import.meta.env.VITE_SERVSYNC_JOB_CLOSEOUT_PREVIEW === 'true';
+}
 export function canManagePrivateExpenses(role:TradeSectionContractorRole) {
   return role==='owner'||role==='admin'||role==='office';
 }
 export function createPrivateExpenseRenderer(client:SupabaseClient|null, workspaceId:string|undefined, userId:string, role:TradeSectionContractorRole, backendUrl:string|undefined, recoveryAliases?:readonly string[]) {
   const enabled = privateExpensesEnabled(backendUrl);
   const manager = canManagePrivateExpenses(role);
-  return (kind:'estimate'|'job'|'draft', id:string, contractorId:string, aliases = recoveryAliases, overview = false) => {
+  return (kind:'estimate'|'job'|'draft', id:string, contractorId:string, aliases = recoveryAliases, overview = false, closeout?:WorkRecord) => {
     if (!enabled || !client || workspaceId !== contractorId) return null;
     const key = [userId, contractorId, role, kind, id].join(':');
     const recoveryKey = userId + ':' + contractorId;
-    if (manager) return <DurableExpenseDrawer key={key} overview={overview} client={client} recoveryAliases={aliases} scope={{kind,id}} recoveryKey={recoveryKey} />;
+    if (manager) return <DurableExpenseDrawer key={key} overview={overview} client={client} recoveryAliases={aliases} closeout={overview && role === 'owner' &&
+      jobCloseoutPreviewEnabled() ? closeout : undefined} scope={{kind,id}} recoveryKey={recoveryKey} />;
     return kind === 'job' && role === 'field_tech'
       ? <AssignedJobExpenses key={key} client={client} id={id} recoveryKey={recoveryKey} />
       : null;
