@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { monitorAndroidConnection, type NativeConnectionStatus } from '../../src/mobile/androidConnection';
+import { ANDROID_CONNECTION_REFRESH_MS, monitorAndroidConnection, watchAndroidConnectionRefresh, type NativeConnectionStatus } from '../../src/mobile/androidConnection';
 
 function controlled() {
   let listener!: (status: NativeConnectionStatus) => void;
@@ -84,4 +84,143 @@ test('a failed event confirmation preserves the offline event and permits a subs
   f.reply(2, true);
   await retry;
   assert.deepEqual(f.renders, [true, false, true]);
+});
+
+function fakeSignals() {
+  let visible = true;
+  let counter = 0;
+  const windowEvents = new EventTarget();
+  const documentEvents = new EventTarget();
+  const intervals = new Map<number, () => void>();
+  return {
+    signals: {
+      windowEvents, documentEvents,
+      isVisible: () => visible,
+      schedule(callback: () => void, ms: number) {
+        assert.equal(ms, ANDROID_CONNECTION_REFRESH_MS);
+        intervals.set(++counter, callback);
+        return counter;
+      },
+      cancel(id: number) { intervals.delete(id); },
+    },
+    event(kind: 'online' | 'offline') { windowEvents.dispatchEvent(new Event(kind)); },
+    visibility(next: boolean) {
+      visible = next;
+      documentEvents.dispatchEvent(new Event('visibilitychange'));
+    },
+    tick() { for (const callback of intervals.values()) callback(); },
+    size() { return intervals.size; },
+  };
+}
+
+async function flush() {
+  // Complete resolved native refresh promises, including the finally
+  // callback and its at-most-one queued refresh, before checking state.
+  await new Promise(resolve => setImmediate(resolve));
+}
+
+test('WebView signals recover missed native callbacks using only authoritative native status', async () => {
+  let actual = true;
+  const rendered: boolean[] = [];
+  const refresh = await monitorAndroidConnection(
+    async () => {}, // Native event callback intentionally never arrives.
+    async () => ({ connected: actual }),
+    status => rendered.push(status.connected),
+  );
+  const f = fakeSignals();
+  const watch = watchAndroidConnectionRefresh(refresh, f.signals);
+  await flush();
+  actual = false;
+  f.event('offline');
+  await flush();
+  assert.equal(rendered.at(-1), false);
+  // WebView can fire online before OS validation completes; this event
+  // never itself turns the notice off.
+  f.event('online');
+  await flush();
+  assert.equal(rendered.at(-1), false);
+  actual = true;
+  // No browser or native notification this time: foreground fallback.
+  f.tick();
+  await flush();
+  assert.equal(rendered.at(-1), true);
+  watch.dispose();
+});
+
+test('fallback samples only while visible and foregrounded, and rechecks on resume', async () => {
+  let calls = 0;
+  const f = fakeSignals();
+  const watch = watchAndroidConnectionRefresh(async () => { calls++; }, f.signals);
+  await flush();
+  assert.equal(calls, 1);
+  assert.equal(f.size(), 1);
+  watch.setAppActive(false);
+  assert.equal(f.size(), 0);
+  f.event('offline');
+  f.tick();
+  await flush();
+  assert.equal(calls, 1);
+  f.visibility(false);
+  watch.setAppActive(true);
+  f.tick();
+  await flush();
+  assert.equal(calls, 1);
+  f.visibility(true);
+  await flush();
+  assert.equal(calls, 2);
+  assert.equal(f.size(), 1);
+  watch.dispose();
+  assert.equal(f.size(), 0);
+  f.event('online');
+  f.visibility(true);
+  await flush();
+  assert.equal(calls, 2);
+});
+
+test('fallback coalesces concurrent signals rather than issuing parallel native reads', async () => {
+  let calls = 0;
+  const resolves: Array<() => void> = [];
+  const f = fakeSignals();
+  const watch = watchAndroidConnectionRefresh(() => {
+    calls++;
+    return new Promise<void>(resolve => resolves.push(resolve));
+  }, f.signals);
+  f.event('offline');
+  f.tick();
+  f.event('online');
+  assert.equal(calls, 1);
+  resolves[0]();
+  await flush();
+  assert.equal(calls, 2);
+  resolves[1]();
+  await flush();
+  assert.equal(calls, 2);
+  watch.dispose();
+});
+
+test('failed fallback read preserves native-derived offline state until a successful read', async () => {
+  let failed = false;
+  let connected = false;
+  const rendered: boolean[] = [];
+  const refresh = await monitorAndroidConnection(
+    async () => {},
+    async () => {
+      if (failed) throw new Error('native unavailable');
+      return { connected };
+    },
+    status => rendered.push(status.connected),
+  );
+  const f = fakeSignals();
+  const watch = watchAndroidConnectionRefresh(refresh, f.signals);
+  await flush();
+  failed = true;
+  connected = true;
+  f.event('online');
+  await flush();
+  assert.equal(rendered.at(-1), false);
+  failed = false;
+  f.tick();
+  await flush();
+  assert.equal(rendered.at(-1), true);
+  watch.dispose();
 });
