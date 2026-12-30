@@ -17,7 +17,9 @@ test('deletion notice distinctly identifies iOS receipt, Android/web support and
 
 const app = readFileSync(new URL('../../src/App.tsx', import.meta.url), 'utf8');
 test('public Trust & Safety routes to explicit account and data deletion instructions', () => {
-  const section = app.slice(app.indexOf('function TrustSafetyPublicPage()'), app.indexOf('function TrustSafetyPublicPage()') + 12000);
+  const start = app.indexOf('function TrustSafetyPublicPage(');
+  assert(start >= 0, 'public Trust & Safety component exists');
+  const section = app.slice(start, app.indexOf('\nfunction ', start + 1));
   assert.match(section, /<DeletionAvailabilityNotice \/>/);
   assert.match(section, /Follow the account and data deletion\s+instructions above to request deletion without reinstalling the app or signing in/);
   assert.doesNotMatch(section, /Use the email address for help with an existing request or sign-in/);
