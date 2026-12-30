@@ -1,0 +1,56 @@
+name: Signed-out deletion web candidate verification (review only)
+on:
+  push:
+    branches:
+      - codex/servsync-deletion-web-ci-1230
+permissions:
+  contents: read
+jobs:
+  signed-out-public-web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Exact shipping-candidate source; this disposable CI workflow is
+          # deliberately not part of PR #627 and never targets production.
+          ref: 354106b5527d7be5461da50013da8dbd17c60fe1
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Verify build-only source and synthetic local bundle
+        env:
+          VITE_SUPABASE_URL: https://fixture.example.invalid
+          VITE_SUPABASE_ANON_KEY: sb_publishable_ci_fixture_not_valid
+        run: |
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = 354106b5527d7be5461da50013da8dbd17c60fe1
+          npm run check:app-size
+          node --test tests/architecture/deletion-availability-notice.test.mjs
+          npm run build
+      - name: Install Chromium for signed-out public web checks
+        run: ./node_modules/.bin/playwright install --with-deps chromium
+      - name: Exercise exact candidate landing pages, legal and both role signup paths
+        env:
+          TEST_APP_URL: http://127.0.0.1:4179
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('tests/e2e/landing-page-design.spec.ts')
+          text = p.read_text()
+          marker = 'test.beforeEach(async ({ page }) => {'
+          assert text.count(marker) == 1
+          # Runner-only network guard; no external backend or submission.
+          p.write_text(text.replace(marker, marker + '''
+            await page.route("**/*", route => new URL(route.request().url()).origin === "http://127.0.0.1:4179" ? route.continue() : route.abort());
+            await page.routeWebSocket(/.*/, socket => socket.close());
+          ''', 1))
+          PY
+          ./node_modules/.bin/vite preview --host 127.0.0.1 --port 4179 --strictPort > "$RUNNER_TEMP/local-preview.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true; tail -n 10 "$RUNNER_TEMP/local-preview.log"' EXIT
+          timeout 30 bash -c 'until curl -fsS http://127.0.0.1:4179/ >/dev/null; do sleep 1; done'
+          ./node_modules/.bin/playwright test tests/e2e/landing-page-design.spec.ts --project=chromium --reporter=list --retries=0
