@@ -3,6 +3,7 @@ import { installNativeViewport } from './viewport';
 import { Capacitor } from '@capacitor/core';
 import { App } from '@capacitor/app';
 import { Network } from '@capacitor/network';
+import { monitorAndroidConnection } from './androidConnection';
 import { registerNativePdfAction } from '../utils/nativePdfAction';
 import { showNativePdf } from './pdf';
 
@@ -25,10 +26,17 @@ async function start() {
       connection.hidden = connected;
       connection.textContent = connected ? '' : 'No connection. Changes cannot be saved. Reconnect before continuing.';
     };
-    // Subscribe before reading so reconnects remain observable.
-    await Network.addListener('networkStatusChange', updateConnection);
-    updateConnection(await Network.getStatus());
     if (Capacitor.getPlatform() === 'android') {
+      const refreshConnection = await monitorAndroidConnection(
+        listener => Network.addListener('networkStatusChange', listener),
+        () => Network.getStatus(),
+        updateConnection,
+      );
+      // Native monitoring may pause with the Activity. Re-sample on resume,
+      // including a reconnection that happened while backgrounded.
+      await App.addListener('appStateChange', ({ isActive }) => {
+        if (isActive) void refreshConnection().catch(() => {});
+      });
       await App.addListener('backButton', ({ canGoBack }) => {
         const dialog = document.querySelector<HTMLDialogElement>('dialog[open]');
         if (dialog) {
@@ -37,6 +45,10 @@ async function start() {
         } else if (canGoBack) window.history.back();
         else void App.minimizeApp();
       });
+    } else {
+      // Keep the existing iOS connection-monitoring path unchanged.
+      await Network.addListener('networkStatusChange', updateConnection);
+      updateConnection(await Network.getStatus());
     }
   }
   if (!window.location.hash) window.location.hash = '/contractor';

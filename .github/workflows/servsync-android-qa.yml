@@ -30,6 +30,7 @@ jobs:
           java-version: '21'
       - run: npm ci --ignore-scripts
       - run: node --test tests/mobile/android-qa.test.mjs tests/mobile/environment.test.mjs tests/mobile/native-package.test.mjs tests/mobile/play-release-preflight.test.mjs
+      - run: node --import tsx --test tests/mobile/android-connection.test.ts
       - name: Build and sync Android web assets using a synthetic key
         run: npm run mobile:android:qa -- --sync-only
         env:

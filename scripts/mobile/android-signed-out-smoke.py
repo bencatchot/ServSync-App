@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Disposable emulator-only signed-out ServSync QA. No real accounts or submission."""
+import json
 import os
 import re
 import subprocess
@@ -131,16 +132,21 @@ def verify_network_parser():
     assert parse_default_network('Active default network: 101\nOther Networks:\n') == ('101', None)
     print('PASS 4 synthetic default-network parsing controls', flush=True)
 
+def default_network():
+    try:
+        network, caps = parse_default_network(shell('dumpsys', 'connectivity', timeout=25))
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        network, caps = 'unknown', None
+    valid = None if caps is None else {'INTERNET', 'VALIDATED'}.issubset(caps)
+    return network, valid
+
+
 def wait_default_network(expected, seconds, stage):
     deadline = time.monotonic() + seconds
     last = None
     while time.monotonic() < deadline:
-        try:
-            network, caps = parse_default_network(shell('dumpsys', 'connectivity', timeout=25))
-        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
-            network, caps = 'unknown', None
         # Capacitor Network 8.0.1 requires BOTH INTERNET and VALIDATED.
-        valid = None if caps is None else {'INTERNET', 'VALIDATED'}.issubset(caps)
+        network, valid = default_network()
         state = (network, valid)
         if state != last:
             print('Android default network', stage, 'id='+network,
@@ -150,6 +156,103 @@ def wait_default_network(expected, seconds, stage):
             return True
         time.sleep(2)
     return False
+
+def set_radios(connected):
+    # The disposable emulator can auto-reenable radios. Airplane mode plus
+    # explicit radio controls and state samples make the loss reproducible.
+    shell('cmd', 'connectivity', 'airplane-mode', 'disable' if connected else 'enable')
+    shell('svc', 'wifi', 'enable' if connected else 'disable')
+    shell('svc', 'data', 'enable' if connected else 'disable')
+    mode = shell('settings', 'get', 'global', 'airplane_mode_on')
+    check(mode == ('0' if connected else '1'), 'Emulator airplane mode did not reach requested state')
+    check(wait_default_network(connected, 90 if connected else 35,
+                               'radios restored' if connected else 'radios disabled'),
+          'Android default network did not reach the required validated state')
+
+
+def qa_process():
+    pid = shell('pidof', PACKAGE)
+    check(re.fullmatch(r'\d+', pid) is not None, 'Expected one running QA process')
+    return pid
+
+
+class ProbeError(RuntimeError):
+    pass
+
+
+def webview_probe():
+    pid = qa_process()
+    port = adb('forward', 'tcp:0', 'localabstract:webview_devtools_remote_' + pid)
+    check(port.isdigit(), 'ADB did not return a dedicated WebView local port')
+    try:
+        result = subprocess.run(['node', str(Path(__file__).parent / 'android-connection-probe.mjs'), port],
+                                check=False, timeout=20, text=True, capture_output=True)
+        if result.returncode:
+            # Only log known diagnostic reasons, not WebView responses.
+            reasons = ('Local bundled Debug WebView target not found',
+                       'Refusing a non-loopback WebView diagnostic',
+                       'Debug WebView websocket failed',
+                       'Native status diagnostic evaluation failed',
+                       'Native connected state or Android QA label missing',
+                       'Timed out reading bundled WebView diagnostic',
+                       'Debug WebView target query failed')
+            reason = next((reason for reason in reasons if reason in result.stderr),
+                          'Debug WebView loopback probe failed')
+            raise ProbeError(reason)
+        return json.loads(result.stdout)
+    finally:
+        adb('forward', '--remove', 'tcp:' + port)
+
+
+def verify_connection_ui(connected, stage, expected_pid=None):
+    deadline = time.monotonic() + 65
+    last = None
+    notice_text = 'No connection. Changes cannot be saved'
+    while time.monotonic() < deadline:
+        before = default_network()
+        try:
+            pid = qa_process()
+            probe = webview_probe()
+            nodes = dump()
+            # Only read QA labels and the warning. Never log entered data.
+            visible_notice = any(notice_text in node_label(node) and bounds(node) for node in nodes)
+            sign_in = any('Sign in' in node_label(node) and bounds(node) for node in nodes)
+            qa_label = any('ServSync Android QA' in node_label(node) and bounds(node) for node in nodes)
+            after = default_network()
+            result = {
+                'before': before, 'after': after,
+                'native': probe.get('nativeConnected'), 'nativeType': probe.get('nativeType'),
+                'navigatorOnline': probe.get('navigatorOnline'),
+                'domNotice': probe.get('noticeVisible'), 'domText': probe.get('noticeTextCorrect'),
+                'accessibilityNotice': visible_notice, 'qaSignIn': qa_label and sign_in,
+                'sameProcess': expected_pid is None or pid == expected_pid,
+            }
+            if result != last:
+                print('Connection evidence', stage, json.dumps(result), flush=True)
+                last = result
+            if (before[1] is connected and after[1] is connected
+                    and probe.get('nativeConnected') is connected
+                    and probe.get('noticeExists') is True and probe.get('qaLabel') is True
+                    and probe.get('noticeVisible') is (not connected)
+                    and probe.get('noticeTextCorrect') is (not connected)
+                    and visible_notice is (not connected) and qa_label and sign_in
+                    and (expected_pid is None or pid == expected_pid)):
+                print('PASS', stage, 'OS/native/DOM/accessibility agree', flush=True)
+                return
+        except (ET.ParseError, subprocess.CalledProcessError, subprocess.TimeoutExpired,
+                AssertionError, ProbeError, json.JSONDecodeError) as exc:
+            # Capture only exception type, not app contents or potentially
+            # sensitive subprocess logs. A missing diagnostic is not a pass.
+            result = {'before': before, 'after': default_network(), 'diagnosticError': type(exc).__name__}
+            if isinstance(exc, ProbeError):
+                result['probeReason'] = str(exc)
+            if result != last:
+                print('Connection evidence', stage, json.dumps(result), flush=True)
+                last = result
+        time.sleep(1)
+    print('Connection failure final OS state', stage, default_network(), flush=True)
+    raise AssertionError(stage + ': OS/native/DOM/accessibility did not agree; gate remains unverified')
+
 
 def main():
     verify_network_parser()
@@ -170,18 +273,16 @@ def main():
     # Actual Android connectivity validation needs no dead-end global proxy.
     shell('settings', 'put', 'global', 'http_proxy', ':0')
     try:
-        shell('svc', 'wifi', 'enable')
-        shell('svc', 'data', 'enable')
-        if not wait_default_network(True, 45, 'before offline test'):
-            print('NOTE: emulator baseline default network not proven validated; recovery remains required.', flush=True)
-        shell('svc', 'wifi', 'disable')
-        shell('svc', 'data', 'disable')
-        check(wait_default_network(False, 25, 'radios disabled'),
-              'Emulator offline state could not be proven from default network capabilities')
+        set_radios(True)
         adb('logcat', '-c')
         launch()
-        text_visible('No connection. Changes cannot be saved')
-        print('PASS small-screen/large-text offline signed-out launch', flush=True)
+        verify_connection_ui(True, 'small-screen/large-text online signed-out launch')
+        live_pid = qa_process()
+        set_radios(False)
+        verify_connection_ui(False, 'live offline warning', live_pid)
+        shell('am', 'force-stop', PACKAGE)
+        launch()
+        verify_connection_ui(False, 'cold offline launch')
         first = wait_for(lambda n: n.get('class') == 'android.widget.EditText', 'email field', allow_scroll=True)
         shell('input', 'tap', *map(str, bounds(first)))
         focused_edit()
@@ -209,35 +310,27 @@ def main():
 
         shell('am', 'force-stop', PACKAGE)
         launch()
-        text_visible('No connection. Changes cannot be saved')
-        print('PASS offline cold reopen retained the connection notice', flush=True)
-        # Keep this exact app process running and wait for real Android
-        # default-network validation before asserting its live UI notification.
-        shell('settings', 'put', 'global', 'http_proxy', ':0')
-        shell('svc', 'wifi', 'enable')
-        shell('svc', 'data', 'enable')
-        check(wait_default_network(True, 90, 'radios restored'),
-              'Emulator did not report INTERNET and VALIDATED after restoring radios; ServSync live recovery is unverified')
-        deadline = time.monotonic() + 45
-        while time.monotonic() < deadline:
-            try:
-                nodes = dump()
-                current = labels(nodes)
-                if (any('ServSync Android QA' in label for label in current)
-                    and any((node.get(key) or '').strip().casefold() == 'sign in' for node in nodes for key in ('text', 'content-desc'))
-                    and not any('No connection. Changes cannot be saved' in label for label in current)):
-                    break
-            except (ET.ParseError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
-                pass
-            time.sleep(1)
-        else:
-            raise AssertionError('Android default network was validated but ServSync did not show fresh signed-out UI without the offline notice')
-        print('PASS offline reopen and native network notification recovery', flush=True)
+        verify_connection_ui(False, 'offline cold reopen')
+        live_pid = qa_process()
+        set_radios(True)
+        verify_connection_ui(True, 'live connection restored', live_pid)
+
+        # Also exercise an offscreen connectivity loss, then resume. The
+        # existing QA process must be preserved to verify Activity resume.
+        shell('input', 'keyevent', '3')
+        set_radios(False)
+        launch()
+        verify_connection_ui(False, 'offline while backgrounded then resume', live_pid)
+        shell('input', 'keyevent', '3')
+        set_radios(True)
+        launch()
+        verify_connection_ui(True, 'reconnected while backgrounded then resume', live_pid)
         crashes = adb('logcat', '-d', '-s', 'AndroidRuntime:E', timeout=45)
         check(not ('FATAL EXCEPTION' in crashes and PACKAGE in crashes), 'AndroidRuntime reported fatal exception for QA app')
         print('PASS no AndroidRuntime fatal reported for QA app', flush=True)
     finally:
         shell('am', 'force-stop', PACKAGE)
+        shell('cmd', 'connectivity', 'airplane-mode', 'disable')
         shell('svc', 'wifi', 'enable')
         shell('svc', 'data', 'enable')
         shell('settings', 'put', 'global', 'http_proxy', ':0')
