@@ -25,6 +25,8 @@ def check(condition, reason):
         raise AssertionError(reason)
 
 def dump():
+    # Never let a failed UiAutomator dump reuse the last screen's XML.
+    shell('rm', '-f', '/sdcard/servsync-qa-ui.xml')
     shell('uiautomator', 'dump', '/sdcard/servsync-qa-ui.xml', timeout=40)
     raw = adb('exec-out', 'cat', '/sdcard/servsync-qa-ui.xml')
     return list(ET.fromstring(raw).iter('node'))
@@ -95,7 +97,62 @@ def check_keyboard(show):
         time.sleep(1)
     raise AssertionError('IME did not report shown=' + str(show))
 
+def parse_default_network(state):
+    # Android ConnectivityService reports the active default network ID and
+    # NetworkAgentInfo capabilities. Parse just those non-sensitive values,
+    # never unrelated network requests or another network's validation.
+    active = re.search(r'^\s*Active default network:\s*(\d+|none)\s*$', state, re.M | re.I)
+    if not active:
+        return 'unknown', None
+    network = active.group(1)
+    if network.lower() == 'none':
+        return 'none', frozenset()
+    current = state.split('Current Networks:', 1)
+    if len(current) != 2:
+        return network, None
+    section = re.split(r'\n\s*Status for known UIDs:', current[1], maxsplit=1)[0]
+    for line in section.splitlines():
+        if 'NetworkAgentInfo{' not in line or not re.search(r'\bnetwork\{'+re.escape(network)+r'\}', line):
+            continue
+        caps = re.search(r'\bCapabilities:\s*([A-Z0-9_&]+)', line)
+        if caps:
+            return network, frozenset(caps.group(1).split('&'))
+    return network, None
+
+def verify_network_parser():
+    # Separate an unvalidated default network from another validated one.
+    sample = ('Active default network: 101\nCurrent Networks:\n'
+              '  NetworkAgentInfo{network{100} nc{[Transports: WIFI Capabilities: INTERNET&VALIDATED&TRUSTED]}}\n'
+              '  NetworkAgentInfo{network{101} nc{[Transports: WIFI Capabilities: INTERNET&TRUSTED]}}\n'
+              'Status for known UIDs:\n')
+    assert parse_default_network(sample) == ('101', frozenset({'INTERNET', 'TRUSTED'}))
+    assert parse_default_network(sample.replace('INTERNET&TRUSTED]', 'INTERNET&VALIDATED&TRUSTED]')) == ('101', frozenset({'INTERNET', 'VALIDATED', 'TRUSTED'}))
+    assert parse_default_network('Active default network: none\nCurrent Networks:\n') == ('none', frozenset())
+    assert parse_default_network('Active default network: 101\nOther Networks:\n') == ('101', None)
+    print('PASS 4 synthetic default-network parsing controls', flush=True)
+
+def wait_default_network(expected, seconds, stage):
+    deadline = time.monotonic() + seconds
+    last = None
+    while time.monotonic() < deadline:
+        try:
+            network, caps = parse_default_network(shell('dumpsys', 'connectivity', timeout=25))
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            network, caps = 'unknown', None
+        # Capacitor Network 8.0.1 requires BOTH INTERNET and VALIDATED.
+        valid = None if caps is None else {'INTERNET', 'VALIDATED'}.issubset(caps)
+        state = (network, valid)
+        if state != last:
+            print('Android default network', stage, 'id='+network,
+                  'INTERNET+VALIDATED='+str(valid), flush=True)
+            last = state
+        if valid is expected:
+            return True
+        time.sleep(2)
+    return False
+
 def main():
+    verify_network_parser()
     check(APK is not None and APK.is_file(), 'Expected one existing QA APK path')
     check(SERIAL.startswith('emulator-'), 'Refusing any non-emulator serial')
     check(shell('getprop', 'ro.kernel.qemu') == '1', 'Refusing a physical device')
@@ -109,13 +166,19 @@ def main():
     shell('settings', 'put', 'system', 'font_scale', '1.3')
     shell('settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '1')
     print(shell('wm', 'size'), shell('wm', 'density'), 'font_scale=' + shell('settings', 'get', 'system', 'font_scale'), flush=True)
-    # Device is disposable. A localhost dead-end proxy limits online recovery
-    # traffic; synthetic-key build also cannot authenticate. Do not press submit.
-    shell('settings', 'put', 'global', 'http_proxy', '127.0.0.1:9')
-    shell('svc', 'wifi', 'disable')
-    shell('svc', 'data', 'disable')
-    adb('logcat', '-c')
+    # Clean disposable QA install using synthetic invalid key. Never submit.
+    # Actual Android connectivity validation needs no dead-end global proxy.
+    shell('settings', 'put', 'global', 'http_proxy', ':0')
     try:
+        shell('svc', 'wifi', 'enable')
+        shell('svc', 'data', 'enable')
+        if not wait_default_network(True, 45, 'before offline test'):
+            print('NOTE: emulator baseline default network not proven validated; recovery remains required.', flush=True)
+        shell('svc', 'wifi', 'disable')
+        shell('svc', 'data', 'disable')
+        check(wait_default_network(False, 25, 'radios disabled'),
+              'Emulator offline state could not be proven from default network capabilities')
+        adb('logcat', '-c')
         launch()
         text_visible('No connection. Changes cannot be saved')
         print('PASS small-screen/large-text offline signed-out launch', flush=True)
@@ -147,19 +210,28 @@ def main():
         shell('am', 'force-stop', PACKAGE)
         launch()
         text_visible('No connection. Changes cannot be saved')
+        print('PASS offline cold reopen retained the connection notice', flush=True)
+        # Keep this exact app process running and wait for real Android
+        # default-network validation before asserting its live UI notification.
+        shell('settings', 'put', 'global', 'http_proxy', ':0')
         shell('svc', 'wifi', 'enable')
         shell('svc', 'data', 'enable')
+        check(wait_default_network(True, 90, 'radios restored'),
+              'Emulator did not report INTERNET and VALIDATED after restoring radios; ServSync live recovery is unverified')
         deadline = time.monotonic() + 45
         while time.monotonic() < deadline:
             try:
-                if not any('No connection. Changes cannot be saved' in label for label in labels(dump())):
-                    text_visible('Sign in')
+                nodes = dump()
+                current = labels(nodes)
+                if (any('ServSync Android QA' in label for label in current)
+                    and any((node.get(key) or '').strip().casefold() == 'sign in' for node in nodes for key in ('text', 'content-desc'))
+                    and not any('No connection. Changes cannot be saved' in label for label in current)):
                     break
             except (ET.ParseError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
                 pass
             time.sleep(1)
         else:
-            raise AssertionError('Connection notice did not clear after restoring device network')
+            raise AssertionError('Android default network was validated but ServSync did not show fresh signed-out UI without the offline notice')
         print('PASS offline reopen and native network notification recovery', flush=True)
         crashes = adb('logcat', '-d', '-s', 'AndroidRuntime:E', timeout=45)
         check(not ('FATAL EXCEPTION' in crashes and PACKAGE in crashes), 'AndroidRuntime reported fatal exception for QA app')
