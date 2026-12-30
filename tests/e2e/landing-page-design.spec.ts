@@ -257,3 +257,21 @@ test("200 percent text reflows on a small phone without clipping navigation", as
     ),
   ).toBe(0);
 });
+
+// Signed-out web deletion resource: inspect public link without opening or sending mail.
+for (const route of ["privacy", "trust-safety"]) {
+  test(`signed-out ${route} presents explicit deletion intake at phone size`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/#/" + route);
+    const notice = page.getByRole("complementary", { name: "Account deletion availability" });
+    await expect(notice).toContainText("without reinstalling the app or signing in");
+    await expect(notice.getByRole("link", { name: "support@servsync.app" })).toHaveAttribute("href", "mailto:support@servsync.app?subject=ServSync%20account%20and%20data%20deletion%20request");
+    await expect(notice).toContainText("Do not send passwords or identity documents");
+    await expect(notice).toContainText("Android or on the web");
+    await expect(notice).toContainText("Privacy & Data → Delete my account");
+    await expect(notice).toContainText("request reference");
+    await expect(notice).toContainText("documented holds and restricted backups");
+    await expect(notice.getByRole("link", { name: "support@servsync.app" })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  });
+}
