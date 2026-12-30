@@ -3,7 +3,7 @@ on:
   pull_request:
     paths:
       - 'mobile/android/**'
-      - 'scripts/mobile/android-qa.mjs'
+      - 'scripts/mobile/**'
       - 'tests/mobile/**'
       - 'capacitor.config.ts'
       - 'vite.mobile.config.ts'
@@ -17,6 +17,9 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -26,32 +29,63 @@ jobs:
           distribution: temurin
           java-version: '21'
       - run: npm ci --ignore-scripts
-      - run: node --test tests/mobile/android-qa.test.mjs tests/mobile/environment.test.mjs tests/mobile/native-package.test.mjs
+      - run: node --test tests/mobile/android-qa.test.mjs tests/mobile/environment.test.mjs tests/mobile/native-package.test.mjs tests/mobile/play-release-preflight.test.mjs
       - name: Build and sync Android web assets using a synthetic key
         run: npm run mobile:android:qa -- --sync-only
         env:
           VITE_SUPABASE_URL: https://bdytwgejqnlblhrnqxkp.supabase.co
           VITE_SUPABASE_ANON_KEY: sb_publishable_ci_fixture_not_valid
-      - name: Check hosted runner for Android SDK 36
-        id: sdk
+      - name: Require hosted SDK 36 (not a skipped native pass)
         run: |
           sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          if [ -f "$sdk/platforms/android-36/android.jar" ] && [ -x "$sdk/build-tools/36.0.0/aapt" ]; then
-            echo "available=true" >> "$GITHUB_OUTPUT"
-            echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
-          else
-            echo 'available=false' >> "$GITHUB_OUTPUT"
-            echo '::notice::Android SDK 36 not installed on hosted runner; only web asset sync was verified. A local native build remains required.'
-          fi
-      - name: Compile QA APK when SDK is available
-        if: steps.sdk.outputs.available == 'true'
+          test -f "$sdk/platforms/android-36/android.jar" || { echo '::error::SDK 36 unavailable; native verification NOT run.'; exit 1; }
+          test -x "$sdk/build-tools/36.0.0/aapt" || { echo '::error::Build tools 36.0.0 unavailable; native verification NOT run.'; exit 1; }
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+      - name: Compile exact QA APK
         working-directory: mobile/android
         run: ./gradlew :app:assembleDebug -PservsyncAndroidQa=true -Pandroid.builder.sdkDownload=false --no-daemon
-      - name: Verify packaged identity and bundled marker
-        if: steps.sdk.outputs.available == 'true'
+      - name: Verify packaged identity, alignment and refuse QA as a Play candidate
         run: |
           apk=mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          echo "Source: $(git rev-parse HEAD)"
+          stat -c 'APK bytes: %s' "$apk"
+          sha256sum "$apk"
           "${ANDROID_HOME}/build-tools/36.0.0/aapt" dump badging "$apk" | grep -F "package: name='app.servsync.android.qa'"
           "${ANDROID_HOME}/build-tools/36.0.0/aapt" dump badging "$apk" | grep -F "targetSdkVersion:'36'"
+          "${ANDROID_HOME}/build-tools/36.0.0/zipalign" -c -P 16 4 "$apk"
           unzip -p "$apk" assets/public/servsync-android-qa.json | grep -F '"mode":"demo-qa"'
           unzip -l "$apk" | grep 'assets/public/index.html'
+          node --input-type=module -e 'import { writeFileSync } from "node:fs"; writeFileSync(process.argv[1], JSON.stringify({applicationId:"com.example.servsync.fixture",versionCode:42,versionName:"1.2.3",backendOrigin:"https://fixture.example.invalid",privacyUrl:"https://servsync.app/#/privacy",supportAddress:"support@servsync.app",certificateSha256:"a".repeat(64)}))' "$RUNNER_TEMP/play-expectations.json"
+          set +e
+          node scripts/mobile/play-release-preflight.mjs "$apk" "$RUNNER_TEMP/play-expectations.json" "$ANDROID_HOME/build-tools/36.0.0" > "$RUNNER_TEMP/refusal.log" 2>&1
+          guard_status=$?
+          set -e
+          cat "$RUNNER_TEMP/refusal.log"
+          test "$guard_status" = 1
+          grep -F 'PLAY CANDIDATE REFUSED' "$RUNNER_TEMP/refusal.log"
+          grep -F 'Artifact branding must be ServSync, not Demo/QA.' "$RUNNER_TEMP/refusal.log"
+          grep -F 'Artifact must not include the Android QA marker.' "$RUNNER_TEMP/refusal.log"
+      - name: Require API 36 hosted emulator (no physical device)
+        run: |
+          test -r /dev/kvm && test -w /dev/kvm || { echo '::error::Hosted runner KVM unavailable; emulator smoke NOT run.'; exit 1; }
+          sdkmanager="$(command -v sdkmanager || true)"
+          if [ -z "$sdkmanager" ]; then sdkmanager="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit 2>/dev/null || true)"; fi
+          test -x "$sdkmanager" || { echo '::error::SDK manager unavailable; emulator smoke NOT run.'; exit 1; }
+          avdmanager="$(dirname "$sdkmanager")/avdmanager"
+          test -x "$avdmanager"
+          "$sdkmanager" --install "emulator" "platform-tools" "system-images;android-36;google_apis;x86_64"
+          printf 'no\n' | "$avdmanager" create avd --force --name servsync-ci-api36 --package "system-images;android-36;google_apis;x86_64"
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+      - name: Exercise signed-out small-screen keyboard, Back, signup and offline recovery
+        env:
+          ANDROID_SERIAL: emulator-5554
+        run: |
+          emulator_log="$RUNNER_TEMP/emulator.log"
+          "$ANDROID_HOME/emulator/emulator" -avd servsync-ci-api36 -port 5554 -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect -accel on -wipe-data > "$emulator_log" 2>&1 &
+          emu_pid=$!
+          trap 'adb -s "$ANDROID_SERIAL" emu kill || true; kill "$emu_pid" 2>/dev/null || true; tail -n 25 "$emulator_log"' EXIT
+          timeout 60 adb -s "$ANDROID_SERIAL" wait-for-device
+          timeout 300 bash -c 'until [ "$(adb -s "$ANDROID_SERIAL" shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 5; done'
+          adb -s "$ANDROID_SERIAL" shell input keyevent 82
+          python3 scripts/mobile/android-signed-out-smoke.py mobile/android/app/build/outputs/apk/debug/app-debug.apk
