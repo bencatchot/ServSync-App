@@ -5421,8 +5421,8 @@ function TrustSafetyPublicPage({ signedIn = false }: { signedIn?: boolean }) {
         <DeletionAvailabilityNotice />
         <p className="font-bold text-blue-950">Privacy, data, account, or content questions</p>
         <p className="mt-2 text-sm leading-6 text-blue-900">
-          For app help, safety reports or a privacy question, contact support@servsync.app. In either signed-in portal,
-          open Privacy &amp; Data and choose Delete my account to start a deletion request. Use the email address for help with an existing request or sign-in.
+          For app help, safety reports or a privacy question, contact support@servsync.app. Follow the account and data deletion
+          instructions above to request deletion without reinstalling the app or signing in.
         </p>
         <button type="button" onClick={() => updateRoute('privacy')} className={`${buttonClass('secondary')} mt-3 bg-white`}>
           View Privacy Policy
