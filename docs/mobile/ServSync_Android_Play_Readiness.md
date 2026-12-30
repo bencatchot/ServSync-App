@@ -99,4 +99,6 @@ printf '%s\n' '{"mode":"synthetic-plan-only","platform":"android","distribution"
   | node scripts/release/android-play-projection.mjs --plan-only
 ```
 
+Run the isolated projection and CLI contract without an Android SDK using `node --test tests/architecture/servsync-android-play-projection.test.mjs`.
+
 Only invented `com.example.*` identities and HTTPS `.invalid` origins pass; real store IDs, QA/Demo/beta identities, paid access, checkout, non-Android modes and credentials/signing fields are refused. The plan states that packaging/signing/upload are prohibited, projects name/version/API requirements and free access, and shows an example Play profile marker compatible with the independent artifact checker. It deliberately omits the certificate approval; no real release profile or signing decision exists. The direct Demo Gradle commands are unchanged and are **not** approved for a Play release. A future real build entry point must use a verified, approved profile instead of adapting the Demo command. Reverify exact production feature flags/permissions, final bundle and signature, and real-device/role testing before any store submission.
