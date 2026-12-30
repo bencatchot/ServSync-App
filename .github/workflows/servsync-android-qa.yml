@@ -67,7 +67,16 @@ jobs:
           grep -F 'Artifact must not include the Android QA marker.' "$RUNNER_TEMP/refusal.log"
       - name: Require API 36 hosted emulator (no physical device)
         run: |
-          test -r /dev/kvm && test -w /dev/kvm || { echo '::error::Hosted runner KVM unavailable; emulator smoke NOT run.'; exit 1; }
+          # GitHub's documented setup for its disposable standard Ubuntu runners:
+          # https://github.blog/changelog/2024-04-02-github-actions-hardware-accelerated-android-virtualization-now-available/
+          # Only this ephemeral CI VM's KVM device, not app permissions.
+          if [ ! -r /dev/kvm ] || [ ! -w /dev/kvm ]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+          fi
+          ls -l /dev/kvm || true
+          test -r /dev/kvm && test -w /dev/kvm || { echo '::error::Hosted runner KVM unavailable after documented setup; emulator smoke NOT run.'; exit 1; }
           sdkmanager="$(command -v sdkmanager || true)"
           if [ -z "$sdkmanager" ]; then sdkmanager="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit 2>/dev/null || true)"; fi
           test -x "$sdkmanager" || { echo '::error::SDK manager unavailable; emulator smoke NOT run.'; exit 1; }
