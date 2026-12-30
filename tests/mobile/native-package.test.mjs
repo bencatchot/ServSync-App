@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 const read = path => readFileSync(new URL('../../'+path, import.meta.url),'utf8');
 test('native packaging does not introduce remote hosting or cleartext exceptions', () => {
  const config = read('capacitor.config.ts');
- assert.match(config, /appId: 'app.servsync.demo'/);
+ assert.match(config, /appId: androidQa \? 'app\.servsync\.android\.qa' : 'app\.servsync\.demo'/);
  assert.match(config, /webDir: 'dist-mobile'/);
  assert.doesNotMatch(config, /\burl\s*:|cleartext\s*:|allowNavigation\s*:/);
  assert.match(read('mobile/android/app/src/main/AndroidManifest.xml'), /android:allowBackup="false"/);
