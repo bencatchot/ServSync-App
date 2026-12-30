@@ -86,3 +86,17 @@ Google's pre-launch report can add signed-out compatibility coverage after uploa
 ## Mac-independent native smoke
 
 The cloud task shell had no Android SDK/emulator/adb or KVM. The proposed hosted workflow instead requires Android SDK API 36/build-tools, x86_64 Google APIs Android 36 emulator image and acceleration, compiles a fresh exact synthetic-key QA APK, verifies manifest/marker/zip alignment, records exact source SHA/size/hash/image in ordinary CI logs (no public APK artifact), and explicitly refuses the QA APK with fake expectations. It runs a disposable emulator-only script to exercise unsigned-out 360 x 640 display override/density and 1.3 font setting, input/IME, Android Back into signed-out privacy and return, signup UI/no-card message without sending, offline warning and re-open/recovery with no login or submission. The emulator must report real UI observations; prerequisites or unverified steps fail rather than silently skip. The image may be 4 KiB; the prior separate Android 16 16 KiB runtime check remains unchanged. Do not present this test as physical-device QA or admitted-role acceptance. Actual run status belongs in the PR.
+
+
+## Synthetic Android release-profile projection (December 30)
+
+The original Gradle Demo/QA path is not a public Play build. Turning QA off yields the existing `app.servsync.demo` configuration, not a final identity. Keep the QA and iOS settings intact. Before a store candidate can be produced, obtain separate approval of the permanent unique package ID, version, branding, backend/release settings and signing and implement an isolated explicit Android build profile that rejects missing or Demo/QA configuration before any release packaging.
+
+The plan-only projection demonstrates the exact future contract against invented inputs, independent from the post-build APK guard. It does not read or store keys, generate a marker file, run Vite/Capacitor/Gradle, build an APK/AAB, sign, install, or upload. The following command is synthetic and requires a clean environment without inherited Demo/QA/backend/signing settings:
+
+```sh
+printf '%s\n' '{"mode":"synthetic-plan-only","platform":"android","distribution":"google-play","applicationId":"com.example.servsync.fixture","versionCode":42,"versionName":"1.2.3","backendOrigin":"https://fixture.example.invalid","access":"free","digitalCheckout":false}' \
+  | node scripts/release/android-play-projection.mjs --plan-only
+```
+
+Only invented `com.example.*` identities and HTTPS `.invalid` origins pass; real store IDs, QA/Demo/beta identities, paid access, checkout, non-Android modes and credentials/signing fields are refused. The plan states that packaging/signing/upload are prohibited, projects name/version/API requirements and free access, and shows an example Play profile marker compatible with the independent artifact checker. It deliberately omits the certificate approval; no real release profile or signing decision exists. The direct Demo Gradle commands are unchanged and are **not** approved for a Play release. A future real build entry point must use a verified, approved profile instead of adapting the Demo command. Reverify exact production feature flags/permissions, final bundle and signature, and real-device/role testing before any store submission.
